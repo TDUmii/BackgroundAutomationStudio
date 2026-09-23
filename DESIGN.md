@@ -255,7 +255,7 @@ Wait for image and Click matched image use the same focused action editor as the
 
 Color actions share the visual matching capture path. A compact spectrum strip, live swatch, HEX field, synchronized RGB channels, tolerance, minimum matching area, timing, and client-relative region controls keep selection precise without a separate picker window.
 
-The visual editor includes a restrained Scratch-inspired palette rather than copying Scratch puzzle geometry. Pointer, vision, input, flow, and reuse blocks use stable category colors and can be clicked or dragged to a workflow position. Reusable functions open in an inline right-side workspace with the function list, name, DSL steps, validation, save, and delete controls, so editing never creates another window.
+The visual editor includes a restrained Scratch-inspired palette rather than copying Scratch puzzle geometry. It stays hidden until the user opens Show blocks, preserving workflow space by default. Pointer, vision, input, flow, and reuse blocks cover every supported action, use stable category colors, and can be clicked or dragged to a workflow position. The palette is rebuilt when the language changes. Row-editing controls appear only after selecting a step. Reusable functions open in an inline right-side workspace with the function list, name, DSL steps, validation, save, and delete controls, so editing never creates another window.
 
 ### Run Schedule
 

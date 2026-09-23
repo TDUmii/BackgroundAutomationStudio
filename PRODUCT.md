@@ -34,6 +34,8 @@ Mini Editions v2.1.0 keeps the deliberate foreground-only split and adds opt-in 
 
 Version 2.6.0 adds opt-in pointer-path recording for Engine 2. Normal mouse motion is sampled only inside the selected foreground target, stored as editable client-relative Move pointer actions, and replayed through the physical pointer with existing focus-loss protection. Movement while the left button is held remains one dedicated Drag action rather than being fragmented into pointer-path samples.
 
+Version 2.6.2 simplifies the capture-and-playback panel by showing only the controls that apply to the current idle, recording, or running state. Technical target-window identifiers and recorded layout details are available on demand instead of occupying the default view. The action-block palette opens only when requested, includes every supported block, and refreshes with the selected language. Row-editing controls appear only after a workflow step is selected.
+
 Mini Editions v1.0.0 adds two independently packaged, source-sharing utilities that omit OpenCV and the full workflow editor. Recorder Mini captures clicks, right clicks, wheel input, and key presses from one selected window and exports portable JSON. Click Repeater Mini sends one client-relative background click on a count, infinite schedule, and configurable start-to-start interval. Its point picker can be cancelled from the button or with Escape, and terminal completion, stop, error, and progress states remain visible until the next operation. Each mini ships as one self-contained Windows x64 EXE. Both retain English and Vietnamese UI, explicit raw-input limitations, local-only operation, and a global start or stop shortcut when available.
 
 Version 2.5.0 adds HEX and RGB color matching, a spectrum picker, tolerance and minimum-area controls, wait-for-color and click-color actions, a categorized drag-and-drop block palette, and an inline reusable-function editor. Image and color capture do not guarantee usable frames from hardware-rendered or protected targets.
@@ -48,7 +50,7 @@ Version 2.3.3 includes window selection and resolution, explicit click/scroll/ke
 
 ## Brand Commitments
 
-The product name is Background Automation Studio. The version label is "Version 2.6.0 - Pointer Paths". The interface must be clean, minimal, modern, professional, readable, and may default to a restrained dark theme; it must not use neon, gaming styling, strong gradients, or distracting animation.
+The product name is Background Automation Studio. The version label is "Version 2.6.2 - Simpler workflow". The interface must be clean, minimal, modern, professional, readable, and may default to a restrained dark theme; it must not use neon, gaming styling, strong gradients, or distracting animation.
 
 ## Evidence on Hand
 

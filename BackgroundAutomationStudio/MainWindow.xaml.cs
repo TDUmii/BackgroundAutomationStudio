@@ -20,6 +20,8 @@ public partial class MainWindow : Window
     private readonly GlobalHotkeyService _pauseHotkey = new(0xB452);
     private Point _dragStart; private bool _allowClose; private bool _closePromptInProgress;
     private IInputElement? _functionPanelOpener;
+    private Border? _blockPalette;
+    private bool _blockPaletteVisible;
 
     public MainWindow(MainViewModel viewModel, SettingsService settings)
     {
@@ -29,6 +31,7 @@ public partial class MainWindow : Window
         FunctionPanel.IsVisibleChanged += FunctionPanel_IsVisibleChanged;
         AddColorActionsToMenu(viewModel);
         BuildBlockPalette(viewModel);
+        UpdateBlockPaletteButton();
         Topmost = settings.Current.AlwaysOnTop;
         PinButton.Tag = Topmost;
         PinButton.ToolTip = LocalizationService.Get(Topmost ? "UnpinWindow" : "PinWindow");
@@ -42,10 +45,10 @@ public partial class MainWindow : Window
     private void BuildBlockPalette(MainViewModel viewModel)
     {
         if (WorkflowList.Parent is not Grid host) return;
-        WorkflowList.Margin = new Thickness(170, 0, 0, 0);
+        if (_blockPalette is not null) host.Children.Remove(_blockPalette);
         var palette = new Border
         {
-            Width = 156, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch,
+            Width = 180, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch, Visibility = _blockPaletteVisible ? Visibility.Visible : Visibility.Collapsed,
             Background = new SolidColorBrush(Color.FromRgb(20, 24, 30)), BorderBrush = new SolidColorBrush(Color.FromRgb(54, 62, 74)),
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(10)
         };
@@ -56,10 +59,11 @@ public partial class MainWindow : Window
         string? currentCategory = null;
         foreach (var block in new[]
         {
-            ("Click", "Pointer", "#356FCC"), ("Drag", "Pointer", "#356FCC"),
+            ("Click", "Pointer", "#356FCC"), ("RightClick", "Pointer", "#356FCC"), ("DoubleClick", "Pointer", "#356FCC"),
+            ("Drag", "Pointer", "#356FCC"), ("Scroll", "Pointer", "#356FCC"), ("MovePointer", "Pointer", "#356FCC"),
             ("WaitForImage", "Vision", "#7654B3"), ("ClickImage", "Vision", "#7654B3"),
             ("WaitForColor", "Vision", "#7654B3"), ("ClickColor", "Vision", "#7654B3"),
-            ("TypeText", "Input", "#27835F"), ("KeyPress", "Input", "#27835F"),
+            ("TypeText", "Input", "#27835F"), ("KeyPress", "Input", "#27835F"), ("KeyHold", "Input", "#27835F"),
             ("Wait", "Flow", "#A16A24"), ("CallFunction", "Reuse", "#A14572")
         })
         {
@@ -80,7 +84,27 @@ public partial class MainWindow : Window
         var scroller = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         scroller.Resources[typeof(ScrollBar)] = FindResource("SlimScrollBar");
         palette.Child = scroller;
+        _blockPalette = palette;
         host.Children.Add(palette);
+        WorkflowList.Margin = _blockPaletteVisible ? new Thickness(palette.Width + 14, 0, 0, 0) : new Thickness(0);
+    }
+
+    private void ActionBlocksButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_blockPalette is null) return;
+        _blockPaletteVisible = !_blockPaletteVisible;
+        _blockPalette.Visibility = _blockPaletteVisible ? Visibility.Visible : Visibility.Collapsed;
+        WorkflowList.Margin = _blockPaletteVisible ? new Thickness(_blockPalette.Width + 14, 0, 0, 0) : new Thickness(0);
+        UpdateBlockPaletteButton();
+    }
+
+    private void UpdateBlockPaletteButton()
+    {
+        var textKey = _blockPaletteVisible ? "HideActionBlocks" : "ShowActionBlocks";
+        var helpKey = _blockPaletteVisible ? "HideActionBlocksHelp" : "ShowActionBlocksHelp";
+        BlocksButton.SetResourceReference(ContentControl.ContentProperty, textKey);
+        BlocksButton.SetResourceReference(FrameworkElement.ToolTipProperty, helpKey);
+        AutomationProperties.SetName(BlocksButton, LocalizationService.Get(textKey));
     }
 
     private void PaletteBlock_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) => _dragStart = e.GetPosition(null);
@@ -199,7 +223,12 @@ public partial class MainWindow : Window
             if (dialog.ShowDialog() != true || dialog.Result is null) return;
             _settings.Save(dialog.Result);
             LocalizationService.Apply(dialog.Result.Language);
-            if (DataContext is MainViewModel vm) vm.RefreshLanguage();
+            if (DataContext is MainViewModel vm)
+            {
+                BuildBlockPalette(vm);
+                vm.RefreshLanguage();
+            }
+            UpdateBlockPaletteButton();
             UpdateHotkeyLabel();
             UpdatePlaybackModeIndicator();
             UpdateTitleBarTooltips();
