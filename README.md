@@ -4,9 +4,9 @@ Build repeatable Windows workflows around a selected target window while keeping
 
 ## Download for Windows
 
-**[Download BackgroundAutomationStudio.exe](https://github.com/TDUmii/BackgroundAutomationStudio/releases/download/v2.6.0/BackgroundAutomationStudio.exe)**
+**[Download BackgroundAutomationStudio.exe](https://github.com/TDUmii/BackgroundAutomationStudio/releases/download/v2.6.1/BackgroundAutomationStudio.exe)**
 
-The release is a self-contained Windows x64 executable; no separate .NET installation is required. Checksums are published on the [v2.6.0 release page](https://github.com/TDUmii/BackgroundAutomationStudio/releases/tag/v2.6.0).
+The release is a self-contained Windows x64 executable; no separate .NET installation is required. Checksums are published on the [v2.6.1 release page](https://github.com/TDUmii/BackgroundAutomationStudio/releases/tag/v2.6.1).
 
 ## Mini editions
 

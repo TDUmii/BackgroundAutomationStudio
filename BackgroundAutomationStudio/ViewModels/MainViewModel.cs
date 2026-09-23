@@ -456,7 +456,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void AttachCollection(ObservableCollection<AutomationAction> actions) { actions.CollectionChanged += ActionsOnCollectionChanged; foreach (var action in actions) action.PropertyChanged += ActionOnPropertyChanged; }
     private void DetachCollection(ObservableCollection<AutomationAction> actions) { actions.CollectionChanged -= ActionsOnCollectionChanged; foreach (var action in actions) action.PropertyChanged -= ActionOnPropertyChanged; }
     private void ActionsOnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) { if (e.OldItems is not null) foreach (AutomationAction action in e.OldItems) action.PropertyChanged -= ActionOnPropertyChanged; if (e.NewItems is not null) foreach (AutomationAction action in e.NewItems) action.PropertyChanged += ActionOnPropertyChanged; MarkModified(); SyncScriptFromVisual(); CaptureWorkflowHistory(); RaiseCommandStates(); SyncCoordinateOverlay(); }
-    private void ActionOnPropertyChanged(object? sender, PropertyChangedEventArgs e) { if (e.PropertyName == nameof(AutomationAction.IsCurrent)) return; MarkModified(); SyncScriptFromVisual(); CaptureWorkflowHistory(); SyncCoordinateOverlay(); }
+    private void ActionOnPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(AutomationAction.IsCurrent) or nameof(AutomationAction.Summary)) return;
+        MarkModified(); SyncScriptFromVisual(); CaptureWorkflowHistory(); SyncCoordinateOverlay();
+    }
     private void SyncScriptFromVisual() { if (_syncingScript) return; _syncingScript = true; try { _scriptText = _scriptParser.Serialize(Actions); OnPropertyChanged(nameof(ScriptText)); ScriptErrors = string.Empty; } finally { _syncingScript = false; } }
     private void MarkModified() { if (!_syncingScript) IsModified = true; }
     private void CaptureWorkflowHistory() { if (!_suspendWorkflowHistory && _workflowHistory.Capture(Actions)) RaiseCommandStates(); }
@@ -464,10 +468,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void NotifyScheduleChanged() { OnPropertyChanged(nameof(RepeatMode)); OnPropertyChanged(nameof(RepeatCount)); OnPropertyChanged(nameof(RepeatDurationMinutes)); OnPropertyChanged(nameof(StopAtTime)); OnPropertyChanged(nameof(ShowCoordinateMap)); OnPropertyChanged(nameof(ShowCoordinateGrid)); OnPropertyChanged(nameof(MarkerColor)); OnPropertyChanged(nameof(MarkerShape)); OnPropertyChanged(nameof(Functions)); SyncCoordinateOverlay(); }
     private void SyncCoordinateOverlay()
     {
+        if (!ShowCoordinateMap || IsRecording || IsRunning)
+        {
+            _coordinateOverlay.Configure(false, Project.Target, [], ShowCoordinateGrid, MarkerColor, MarkerShape);
+            return;
+        }
         IReadOnlyList<AutomationAction> visibleActions;
         try { visibleActions = WorkflowFunctionExpander.Expand(Actions, Functions); }
         catch { visibleActions = Actions.ToList(); }
-        _coordinateOverlay.Configure(ShowCoordinateMap && !IsRecording && !IsRunning, Project.Target, visibleActions, ShowCoordinateGrid, MarkerColor, MarkerShape);
+        _coordinateOverlay.Configure(true, Project.Target, visibleActions, ShowCoordinateGrid, MarkerColor, MarkerShape);
     }
     private void RaiseCommandStates() { foreach (var command in new ICommand[] { NewCommand, OpenCommand, SaveCommand, SaveAsCommand, SelectWindowCommand, StartRecordCommand, StopRecordCommand, CancelRecordCommand, RunCommand, PauseCommand, StopRunCommand, EditCommand, DeleteCommand, ClearAllCommand, UndoCommand, RedoCommand, DuplicateCommand, CopyCommand, CutCommand, PasteCommand, ToggleEnabledCommand, MoveUpCommand, MoveDownCommand, InsertAboveCommand, InsertBelowCommand, AddActionCommand, ManageFunctionsCommand, NewFunctionCommand, SaveFunctionCommand, DeleteFunctionCommand, CloseFunctionPanelCommand }) if (command is RelayCommand relay) relay.RaiseCanExecuteChanged(); else if (command is AsyncRelayCommand asyncRelay) asyncRelay.RaiseCanExecuteChanged(); }
     public void Dispose() { _recordTimer.Stop(); _coordinateOverlay.Dispose(); _recorder.Dispose(); _runner.Stop(); if (_runner is IDisposable disposable) disposable.Dispose(); _windowPicker.Dispose(); }

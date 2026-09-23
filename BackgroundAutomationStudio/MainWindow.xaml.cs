@@ -18,7 +18,7 @@ public partial class MainWindow : Window
     private readonly SettingsService _settings;
     private readonly GlobalHotkeyService _runHotkey = new(0xB451);
     private readonly GlobalHotkeyService _pauseHotkey = new(0xB452);
-    private Point _dragStart; private bool _allowClose;
+    private Point _dragStart; private bool _allowClose; private bool _closePromptInProgress;
     private IInputElement? _functionPanelOpener;
 
     public MainWindow(MainViewModel viewModel, SettingsService settings)
@@ -284,6 +284,11 @@ public partial class MainWindow : Window
     private async void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (_allowClose || DataContext is not MainViewModel vm) return;
+        if (_closePromptInProgress)
+        {
+            e.Cancel = true;
+            return;
+        }
         if (!vm.IsModified)
         {
             _allowClose = true;
@@ -292,10 +297,18 @@ public partial class MainWindow : Window
         }
 
         e.Cancel = true;
-        if (!await vm.TryCloseAsync()) return;
-        _allowClose = true;
-        DisposeHotkeys();
-        Close();
+        _closePromptInProgress = true;
+        try
+        {
+            if (!await vm.TryCloseAsync()) return;
+            _allowClose = true;
+            DisposeHotkeys();
+            Close();
+        }
+        finally
+        {
+            _closePromptInProgress = false;
+        }
     }
 
     private void DisposeHotkeys()
