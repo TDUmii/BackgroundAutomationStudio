@@ -41,7 +41,7 @@ public sealed class ActionModelTests
     public void KeyNames_AcceptsSupportedKeys(string key) => Assert.True(KeyNames.IsSupported(key));
 
     [Theory]
-    [InlineData("F13")][InlineData("LAUNCH")][InlineData("")]
+    [InlineData("F25")][InlineData("LAUNCH")][InlineData("")]
     public void KeyNames_RejectsUnsupportedKeys(string key) => Assert.False(KeyNames.IsSupported(key));
 
     [Theory]

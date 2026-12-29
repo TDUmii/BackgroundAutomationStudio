@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Automation;
 using BackgroundAutomationStudio.Models;
@@ -14,6 +15,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
     private readonly ManualResetEventSlim _pauseGate = new(true);
     private CancellationTokenSource? _runCts;
     private volatile bool _autoFocusPaused;
+    private int _pauseEpoch;
 
     public BackgroundAutomationRunner(IWindowManager windowManager, Func<string>? playbackModeProvider = null, Func<int>? gamePressDurationProvider = null, IVisualMatchingService? visualMatching = null)
     {
@@ -23,259 +25,330 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         _visualMatching = visualMatching ?? new VisualMatchingService();
     }
 
-    public bool IsRunning { get; private set; }
+    public bool IsRunning => Volatile.Read(ref _runCts) is not null;
     public bool IsPaused => IsRunning && (!_pauseGate.IsSet || _autoFocusPaused);
     public event EventHandler<AutomationAction?>? CurrentActionChanged;
     public event EventHandler<string>? StatusChanged;
 
     public async Task RunAsync(WindowTarget target, IReadOnlyList<AutomationAction> actions, PlaybackRunOptions options, CancellationToken cancellationToken = default)
     {
-        if (IsRunning) throw new InvalidOperationException("A workflow is already running.");
-        if (!actions.Any(action => action.Enabled)) throw new InvalidOperationException(L("Enable at least one workflow action before running.", "Hãy bật ít nhất một thao tác trước khi chạy."));
+        cancellationToken.ThrowIfCancellationRequested();
+        if (IsRunning) throw AlreadyRunning();
+        var enabled = actions.Where(action => action.Enabled).ToArray();
+        if (enabled.Length == 0) throw new InvalidOperationException(L("Enable at least one workflow action before running.", "Hãy bật ít nhất một thao tác trước khi chạy."));
+        // Reject a malformed saved chord before activation, even if it appears late in a workflow.
+        foreach (var action in enabled)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (action is KeyPressAction key) GameInputDispatcher.ResolveChord(key.KeyName);
+            if (action is KeyHoldAction hold) GameInputDispatcher.ResolveChord(hold.KeyName);
+            if (action is ImageScanAction image) ValidateImageAction(image);
+            if (action is ColorScanAction color) ValidateColorAction(color);
+        }
+
         var hwnd = _windowManager.Resolve(target);
-        if (hwnd == IntPtr.Zero) throw new InvalidOperationException("Target window was not found. Open it or use Select window again.");
-        if (!NativeMethods.IsWindowVisible(hwnd)) throw new InvalidOperationException(L("The target is hidden. Show its window before running the workflow.", "Cửa sổ đích đang bị ẩn. Hãy hiển thị cửa sổ trước khi chạy quy trình."));
+        var window = PlaybackWindow.Bind(hwnd);
         var repeatMode = RepeatModes.Normalize(options.Mode);
         var repeatCount = Math.Clamp(options.RepeatCount, 1, 1_000_000);
-        var deadline = repeatMode switch
-        {
-            RepeatModes.Duration when options.Duration > TimeSpan.Zero => DateTimeOffset.Now.Add(options.Duration),
-            RepeatModes.UntilTime when options.StopAt is { } stopAt && stopAt > DateTimeOffset.Now => stopAt,
-            RepeatModes.Duration => throw new InvalidOperationException(L("The run duration must be greater than zero.", "Thời lượng chạy phải lớn hơn 0.")),
-            RepeatModes.UntilTime => throw new InvalidOperationException(L("The scheduled stop time must be in the future.", "Giờ dừng đã đặt phải nằm trong tương lai.")),
-            _ => (DateTimeOffset?)null
-        };
         var playbackMode = PlaybackModes.Normalize(_playbackModeProvider());
         var engineLabel = $"{LocalizationService.Get("EngineActive")} {PlaybackModes.GetIndex(playbackMode)} · {LocalizationService.Get(PlaybackModes.GetResourceKey(playbackMode))}";
         var gameForeground = playbackMode == PlaybackModes.GameForeground;
         var gameBackground = playbackMode == PlaybackModes.GameBackground;
         var gamePressDuration = AppSettings.NormalizeGamePressDuration(_gamePressDurationProvider());
-        _runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var token = _runCts.Token;
-        IsRunning = true;
+        using var schedule = StartSchedule(options);
+        using var run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, schedule?.Token ?? CancellationToken.None);
+        var token = run.Token;
+        if (Interlocked.CompareExchange(ref _runCts, run, null) is not null) throw AlreadyRunning();
+
+        bool IsReady() => _pauseGate.IsSet && window.IsAvailable && !NativeMethods.IsIconic(hwnd)
+            && (!gameForeground || IsTargetWindow(hwnd, NativeMethods.GetForegroundWindow()));
+        Task WaitUntilReady(CancellationToken ct) => WaitForTargetAsync(window, gameForeground, ct);
+        Task RequireFreshMatch(CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!IsReady()) throw new InvalidOperationException(L(
+                "The target changed after the visual match. Run again to find a fresh point.",
+                "Cửa sổ đích đã thay đổi sau khi tìm thấy hình ảnh. Hãy chạy lại để tìm điểm mới."));
+            return Task.CompletedTask;
+        }
+
+        long completedRuns = 0;
         _pauseGate.Set();
         _autoFocusPaused = false;
-        using var activationShield = gameForeground ? null : new ActivationShield(hwnd);
-        using var syntheticFocus = gameBackground ? new SyntheticFocusSession(hwnd) : null;
-        using var foregroundGuardCts = gameForeground ? null : CancellationTokenSource.CreateLinkedTokenSource(token);
-        var foregroundGuardTask = foregroundGuardCts is null ? null : GuardForegroundContinuouslyAsync(hwnd, foregroundGuardCts.Token);
-        Func<CancellationToken, Task> waitUntilReady = gameForeground
-            ? readyToken => WaitForGameForegroundAsync(hwnd, readyToken)
-            : WaitWhilePausedAsync;
-        Func<bool> isReady = gameForeground
-            ? () => _pauseGate.IsSet && IsTargetWindow(hwnd, NativeMethods.GetForegroundWindow())
-            : () => _pauseGate.IsSet;
         try
         {
-            if (gameForeground && !IsTargetWindow(hwnd, NativeMethods.GetForegroundWindow()))
+            token.ThrowIfCancellationRequested();
+            // Some engines stop updating after a false WM_KILLFOCUS, even though the real
+            // foreground never changed. A run started in the active game needs no focus shim.
+            var guardBackground = !gameForeground && !window.IsForeground;
+            using var activationShield = guardBackground ? new ActivationShield(window) : null;
+            using var syntheticFocus = guardBackground && gameBackground ? new SyntheticFocusSession(
+                () => window.IsOwner && !window.IsForeground,
+                (message, value) => NativeMethods.PostMessage(hwnd, message, new IntPtr(value), IntPtr.Zero)) : null;
+            using var guardCts = guardBackground ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
+            var guardTask = guardCts is null ? null : GuardForegroundContinuouslyAsync(window, guardCts.Token);
+            try
             {
-                StatusChanged?.Invoke(this, L("Activating the target for foreground game input...", "Đang đưa cửa sổ đích lên trước để gửi input game..."));
-                _windowManager.Activate(hwnd);
-                await Task.Delay(180, token);
-                if (!IsTargetWindow(hwnd, NativeMethods.GetForegroundWindow()))
-                    throw new InvalidOperationException(L("Windows did not allow the target to become active. Activate it once, then start with the global hotkey.", "Windows không cho phép kích hoạt cửa sổ đích. Hãy kích hoạt cửa sổ đó một lần rồi bắt đầu bằng phím tắt toàn cục."));
-            }
-            var wasMinimized = NativeMethods.IsIconic(hwnd);
-            if (wasMinimized)
-            {
-                var foregroundBeforeRestore = NativeMethods.GetForegroundWindow();
-                StatusChanged?.Invoke(this, L("Showing minimized target without activation...", "Đang hiện cửa sổ đích đã thu nhỏ mà không kích hoạt..."));
-                NativeMethods.ShowWindow(hwnd, NativeMethods.SwShowNoActivate);
-                RestoreUserForegroundIfStolen(hwnd, foregroundBeforeRestore);
-                await Task.Delay(150, token);
-                StatusChanged?.Invoke(this, L("Target was minimized - shown without moving its saved position", "Cửa sổ đích đã thu nhỏ - đã hiện lại mà không đổi vị trí đã lưu"));
-            }
-            if (gameForeground)
-                StatusChanged?.Invoke(this, L("Game foreground mode - input starts only while the target is active", "Chế độ game phía trước - chỉ gửi input khi cửa sổ đích đang hoạt động"));
-            else if (gameBackground)
-                StatusChanged?.Invoke(this, L("Experimental game background mode - no focus activation; the game may ignore input", "Chế độ game nền thử nghiệm - không kích hoạt focus; game có thể bỏ qua input"));
-            else
-                StatusChanged?.Invoke(this, activationShield!.IsActive
-                    ? L("Activation shield active - target cannot take foreground focus", "Đã bật lá chắn kích hoạt - cửa sổ đích không thể lấy focus phía trước")
-                    : L("Activation shield unavailable - foreground recovery remains active", "Không thể bật lá chắn kích hoạt - vẫn dùng khôi phục cửa sổ phía trước"));
-
-            long iteration = 1;
-            var stoppedBySchedule = false;
-            while (repeatMode != RepeatModes.Count || iteration <= repeatCount)
-            {
-                if (deadline is { } beforeIteration && DateTimeOffset.Now >= beforeIteration) { stoppedBySchedule = true; break; }
-                foreach (var action in actions.Where(a => a.Enabled))
+                await PrepareTargetAsync(window, gameForeground, gameBackground, activationShield, token);
+                var lastYield = Stopwatch.GetTimestamp();
+                AutomationAction? lastGamePress = null;
+                long releasedAt = 0;
+                while (repeatMode != RepeatModes.Count || completedRuns < repeatCount)
                 {
-                    token.ThrowIfCancellationRequested();
-                    await waitUntilReady(token);
-                    if (deadline is { } beforeAction && DateTimeOffset.Now >= beforeAction) { stoppedBySchedule = true; break; }
-                    CurrentActionChanged?.Invoke(this, action);
-                    var iterationLabel = repeatMode == RepeatModes.Count ? $"{iteration}/{repeatCount}" : $"{iteration}/∞";
-                    StatusChanged?.Invoke(this, L($"{engineLabel} - Run {iterationLabel} - {action.ActionType}", $"{engineLabel} - Lần chạy {iterationLabel} - {action.ActionType}"));
-                    if (action.DelayBefore > 0) await DelayWithPauseAsync(action.DelayBefore, waitUntilReady, token);
-                    syntheticFocus?.Refresh();
-                    if (action is WaitAction wait)
+                    foreach (var source in enabled)
                     {
-                        await DelayWithPauseAsync(wait.Milliseconds, waitUntilReady, token);
-                    }
-                    else if (action is WaitForImageAction waitImage)
-                    {
-                        await WaitForVisualConditionAsync(hwnd, waitImage, waitUntilReady, token);
-                    }
-                    else if (action is ClickImageAction clickImage)
-                    {
-                        var match = await WaitForImageMatchAsync(hwnd, clickImage, waitUntilReady, token);
-                        var x = Math.Max(0, match.CenterX + clickImage.OffsetX);
-                        var y = Math.Max(0, match.CenterY + clickImage.OffsetY);
-                        AutomationAction click = clickImage.RightClick
-                            ? new RightClickAction { ClientX = x, ClientY = y }
-                            : new ClickAction { ClientX = x, ClientY = y };
-                        if (gameForeground)
-                            await GameInputDispatcher.DispatchAsync(hwnd, click, gamePressDuration, isReady, waitUntilReady, token);
-                        else if (gameBackground)
-                            await DispatchTargetedGameActionAsync(hwnd, click, waitUntilReady, token);
-                        else if (click is RightClickAction rightClick)
-                            DispatchRightClick(hwnd, rightClick);
-                        else
-                            DispatchClick(hwnd, (ClickAction)click, false, playbackMode);
-                    }
-                    else if (action is WaitForColorAction waitColor)
-                    {
-                        await WaitForColorConditionAsync(hwnd, waitColor, waitUntilReady, token);
-                    }
-                    else if (action is ClickColorAction clickColor)
-                    {
-                        var match = await WaitForColorMatchAsync(hwnd, clickColor, waitUntilReady, token);
-                        var x = Math.Max(0, match.CenterX + clickColor.OffsetX);
-                        var y = Math.Max(0, match.CenterY + clickColor.OffsetY);
-                        AutomationAction click = clickColor.RightClick
-                            ? new RightClickAction { ClientX = x, ClientY = y }
-                            : new ClickAction { ClientX = x, ClientY = y };
-                        if (gameForeground)
-                            await GameInputDispatcher.DispatchAsync(hwnd, click, gamePressDuration, isReady, waitUntilReady, token);
-                        else if (gameBackground)
-                            await DispatchTargetedGameActionAsync(hwnd, click, waitUntilReady, token);
-                        else if (click is RightClickAction rightClick)
-                            DispatchRightClick(hwnd, rightClick);
-                        else
-                            DispatchClick(hwnd, (ClickAction)click, false, playbackMode);
-                    }
-                    else if (gameForeground)
-                    {
-                        await GameInputDispatcher.DispatchAsync(hwnd, action, gamePressDuration, isReady, waitUntilReady, token);
-                        StatusChanged?.Invoke(this, L("Foreground game input sent while the target is active", "Đã gửi input game khi cửa sổ đích đang hoạt động"));
-                    }
-                    else if (gameBackground)
-                    {
-                        await DispatchTargetedGameActionAsync(hwnd, action, waitUntilReady, token);
-                    }
-                    else
-                    {
-                        switch (action)
+                        // Even a count-only script of synchronous background actions must allow
+                        // the dispatcher to process the emergency hotkey and redraw progress.
+                        if (Stopwatch.GetElapsedTime(lastYield).TotalMilliseconds >= 12)
                         {
-                            case ClickAction click: DispatchClick(hwnd, click, false, playbackMode); break;
-                            case RightClickAction click: DispatchRightClick(hwnd, click); break;
-                            case DoubleClickAction click: DispatchClick(hwnd, click, true, playbackMode); break;
-                            case TypeTextAction text: PostText(hwnd, text.Text); ReportClassicKeyboard(); break;
-                            case KeyPressAction key: PostKey(hwnd, key.KeyName); ReportClassicKeyboard(); break;
-                            case KeyHoldAction hold: await PostKeyHoldAsync(hwnd, hold, waitUntilReady, token); break;
-                            case DragAction drag: await PostDragAsync(hwnd, drag, waitUntilReady, token); break;
-                            case ScrollAction scroll: PostScroll(hwnd, scroll); break;
-                            case MovePointerAction move: PostMove(hwnd, move); break;
+                            await Task.Delay(1, token);
+                            lastYield = Stopwatch.GetTimestamp();
                         }
+                        await WaitUntilReady(token);
+                        CurrentActionChanged?.Invoke(this, source);
+                        var iteration = completedRuns + 1;
+                        var label = repeatMode == RepeatModes.Count ? $"{iteration}/{repeatCount}" : $"{iteration}/∞";
+                        StatusChanged?.Invoke(this, L($"{engineLabel} - Run {label} - {source.ActionType}", $"{engineLabel} - Lần chạy {label} - {source.ActionType}"));
+                        if (source.DelayBefore > 0) await DelayWithPauseAsync(source.DelayBefore, WaitUntilReady, token);
+                        await WaitUntilReady(token);
+                        syntheticFocus?.Refresh();
+                        if (source is WaitAction wait)
+                        {
+                            await DelayWithPauseAsync(wait.Milliseconds, WaitUntilReady, token);
+                            continue;
+                        }
+                        var visual = source is ImageScanAction or ColorScanAction;
+                        var action = visual
+                            ? await ResolveVisualAsync(hwnd, source, target, IsReady, WaitUntilReady, token)
+                            : ClientGeometry.Adapt(source, target, hwnd);
+                        if (action is null) continue;
+                        Func<CancellationToken, Task> ensureReady = visual ? RequireFreshMatch : WaitUntilReady;
+                        if (gameForeground || gameBackground)
+                        {
+                            // A frame-polled game can treat two back-to-back taps as one long hold.
+                            var gap = RepeatGap(lastGamePress, action, gamePressDuration, Stopwatch.GetElapsedTime(releasedAt));
+                            if (gap > 0) await DelayWithPauseAsync(gap, ensureReady, token);
+                        }
+                        await ensureReady(token);
+                        GamePointer.ValidateAction(hwnd, action);
+                        if (gameForeground)
+                        {
+                            await GameInputDispatcher.DispatchAsync(hwnd, action, gamePressDuration, IsReady, ensureReady, token);
+                            StatusChanged?.Invoke(this, L("Foreground input sent while the target is active", "Đã gửi thao tác khi cửa sổ đích đang hoạt động"));
+                        }
+                        else
+                        {
+                            await DispatchBackgroundAsync(window, action, playbackMode, gamePressDuration, IsReady, ensureReady, token);
+                        }
+                        lastGamePress = action;
+                        releasedAt = Stopwatch.GetTimestamp();
                     }
+                    completedRuns++;
                 }
-                if (stoppedBySchedule) break;
-                iteration++;
-                if (repeatMode != RepeatModes.Count) await Task.Delay(1, token);
             }
-            var completedRuns = Math.Max(0, iteration - 1);
-            StatusChanged?.Invoke(this, stoppedBySchedule
-                ? L($"Schedule reached - stopped after {completedRuns} complete run(s)", $"Đã đến lịch dừng - kết thúc sau {completedRuns} lần chạy hoàn chỉnh")
-                : gameForeground
-                    ? L($"Game macro completed - {completedRuns} run(s)", $"Đã hoàn tất macro game - {completedRuns} lần chạy")
-                    : L($"Delivery finished - {completedRuns} run(s); target processing was not verified", $"Đã gửi xong - {completedRuns} lần chạy; không thể xác minh cửa sổ đích đã xử lý"));
+            finally
+            {
+                guardCts?.Cancel();
+                if (guardTask is not null) try { await guardTask; } catch (OperationCanceledException) { }
+            }
+            token.ThrowIfCancellationRequested();
+            StatusChanged?.Invoke(this, gameForeground
+                ? L($"Game macro completed - {completedRuns} run(s)", $"Đã hoàn tất macro game - {completedRuns} lần chạy")
+                : L($"Delivery finished - {completedRuns} run(s); target processing was not verified", $"Đã gửi xong - {completedRuns} lần chạy; không thể xác minh cửa sổ đích đã xử lý"));
         }
-        catch (OperationCanceledException) { StatusChanged?.Invoke(this, "Workflow stopped"); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            StatusChanged?.Invoke(this, schedule?.IsCancellationRequested == true
+                ? L($"Schedule reached - stopped after {completedRuns} complete run(s)", $"Đã đến lịch dừng - kết thúc sau {completedRuns} lần chạy hoàn chỉnh")
+                : L("Workflow stopped", "Đã dừng quy trình"));
+        }
         finally
         {
-            foregroundGuardCts?.Cancel();
-            if (foregroundGuardTask is not null) try { await foregroundGuardTask; } catch (OperationCanceledException) { }
-            CurrentActionChanged?.Invoke(this, null);
-            IsRunning = false;
             _autoFocusPaused = false;
             _pauseGate.Set();
-            _runCts?.Dispose();
-            _runCts = null;
+            Interlocked.CompareExchange(ref _runCts, null, run);
+            CurrentActionChanged?.Invoke(this, null);
         }
     }
 
-    private async Task WaitForVisualConditionAsync(IntPtr hwnd, WaitForImageAction action, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+    private static InvalidOperationException AlreadyRunning() => new(L("A workflow is already running.", "Một quy trình đang chạy."));
+
+    internal static int RepeatGap(AutomationAction? previous, AutomationAction next, int pressDuration, TimeSpan elapsed)
     {
-        ValidateImageAction(action);
-        var started = DateTimeOffset.UtcNow;
-        while (true)
+        static string? Chord(AutomationAction? action) => action switch
         {
-            token.ThrowIfCancellationRequested();
-            await waitUntilReady(token);
-            var match = await Task.Run(() => _visualMatching.Find(hwnd, action.TemplatePng, action.RegionX, action.RegionY, action.RegionWidth, action.RegionHeight, action.SimilarityPercent / 100d), token);
-            var satisfied = action.WaitForDisappear ? !match.Found : match.Found;
-            if (satisfied) return;
-            if ((DateTimeOffset.UtcNow - started).TotalMilliseconds >= action.TimeoutMilliseconds)
-                throw new TimeoutException(L(
-                    action.WaitForDisappear ? $"Image did not disappear within {action.TimeoutMilliseconds:N0} ms." : $"Image was not found within {action.TimeoutMilliseconds:N0} ms.",
-                    action.WaitForDisappear ? $"Ảnh không biến mất trong {action.TimeoutMilliseconds:N0} mili giây." : $"Không tìm thấy ảnh trong {action.TimeoutMilliseconds:N0} mili giây."));
-            await DelayWithPauseAsync(action.PollIntervalMilliseconds, waitUntilReady, token);
-        }
+            KeyPressAction tap => tap.KeyName,
+            KeyHoldAction hold => hold.KeyName,
+            _ => null
+        };
+
+        if (previous is null || elapsed.TotalMilliseconds >= 40) return 0;
+        var sameButton = previous is ClickAction or DoubleClickAction && next is ClickAction or DoubleClickAction
+            || previous is RightClickAction && next is RightClickAction;
+        var sameChord = Chord(previous) is { } chord && string.Equals(chord, Chord(next), StringComparison.OrdinalIgnoreCase);
+        if (!sameButton && !sameChord) return 0;
+        var minimumGap = Math.Clamp(pressDuration / 2, 10, 40);
+        return Math.Max(0, minimumGap - (int)elapsed.TotalMilliseconds);
     }
 
-    private async Task<VisualMatchResult> WaitForImageMatchAsync(IntPtr hwnd, ClickImageAction action, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+    internal static CancellationTokenSource? StartSchedule(PlaybackRunOptions options)
     {
-        ValidateImageAction(action);
-        var started = DateTimeOffset.UtcNow;
-        while (true)
+        var now = DateTimeOffset.Now;
+        var duration = RepeatModes.Normalize(options.Mode) switch
+        {
+            RepeatModes.Duration when options.Duration > TimeSpan.Zero => options.Duration,
+            RepeatModes.UntilTime when options.StopAt is { } stopAt && stopAt > now => stopAt - now,
+            RepeatModes.Duration => throw new InvalidOperationException(L("The run duration must be greater than zero.", "Thời lượng chạy phải lớn hơn 0.")),
+            RepeatModes.UntilTime => throw new InvalidOperationException(L("The scheduled stop time must be in the future.", "Giờ dừng đã đặt phải nằm trong tương lai.")),
+            _ => (TimeSpan?)null
+        };
+        // A separate token interrupts waits, captures and pressed input even while paused.
+        return duration is null ? null : new CancellationTokenSource(duration.Value);
+    }
+
+    private async Task PrepareTargetAsync(PlaybackWindow window, bool gameForeground, bool gameBackground, ActivationShield? activationShield, CancellationToken token)
+    {
+        var hwnd = window.Handle;
+        window.EnsureAvailable();
+        if (gameForeground && (NativeMethods.IsIconic(hwnd) || !IsTargetWindow(hwnd, NativeMethods.GetForegroundWindow())))
+        {
+            StatusChanged?.Invoke(this, L("Activating the target for foreground game input...", "Đang đưa cửa sổ đích lên trước để gửi thao tác..."));
+            token.ThrowIfCancellationRequested();
+            _windowManager.Activate(hwnd);
+            await Task.Delay(180, token);
+            window.EnsureAvailable();
+            if (!IsTargetWindow(hwnd, NativeMethods.GetForegroundWindow()))
+                throw new InvalidOperationException(L("Windows did not allow the target to become active. Activate it once, then start with the global hotkey.", "Windows không cho phép kích hoạt cửa sổ đích. Hãy kích hoạt cửa sổ đó một lần rồi bắt đầu bằng phím tắt toàn cục."));
+        }
+        if (!gameForeground && NativeMethods.IsIconic(hwnd))
+        {
+            var foregroundBeforeRestore = NativeMethods.GetForegroundWindow();
+            NativeMethods.ShowWindow(hwnd, NativeMethods.SwShowNoActivate);
+            RestoreUserForegroundIfStolen(hwnd, foregroundBeforeRestore);
+            await Task.Delay(150, token);
+            window.EnsureAvailable();
+        }
+        if (gameForeground)
+            StatusChanged?.Invoke(this, L("Game foreground mode - input starts only while the target is active", "Chế độ game phía trước - chỉ gửi thao tác khi cửa sổ đích đang hoạt động"));
+        else if (gameBackground)
+            StatusChanged?.Invoke(this, L("Experimental game background mode - no focus activation; the game may ignore input", "Chế độ game nền thử nghiệm - không kích hoạt cửa sổ, game có thể bỏ qua thao tác"));
+        else if (activationShield is null)
+            StatusChanged?.Invoke(this, L("The selected window is already active", "Cửa sổ đích đang hoạt động"));
+        else
+            StatusChanged?.Invoke(this, activationShield.IsActive
+                ? L("Activation shield active - target cannot take foreground focus", "Đã bật lá chắn kích hoạt - cửa sổ đích không thể lấy focus phía trước")
+                : L("Activation shield unavailable - foreground recovery remains active", "Không thể bật lá chắn kích hoạt - vẫn dùng khôi phục cửa sổ phía trước"));
+    }
+
+    private async Task<PointerAction?> ResolveVisualAsync(IntPtr hwnd, AutomationAction source, WindowTarget target,
+        Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+    {
+        var (timeout, poll) = source switch
+        {
+            ImageScanAction image => (image.TimeoutMilliseconds, image.PollIntervalMilliseconds),
+            ColorScanAction color => (color.TimeoutMilliseconds, color.PollIntervalMilliseconds),
+            _ => throw new InvalidOperationException("Expected a visual action.")
+        };
+        var disappear = source is WaitForImageAction { WaitForDisappear: true } or WaitForColorAction { WaitForDisappear: true };
+        var timeoutMessage = source is ImageScanAction
+            ? L(disappear ? $"Image did not disappear within {timeout:N0} ms." : $"Image was not found within {timeout:N0} ms.",
+                disappear ? $"Ảnh không biến mất trong {timeout:N0} mili giây." : $"Không tìm thấy ảnh trong {timeout:N0} mili giây.")
+            : L(disappear ? $"Color did not disappear within {timeout:N0} ms." : $"Color was not found within {timeout:N0} ms.",
+                disappear ? $"Màu không biến mất trong {timeout:N0} mili giây." : $"Không tìm thấy màu trong {timeout:N0} mili giây.");
+
+        (int Width, int Height) size = default;
+        AutomationAction adapted = source;
+        VisualMatchResult? Scan(CancellationToken ct)
+        {
+            var epoch = Volatile.Read(ref _pauseEpoch);
+            if (!isReady()) return null;
+            var currentSize = ClientGeometry.ReadSize(hwnd);
+            if (size != currentSize)
+            {
+                size = currentSize;
+                adapted = ClientGeometry.Adapt(source, target, size.Width, size.Height);
+            }
+            var result = adapted switch
+            {
+                ImageScanAction image => _visualMatching.Find(hwnd, image.TemplatePng, image.RegionX, image.RegionY,
+                    image.RegionWidth, image.RegionHeight, image.SimilarityPercent / 100d, ct, image.TemplateScaleX, image.TemplateScaleY),
+                ColorScanAction color => _visualMatching.FindColor(hwnd, color.ColorHex, color.Tolerance, color.MinimumPixels,
+                    color.RegionX, color.RegionY, color.RegionWidth, color.RegionHeight, ct),
+                _ => throw new InvalidOperationException("Expected a visual action.")
+            };
+            return epoch == Volatile.Read(ref _pauseEpoch) && isReady() && size == ClientGeometry.ReadSize(hwnd) ? result : null;
+        }
+
+        var match = await WaitForMatchAsync(timeout, poll, disappear, timeoutMessage, Scan, isReady, waitUntilReady, token);
+        if (adapted is WaitForImageAction or WaitForColorAction) return null;
+        if (size != ClientGeometry.ReadSize(hwnd))
+            throw new InvalidOperationException(L("The target was resized after matching.", "Cửa sổ đích đã đổi kích thước sau khi tìm thấy điểm."));
+        return CreateVisualClick(adapted, match, size.Width, size.Height);
+    }
+
+    internal static PointerAction CreateVisualClick(AutomationAction action, VisualMatchResult match, int width, int height)
+    {
+        var (offsetX, offsetY, right) = action switch
+        {
+            ClickImageAction image => (image.OffsetX, image.OffsetY, image.RightClick),
+            ClickColorAction color => (color.OffsetX, color.OffsetY, color.RightClick),
+            _ => throw new InvalidOperationException("Expected an image or color click.")
+        };
+        if (!match.Found) throw new InvalidOperationException(L("No visual match to click.", "Không có kết quả khớp để nhấp."));
+        var x = (long)match.CenterX + offsetX;
+        var y = (long)match.CenterY + offsetY;
+        GamePointer.ValidateBounds(x, y, width, height);
+        PointerAction click = right ? new RightClickAction() : new ClickAction();
+        click.ClientX = (int)x;
+        click.ClientY = (int)y;
+        return click;
+    }
+
+    internal static async Task<VisualMatchResult> WaitForMatchAsync(int timeout, int poll, bool disappear, string timeoutMessage,
+        Func<CancellationToken, VisualMatchResult?> scan, Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+    {
+        var remaining = TimeSpan.FromMilliseconds(timeout);
+        Exception? captureFailure = null;
+        do
         {
             token.ThrowIfCancellationRequested();
             await waitUntilReady(token);
-            var match = await Task.Run(() => _visualMatching.Find(hwnd, action.TemplatePng, action.RegionX, action.RegionY, action.RegionWidth, action.RegionHeight, action.SimilarityPercent / 100d), token);
-            if (match.Found) return match;
-            if ((DateTimeOffset.UtcNow - started).TotalMilliseconds >= action.TimeoutMilliseconds)
-                throw new TimeoutException(L($"Image was not found within {action.TimeoutMilliseconds:N0} ms.", $"Không tìm thấy ảnh trong {action.TimeoutMilliseconds:N0} mili giây."));
-            await DelayWithPauseAsync(action.PollIntervalMilliseconds, waitUntilReady, token);
-        }
+            token.ThrowIfCancellationRequested();
+            var started = Stopwatch.GetTimestamp();
+            using var scanCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            // Zero means one immediate scan, not a token that is cancelled before capture.
+            if (timeout > 0) scanCts.CancelAfter(remaining);
+            var scanToken = scanCts.Token;
+            try
+            {
+                var match = await Task.Run(() => scan(scanToken), scanToken).WaitAsync(scanToken);
+                scanToken.ThrowIfCancellationRequested();
+                // A paused scan, changed client or unavailable frame never counts as disappearance.
+                if (isReady() && match is not null && match.Found != disappear) return match;
+                captureFailure = null;
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested && scanCts.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (VisualCaptureException ex) when (ex.IsTransient)
+            {
+                captureFailure = ex;
+            }
+            remaining -= Stopwatch.GetElapsedTime(started);
+            var delay = Math.Min(poll, (int)Math.Floor(remaining.TotalMilliseconds));
+            if (delay <= 0) break;
+            await DelayWithPauseAsync(delay, waitUntilReady, token);
+            remaining -= TimeSpan.FromMilliseconds(delay);
+        } while (remaining > TimeSpan.Zero);
+        token.ThrowIfCancellationRequested();
+        throw new TimeoutException(captureFailure is null ? timeoutMessage : $"{timeoutMessage} {captureFailure.Message}", captureFailure);
     }
 
     private static void ValidateImageAction(ImageScanAction action)
     {
         if (action.TemplatePng.Length == 0) throw new InvalidOperationException(L("Choose a PNG template before running image scan.", "Hãy chọn ảnh mẫu PNG trước khi chạy quét ảnh."));
         if (action.RegionWidth == 0 ^ action.RegionHeight == 0) throw new InvalidOperationException(L("Set both search region width and height, or leave both at zero for the full client area.", "Hãy đặt cả chiều rộng và chiều cao vùng quét, hoặc để cả hai bằng 0 để quét toàn vùng khách."));
-    }
-
-    private async Task WaitForColorConditionAsync(IntPtr hwnd, WaitForColorAction action, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
-    {
-        ValidateColorAction(action);
-        var started = DateTimeOffset.UtcNow;
-        while (true)
-        {
-            token.ThrowIfCancellationRequested();
-            await waitUntilReady(token);
-            var match = await Task.Run(() => _visualMatching.FindColor(hwnd, action.ColorHex, action.Tolerance, action.MinimumPixels, action.RegionX, action.RegionY, action.RegionWidth, action.RegionHeight), token);
-            if (action.WaitForDisappear ? !match.Found : match.Found) return;
-            if ((DateTimeOffset.UtcNow - started).TotalMilliseconds >= action.TimeoutMilliseconds)
-                throw new TimeoutException(L(action.WaitForDisappear ? "Color did not disappear before timeout." : "Color was not found before timeout.", action.WaitForDisappear ? "Màu không biến mất trước khi hết thời gian chờ." : "Không tìm thấy màu trước khi hết thời gian chờ."));
-            await DelayWithPauseAsync(action.PollIntervalMilliseconds, waitUntilReady, token);
-        }
-    }
-
-    private async Task<VisualMatchResult> WaitForColorMatchAsync(IntPtr hwnd, ClickColorAction action, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
-    {
-        ValidateColorAction(action);
-        var started = DateTimeOffset.UtcNow;
-        while (true)
-        {
-            token.ThrowIfCancellationRequested();
-            await waitUntilReady(token);
-            var match = await Task.Run(() => _visualMatching.FindColor(hwnd, action.ColorHex, action.Tolerance, action.MinimumPixels, action.RegionX, action.RegionY, action.RegionWidth, action.RegionHeight), token);
-            if (match.Found) return match;
-            if ((DateTimeOffset.UtcNow - started).TotalMilliseconds >= action.TimeoutMilliseconds)
-                throw new TimeoutException(L("Color was not found before timeout.", "Không tìm thấy màu trước khi hết thời gian chờ."));
-            await DelayWithPauseAsync(action.PollIntervalMilliseconds, waitUntilReady, token);
-        }
     }
 
     private static void ValidateColorAction(ColorScanAction action)
@@ -296,25 +369,60 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         candidate != IntPtr.Zero &&
         (candidate == target || NativeMethods.GetAncestor(candidate, NativeMethods.GaRoot) == target);
 
-    private async Task WaitForGameForegroundAsync(IntPtr target, CancellationToken token)
+    private async Task WaitForTargetAsync(PlaybackWindow window, bool foreground, CancellationToken token)
     {
-        await WaitWhilePausedAsync(token);
-        while (!IsTargetWindow(target, NativeMethods.GetForegroundWindow()))
+        while (true)
         {
-            if (!_autoFocusPaused)
+            token.ThrowIfCancellationRequested();
+            window.EnsureAvailable();
+            var inactive = NativeMethods.IsIconic(window.Handle) ||
+                (foreground && !IsTargetWindow(window.Handle, NativeMethods.GetForegroundWindow()));
+            if (inactive && !_autoFocusPaused)
             {
                 _autoFocusPaused = true;
-                StatusChanged?.Invoke(this, L(
-                    "Game macro auto-paused - return to the target to continue; focus will not be forced",
-                    "Macro game tự tạm dừng - quay lại cửa sổ đích để tiếp tục; app sẽ không cưỡng ép focus"));
+                StatusChanged?.Invoke(this, foreground
+                    ? L("Game macro auto-paused - return to the target to continue", "Macro game tự tạm dừng - quay lại cửa sổ đích để tiếp tục")
+                    : L("Target minimized - restore it to continue", "Cửa sổ đích đã thu nhỏ - hãy khôi phục để tiếp tục"));
             }
-            await Task.Delay(40, token);
-            await WaitWhilePausedAsync(token);
+            if (_pauseGate.IsSet && !inactive)
+            {
+                if (_autoFocusPaused)
+                {
+                    _autoFocusPaused = false;
+                    StatusChanged?.Invoke(this, L("Target ready - workflow resumed", "Cửa sổ đích đã sẵn sàng - tiếp tục quy trình"));
+                }
+                token.ThrowIfCancellationRequested();
+                return;
+            }
+            await Task.Delay(35, token);
         }
-        if (_autoFocusPaused)
+    }
+
+    private readonly record struct PlaybackWindow(IntPtr Handle, uint ProcessId)
+    {
+        public static PlaybackWindow Bind(IntPtr hwnd)
         {
-            _autoFocusPaused = false;
-            StatusChanged?.Invoke(this, L("Target active again - game macro resumed", "Cửa sổ đích đã hoạt động lại - macro game tiếp tục"));
+            NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+            var window = new PlaybackWindow(hwnd, pid);
+            window.EnsureAvailable();
+            return window;
+        }
+
+        public bool IsOwner => ProcessId != 0 && NativeMethods.GetWindowThreadProcessId(Handle, out var pid) != 0 && pid == ProcessId;
+        public bool IsAvailable => IsOwner && NativeMethods.IsWindowVisible(Handle);
+        public bool IsForeground => IsTargetWindow(Handle, NativeMethods.GetForegroundWindow());
+
+        public void EnsureAvailable()
+        {
+            if (!IsAvailable) throw new InvalidOperationException(L(
+                "The selected window is closed, hidden or has changed owner. Select the game again.",
+                "Cửa sổ đã đóng, bị ẩn hoặc đổi tiến trình. Hãy chọn lại game."));
+        }
+
+        public void EnsureRecipient(IntPtr recipient)
+        {
+            if (!IsOwner || (recipient != Handle && NativeMethods.GetAncestor(recipient, NativeMethods.GaRoot) != Handle))
+                throw new InvalidOperationException(L("The selected input control is no longer available.", "Điều khiển đã chọn không còn khả dụng."));
         }
     }
 
@@ -344,12 +452,14 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             : L("Classic Win32 click message sent in background", "Đã gửi thông điệp nhấp Win32 cổ điển trong nền"));
     }
 
-    private async Task GuardForegroundContinuouslyAsync(IntPtr target, CancellationToken token)
+    private async Task GuardForegroundContinuouslyAsync(PlaybackWindow window, CancellationToken token)
     {
+        var target = window.Handle;
         var userForeground = NativeMethods.GetForegroundWindow();
         while (true)
         {
             token.ThrowIfCancellationRequested();
+            if (!window.IsOwner) return;
             var current = NativeMethods.GetForegroundWindow();
             if (IsTargetWindow(target, current)) RestoreUserForegroundIfStolen(target, userForeground);
             else if (current != IntPtr.Zero && NativeMethods.IsWindow(current)) userForeground = current;
@@ -446,107 +556,181 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         return false;
     }
 
-    private async Task DispatchTargetedGameActionAsync(IntPtr root, AutomationAction action, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+    private async Task DispatchBackgroundAsync(PlaybackWindow window, AutomationAction action, string playbackMode,
+        int pressDuration, Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
     {
+        var root = window.Handle;
+        var game = playbackMode == PlaybackModes.GameBackground;
         switch (action)
         {
-            case ClickAction click: PostClick(root, click, false, false); break;
-            case RightClickAction click: PostClick(root, click, true, false); break;
-            case DoubleClickAction click: PostClick(root, click, false, true); break;
-            case TypeTextAction text: PostText(root, text.Text); break;
-            case KeyPressAction key: PostKey(root, key.KeyName); break;
-            case KeyHoldAction hold: await PostKeyHoldAsync(root, hold, waitUntilReady, token); break;
-            case DragAction drag: await PostDragAsync(root, drag, waitUntilReady, token); break;
+            case ClickAction or RightClickAction or DoubleClickAction when game:
+                await PostGameClickAsync(window, (PointerAction)action, pressDuration, isReady, waitUntilReady, token);
+                break;
+            case ClickAction click: DispatchClick(root, click, false, playbackMode); break;
+            case RightClickAction click: DispatchRightClick(root, click); break;
+            case DoubleClickAction click: DispatchClick(root, click, true, playbackMode); break;
+            case TypeTextAction text:
+                var recipient = GetKeyboardRecipient(root);
+                for (var i = 0; i < text.Text.Length; i++)
+                {
+                    if (i > 0 && i % 32 == 0) await Task.Delay(1, token);
+                    await waitUntilReady(token);
+                    window.EnsureRecipient(recipient);
+                    Post(recipient, NativeMethods.WmChar, new IntPtr(text.Text[i]), IntPtr.Zero);
+                }
+                if (!game) ReportClassicKeyboard();
+                break;
+            case KeyPressAction key when game:
+                await PostChordAsync(window, key.KeyName, pressDuration, false, isReady, waitUntilReady, token);
+                break;
+            case KeyPressAction key:
+                PostKey(root, key.KeyName);
+                ReportClassicKeyboard();
+                break;
+            case KeyHoldAction hold:
+                await PostChordAsync(window, hold.KeyName, hold.Milliseconds, true, isReady, waitUntilReady, token);
+                break;
+            case DragAction drag:
+                await PostDragAsync(window, drag, isReady, waitUntilReady, token);
+                break;
             case ScrollAction scroll: PostScroll(root, scroll); break;
             case MovePointerAction move: PostMove(root, move); break;
+            default: throw new InvalidOperationException($"Unsupported background action: {action.ActionType}.");
         }
-        StatusChanged?.Invoke(this, L(
+        if (game) StatusChanged?.Invoke(this, L(
             "Background Engine v2 queued targeted input without activation - processing cannot be verified",
-            "Background Engine v2 đã xếp input nhắm đích mà không kích hoạt - không thể xác minh app đã xử lý"));
+            "Background Engine v2 đã xếp thao tác cho cửa sổ đích mà không kích hoạt - không thể xác minh game đã xử lý"));
     }
 
-    private async Task PostKeyHoldAsync(IntPtr root, KeyHoldAction action, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+    private static async Task PostGameClickAsync(PlaybackWindow window, PointerAction action, int duration,
+        Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
     {
-        var recipient = GetKeyboardRecipient(root);
-        var keys = action.KeyName.ToUpperInvariant().Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(ToVirtualKey).ToArray();
-        var systemKeyChord = keys.Contains((ushort)0x12);
-        var remaining = Math.Max(1, action.Milliseconds);
-        var held = false;
-        try
+        var right = action is RightClickAction;
+        var twice = action is DoubleClickAction;
+        var cadence = (int)NativeMethods.GetDoubleClickTime();
+        if (twice) duration = GameInputDispatcher.GetDoubleClickPressDuration(duration, cadence);
+        var resolved = BackgroundMessageTargetResolver.Resolve(window.Handle, action.ClientX, action.ClientY);
+        var recipient = resolved.Hwnd;
+        var position = PackPoint(resolved.ClientPoint.X, resolved.ClientPoint.Y);
+        var state = right ? NativeMethods.MkRButton : NativeMethods.MkLButton;
+        var up = right ? NativeMethods.WmRButtonUp : NativeMethods.WmLButtonUp;
+        for (var index = 0; index < (twice ? 2 : 1); index++)
         {
-            while (remaining > 0)
+            var down = right ? NativeMethods.WmRButtonDown : index == 0 ? NativeMethods.WmLButtonDown : NativeMethods.WmLButtonDblClk;
+            var completed = await HeldGameInput.PlayAsync(duration, false, isReady, waitUntilReady, held =>
             {
-                if (!_pauseGate.IsSet)
+                window.EnsureRecipient(recipient);
+                GamePointer.ValidateAction(window.Handle, action);
+                Post(recipient, NativeMethods.WmMouseMove, IntPtr.Zero, position);
+                held.Press(() => Post(recipient, down, new IntPtr(state), position), () =>
                 {
-                    if (held) { foreach (var key in keys.Reverse()) PostKeyMessage(recipient, key, true, systemKeyChord); held = false; }
-                    await waitUntilReady(token);
-                }
-                if (!held) { foreach (var key in keys) PostKeyMessage(recipient, key, false, systemKeyChord); held = true; }
-                var slice = Math.Min(remaining, 25);
-                await Task.Delay(slice, token);
-                remaining -= slice;
-            }
-        }
-        finally
-        {
-            if (held) foreach (var key in keys.Reverse()) PostKeyMessage(recipient, key, true, systemKeyChord);
+                    window.EnsureRecipient(recipient);
+                    Post(recipient, up, IntPtr.Zero, position);
+                });
+                return true;
+            }, token);
+            if (!twice || index != 0 || !completed ||
+                !await GameInputDispatcher.DelayWhileReadyAsync(GameInputDispatcher.GetDoubleClickGapDuration(cadence), isReady, token)) break;
         }
     }
 
-    private async Task PostDragAsync(IntPtr root, DragAction action, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+    private static Task PostChordAsync(PlaybackWindow window, string name, int duration, bool resume,
+        Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
     {
-        var duration = Math.Max(1, action.Milliseconds);
-        var steps = Math.Clamp(duration / 16, 2, 240);
-        var held = false;
+        var keys = GameInputDispatcher.ResolveChord(name);
+        return HeldGameInput.PlayAsync(duration, resume, isReady, waitUntilReady, held =>
+        {
+            var recipient = GetKeyboardRecipient(window.Handle);
+            window.EnsureRecipient(recipient);
+            PressPostedChord(window, recipient, keys, held);
+            return true;
+        }, token);
+    }
+
+    private static void PressPostedChord(PlaybackWindow window, IntPtr recipient, IReadOnlyList<ushort> keys, HeldGameInput held)
+    {
+        var altDown = false;
+        foreach (var key in keys)
+        {
+            var scan = GameInputDispatcher.MapScanCode(recipient, key);
+            var isAlt = KeyNames.IsAlt(key);
+            var context = altDown;
+            held.Press(
+                () => PostKeyMessage(recipient, key, scan, false, context),
+                () =>
+                {
+                    window.EnsureRecipient(recipient);
+                    PostKeyMessage(recipient, key, scan, true, context || isAlt);
+                });
+            altDown |= isAlt;
+        }
+    }
+
+    private static Task PostDragAsync(PlaybackWindow window, DragAction action, Func<bool> isReady,
+        Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+    {
+        var root = window.Handle;
         var resolved = BackgroundMessageTargetResolver.Resolve(root, action.StartX, action.StartY);
         var recipient = resolved.Hwnd;
         var current = PackPoint(resolved.ClientPoint.X, resolved.ClientPoint.Y);
-        try
+        return HeldGameInput.PlayAsync(action.Milliseconds, true, isReady, waitUntilReady, held =>
         {
+            window.EnsureRecipient(recipient);
+            GamePointer.ValidateAction(root, action);
             Post(recipient, NativeMethods.WmMouseMove, IntPtr.Zero, current);
-            Post(recipient, NativeMethods.WmLButtonDown, new IntPtr(NativeMethods.MkLButton), current);
-            held = true;
-            for (var step = 1; step <= steps; step++)
-            {
-                if (!_pauseGate.IsSet)
+            held.Press(() => Post(recipient, NativeMethods.WmLButtonDown, new IntPtr(NativeMethods.MkLButton), current),
+                () =>
                 {
-                    if (held) { Post(recipient, NativeMethods.WmLButtonUp, IntPtr.Zero, current); held = false; }
-                    await waitUntilReady(token);
-                }
-                var progress = step / (double)steps;
-                var x = (int)Math.Round(action.StartX + (action.EndX - action.StartX) * progress);
-                var y = (int)Math.Round(action.StartY + (action.EndY - action.StartY) * progress);
-                var recipientPoint = BackgroundMessageTargetResolver.TranslateRootPoint(root, recipient, x, y);
-                current = PackPoint(recipientPoint.X, recipientPoint.Y);
-                if (!held) { Post(recipient, NativeMethods.WmLButtonDown, new IntPtr(NativeMethods.MkLButton), current); held = true; }
-                Post(recipient, NativeMethods.WmMouseMove, new IntPtr(NativeMethods.MkLButton), current);
-                await Task.Delay(Math.Max(1, duration / steps), token);
-            }
-        }
-        finally
+                    window.EnsureRecipient(recipient);
+                    Post(recipient, NativeMethods.WmLButtonUp, IntPtr.Zero, current);
+                });
+            return true;
+        }, token, progress =>
         {
-            if (held) Post(recipient, NativeMethods.WmLButtonUp, IntPtr.Zero, current);
-        }
+            var x = (int)Math.Round(action.StartX + (action.EndX - action.StartX) * progress);
+            var y = (int)Math.Round(action.StartY + (action.EndY - action.StartY) * progress);
+            window.EnsureRecipient(recipient);
+            GamePointer.ValidateClientPoint(root, x, y);
+            var point = BackgroundMessageTargetResolver.TranslateRootPoint(root, recipient, x, y);
+            current = PackPoint(point.X, point.Y);
+            token.ThrowIfCancellationRequested();
+            Post(recipient, NativeMethods.WmMouseMove, new IntPtr(NativeMethods.MkLButton), current);
+        });
     }
 
-    public void Pause() { if (IsRunning) { _pauseGate.Reset(); StatusChanged?.Invoke(this, "Paused"); } }
-    public void Resume() { if (IsRunning) { _pauseGate.Set(); StatusChanged?.Invoke(this, "Resuming..."); } }
-    public void Stop() { _runCts?.Cancel(); _pauseGate.Set(); }
-
-    private async Task WaitWhilePausedAsync(CancellationToken token)
+    public void Pause()
     {
-        while (!_pauseGate.IsSet) await Task.Delay(40, token);
+        if (!IsRunning) return;
+        Interlocked.Increment(ref _pauseEpoch);
+        _pauseGate.Reset();
+        StatusChanged?.Invoke(this, L("Paused", "Đã tạm dừng"));
     }
 
-    private static async Task DelayWithPauseAsync(int milliseconds, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+    public void Resume()
     {
-        var remaining = milliseconds;
-        while (remaining > 0)
+        if (!IsRunning) return;
+        _pauseGate.Set();
+        StatusChanged?.Invoke(this, L("Resuming...", "Đang tiếp tục..."));
+    }
+
+    public void Stop()
+    {
+        var run = Volatile.Read(ref _runCts);
+        try { run?.Cancel(); }
+        catch (ObjectDisposedException) { } // Run completed concurrently.
+        _pauseGate.Set();
+    }
+
+    internal static async Task DelayWithPauseAsync(int milliseconds, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+    {
+        var remaining = TimeSpan.FromMilliseconds(milliseconds);
+        while (remaining > TimeSpan.Zero)
         {
+            token.ThrowIfCancellationRequested();
             await waitUntilReady(token);
-            var slice = Math.Min(remaining, 40);
-            await Task.Delay(slice, token);
-            remaining -= slice;
+            var started = Stopwatch.GetTimestamp();
+            await Task.Delay(Math.Clamp((int)Math.Ceiling(remaining.TotalMilliseconds), 1, 35), token);
+            remaining -= Stopwatch.GetElapsedTime(started);
         }
     }
 
@@ -591,11 +775,9 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
 
     private static void PostKey(IntPtr root, string keyName)
     {
-        var recipient = GetKeyboardRecipient(root);
-        var keys = keyName.ToUpperInvariant().Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(ToVirtualKey).ToArray();
-        var systemKeyChord = keys.Contains((ushort)0x12);
-        foreach (var key in keys) PostKeyMessage(recipient, key, false, systemKeyChord);
-        foreach (var key in keys.Reverse()) PostKeyMessage(recipient, key, true, systemKeyChord);
+        var window = PlaybackWindow.Bind(root);
+        using var held = new HeldGameInput(CancellationToken.None);
+        PressPostedChord(window, GetKeyboardRecipient(root), GameInputDispatcher.ResolveChord(keyName), held);
     }
 
     private static IntPtr GetKeyboardRecipient(IntPtr root)
@@ -621,31 +803,25 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         return coreWindow;
     }
 
-    private static void PostKeyMessage(IntPtr hwnd, ushort key, bool up, bool systemKeyChord = false)
+    private static void PostKeyMessage(IntPtr hwnd, ushort key, uint scan, bool up, bool altDown)
     {
-        var scan = NativeMethods.MapVirtualKey(key, NativeMethods.MapvkVkToVsc);
-        var lParam = 1L | ((long)scan << 16);
-        if (IsExtendedKey(key)) lParam |= 1L << 24;
-        var systemKey = systemKeyChord || key == 0x12;
-        if (systemKey) lParam |= 1L << 29;
-        if (up) lParam |= 1L << 30 | 1L << 31;
-        var message = systemKey
-            ? up ? NativeMethods.WmSysKeyUp : NativeMethods.WmSysKeyDown
-            : up ? NativeMethods.WmKeyUp : NativeMethods.WmKeyDown;
-        Post(hwnd, message, new IntPtr(key), new IntPtr(lParam));
+        var (message, virtualKey, parameter) = CreateKeyMessage(key, scan, up, altDown);
+        Post(hwnd, message, new IntPtr(virtualKey), new IntPtr(parameter));
     }
 
-    private static bool IsExtendedKey(ushort key) => key is 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 or 0x2D or 0x2E;
-
-    internal static ushort ToVirtualKey(string key) => key switch
+    internal static (int Message, ushort Key, long Parameter) CreateKeyMessage(ushort key, uint scan, bool up, bool altDown)
     {
-        "ENTER" => 0x0D, "TAB" => 0x09, "ESCAPE" => 0x1B, "BACKSPACE" => 0x08, "DELETE" => 0x2E,
-        "UP" => 0x26, "DOWN" => 0x28, "LEFT" => 0x25, "RIGHT" => 0x27, "CTRL" => 0x11, "SHIFT" => 0x10, "ALT" => 0x12,
-        "HOME" => 0x24, "END" => 0x23, "PAGEUP" => 0x21, "PAGEDOWN" => 0x22, "SPACE" => 0x20,
-        _ when key.Length > 1 && key[0] == 'F' && int.TryParse(key[1..], out var f) && f is >= 1 and <= 24 => (ushort)(0x6F + f),
-        _ when key.Length == 1 && char.IsLetterOrDigit(key[0]) => char.ToUpperInvariant(key[0]),
-        _ => throw new InvalidOperationException($"Unsupported key {key}.")
-    };
+        var parameter = 1L | ((long)(scan & 0xFF) << 16);
+        if (GameInputDispatcher.IsExtendedKey(key) || (scan >> 8) == 0xE0) parameter |= 1L << 24;
+        if (altDown) parameter |= 1L << 29;
+        if (up) parameter |= 1L << 30 | 1L << 31;
+        var message = altDown || KeyNames.IsAlt(key) || key == 0x79 // F10 also uses WM_SYSKEYDOWN.
+            ? up ? NativeMethods.WmSysKeyUp : NativeMethods.WmSysKeyDown
+            : up ? NativeMethods.WmKeyUp : NativeMethods.WmKeyDown;
+        return (message, KeyNames.MessageKey(key), parameter);
+    }
+
+    internal static ushort ToVirtualKey(string key) => KeyNames.ToVirtualKey(key);
 
     private static IntPtr PackPoint(int x, int y) => new((y & 0xFFFF) << 16 | (x & 0xFFFF));
     private static void Post(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam)
@@ -657,18 +833,22 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
 
     private sealed class ActivationShield : IDisposable
     {
-        private readonly IntPtr _hwnd;
-        private readonly IntPtr _originalStyle;
+        private readonly PlaybackWindow _window;
+        private IntPtr _hwnd => _window.Handle;
+        private readonly bool _addedNoActivate;
         public bool IsActive { get; }
 
-        public ActivationShield(IntPtr hwnd)
+        public ActivationShield(PlaybackWindow window)
         {
-            _hwnd = hwnd;
-            _originalStyle = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GwlExStyle);
-            var shieldedStyle = new IntPtr(_originalStyle.ToInt64() | NativeMethods.WsExNoActivate);
-            if (shieldedStyle == _originalStyle) { IsActive = true; return; }
-            var previous = NativeMethods.SetWindowLongPtr(hwnd, NativeMethods.GwlExStyle, shieldedStyle);
-            if (previous == IntPtr.Zero && _originalStyle != IntPtr.Zero) return;
+            _window = window;
+            var hwnd = window.Handle;
+            if (!window.IsOwner || window.IsForeground) return;
+            var originalStyle = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GwlExStyle);
+            var shieldedStyle = new IntPtr(originalStyle.ToInt64() | NativeMethods.WsExNoActivate);
+            if (shieldedStyle == originalStyle) { IsActive = true; return; }
+            NativeMethods.SetWindowLongPtr(hwnd, NativeMethods.GwlExStyle, shieldedStyle);
+            _addedNoActivate = (NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GwlExStyle).ToInt64() & NativeMethods.WsExNoActivate) != 0;
+            if (!_addedNoActivate) return;
             NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
                 NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate | NativeMethods.SwpFrameChanged);
             IsActive = true;
@@ -676,42 +856,52 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
 
         public void Dispose()
         {
-            if (!IsActive || !NativeMethods.IsWindow(_hwnd)) return;
-            NativeMethods.SetWindowLongPtr(_hwnd, NativeMethods.GwlExStyle, _originalStyle);
+            if (!_addedNoActivate || !_window.IsOwner) return;
+            // The game may have changed other style flags, e.g. when going borderless.
+            var current = NativeMethods.GetWindowLongPtr(_hwnd, NativeMethods.GwlExStyle).ToInt64();
+            NativeMethods.SetWindowLongPtr(_hwnd, NativeMethods.GwlExStyle, new IntPtr(current & ~NativeMethods.WsExNoActivate));
             NativeMethods.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0,
                 NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate | NativeMethods.SwpFrameChanged);
         }
     }
 
-    private sealed class SyntheticFocusSession : IDisposable
+    internal sealed class SyntheticFocusSession : IDisposable
     {
-        private readonly IntPtr _hwnd;
+        private readonly Func<bool> _isBackground;
+        private readonly Func<int, int, bool> _post;
         private long _lastRefresh;
+        private bool _sentActivation;
 
-        public SyntheticFocusSession(IntPtr hwnd)
+        public SyntheticFocusSession(Func<bool> isBackground, Func<int, int, bool> post)
         {
-            _hwnd = hwnd;
+            _isBackground = isBackground;
+            _post = post;
             Refresh(force: true);
         }
 
         public void Refresh(bool force = false)
         {
+            if (!_isBackground()) { _sentActivation = false; return; }
             var now = Environment.TickCount64;
             if (!force && now - _lastRefresh < 750) return;
             _lastRefresh = now;
-            NativeMethods.PostMessage(_hwnd, NativeMethods.WmActivateApp, new IntPtr(1), IntPtr.Zero);
-            NativeMethods.PostMessage(_hwnd, NativeMethods.WmNcActivate, new IntPtr(1), IntPtr.Zero);
-            NativeMethods.PostMessage(_hwnd, NativeMethods.WmActivate, new IntPtr(1), IntPtr.Zero);
-            NativeMethods.PostMessage(_hwnd, NativeMethods.WmSetFocus, IntPtr.Zero, IntPtr.Zero);
+            _sentActivation |= PostWhileBackground(NativeMethods.WmActivateApp, 1);
+            _sentActivation |= PostWhileBackground(NativeMethods.WmNcActivate, 1);
+            _sentActivation |= PostWhileBackground(NativeMethods.WmActivate, 1);
+            _sentActivation |= PostWhileBackground(NativeMethods.WmSetFocus, 0);
         }
+
+        private bool PostWhileBackground(int message, int value) =>
+            _isBackground() && _post(message, value);
 
         public void Dispose()
         {
-            if (!NativeMethods.IsWindow(_hwnd)) return;
-            NativeMethods.PostMessage(_hwnd, NativeMethods.WmKillFocus, IntPtr.Zero, IntPtr.Zero);
-            NativeMethods.PostMessage(_hwnd, NativeMethods.WmActivate, IntPtr.Zero, IntPtr.Zero);
-            NativeMethods.PostMessage(_hwnd, NativeMethods.WmNcActivate, IntPtr.Zero, IntPtr.Zero);
-            NativeMethods.PostMessage(_hwnd, NativeMethods.WmActivateApp, IntPtr.Zero, IntPtr.Zero);
+            if (!_sentActivation || !_isBackground()) return;
+            _sentActivation = false;
+            PostWhileBackground(NativeMethods.WmKillFocus, 0);
+            PostWhileBackground(NativeMethods.WmActivate, 0);
+            PostWhileBackground(NativeMethods.WmNcActivate, 0);
+            PostWhileBackground(NativeMethods.WmActivateApp, 0);
         }
     }
 

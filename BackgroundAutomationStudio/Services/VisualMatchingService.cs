@@ -1,9 +1,7 @@
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.IO;
-using BackgroundAutomationStudio.Native;
+using System.Runtime.InteropServices;
 using BackgroundAutomationStudio.Models;
 using OpenCvSharp;
+using static BackgroundAutomationStudio.Services.VisionImage;
 
 namespace BackgroundAutomationStudio.Services;
 
@@ -16,136 +14,229 @@ public interface IVisualMatchingService
 {
     VisualMatchResult Find(IntPtr hwnd, byte[] templatePng, int regionX, int regionY, int regionWidth, int regionHeight, double threshold);
     VisualMatchResult FindColor(IntPtr hwnd, string colorHex, int tolerance, int minimumPixels, int regionX, int regionY, int regionWidth, int regionHeight);
+
+    VisualMatchResult Find(IntPtr hwnd, byte[] templatePng, int regionX, int regionY, int regionWidth, int regionHeight, double threshold,
+        CancellationToken cancellationToken, double templateScaleX = 1, double templateScaleY = 1) =>
+        Find(hwnd, templatePng, regionX, regionY, regionWidth, regionHeight, threshold);
+
+    VisualMatchResult FindColor(IntPtr hwnd, string colorHex, int tolerance, int minimumPixels, int regionX, int regionY, int regionWidth, int regionHeight,
+        CancellationToken cancellationToken) => FindColor(hwnd, colorHex, tolerance, minimumPixels, regionX, regionY, regionWidth, regionHeight);
 }
 
 public sealed class VisualMatchingService : IVisualMatchingService
 {
     private static readonly double[] Scales = [1.0, 0.9, 1.1, 0.8, 1.2];
 
-    public VisualMatchResult Find(IntPtr hwnd, byte[] templatePng, int regionX, int regionY, int regionWidth, int regionHeight, double threshold)
+    public VisualMatchResult Find(IntPtr hwnd, byte[] templatePng, int regionX, int regionY, int regionWidth, int regionHeight, double threshold) =>
+        Find(hwnd, templatePng, regionX, regionY, regionWidth, regionHeight, threshold, CancellationToken.None);
+
+    public VisualMatchResult Find(IntPtr hwnd, byte[] templatePng, int regionX, int regionY, int regionWidth, int regionHeight, double threshold,
+        CancellationToken cancellationToken, double templateScaleX = 1, double templateScaleY = 1)
     {
-        if (templatePng.Length == 0) throw new InvalidOperationException("Choose a PNG template before running image scan.");
-        var framePng = WindowFrameCapture.CaptureClientPng(hwnd);
-        return FindInPng(framePng, templatePng, regionX, regionY, regionWidth, regionHeight, threshold);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var template = Decode(templatePng, preserveAlpha: true);
+        using var frame = WindowFrameCapture.CapturePixelsAsync(hwnd, cancellationToken).GetAwaiter().GetResult();
+        return MatchImage(frame.Image, template, regionX, regionY, regionWidth, regionHeight, threshold, templateScaleX, templateScaleY, cancellationToken);
     }
 
-    public VisualMatchResult FindColor(IntPtr hwnd, string colorHex, int tolerance, int minimumPixels, int regionX, int regionY, int regionWidth, int regionHeight)
+    public VisualMatchResult FindColor(IntPtr hwnd, string colorHex, int tolerance, int minimumPixels, int regionX, int regionY, int regionWidth, int regionHeight) =>
+        FindColor(hwnd, colorHex, tolerance, minimumPixels, regionX, regionY, regionWidth, regionHeight, CancellationToken.None);
+
+    public VisualMatchResult FindColor(IntPtr hwnd, string colorHex, int tolerance, int minimumPixels, int regionX, int regionY, int regionWidth,
+        int regionHeight, CancellationToken cancellationToken)
     {
-        var framePng = WindowFrameCapture.CaptureClientPng(hwnd);
-        return FindColorInPng(framePng, colorHex, tolerance, minimumPixels, regionX, regionY, regionWidth, regionHeight);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var frame = WindowFrameCapture.CapturePixelsAsync(hwnd, cancellationToken).GetAwaiter().GetResult();
+        return MatchColor(frame.Image, colorHex, tolerance, minimumPixels, regionX, regionY, regionWidth, regionHeight, cancellationToken);
     }
 
     internal static VisualMatchResult FindColorInPng(byte[] framePng, string colorHex, int tolerance, int minimumPixels, int regionX, int regionY, int regionWidth, int regionHeight)
     {
-        if (!ColorScanAction.TryParseColor(colorHex, out var red, out var green, out var blue)) throw new InvalidOperationException("Color must use #RRGGBB format.");
-        using var frame = Cv2.ImDecode(framePng, ImreadModes.Color);
-        if (frame.Empty()) throw new InvalidOperationException("The target frame could not be decoded.");
-        var search = NormalizeRegion(frame.Width, frame.Height, regionX, regionY, regionWidth, regionHeight);
-        using var searchColor = new Mat(frame, search);
-        using var mask = new Mat();
-        var safeTolerance = Math.Clamp(tolerance, 0, 255);
-        var lower = new Scalar(Math.Max(0, blue - safeTolerance), Math.Max(0, green - safeTolerance), Math.Max(0, red - safeTolerance));
-        var upper = new Scalar(Math.Min(255, blue + safeTolerance), Math.Min(255, green + safeTolerance), Math.Min(255, red + safeTolerance));
-        Cv2.InRange(searchColor, lower, upper, mask);
-        Cv2.FindContours(mask, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
-        Rect? bestBounds = null;
-        var bestArea = 0d;
-        foreach (var contour in contours)
-        {
-            var area = Cv2.ContourArea(contour);
-            if (area < Math.Max(1, minimumPixels) || area <= bestArea) continue;
-            bestArea = area; bestBounds = Cv2.BoundingRect(contour);
-        }
-        if (bestBounds is not { } bounds) return VisualMatchResult.NotFound;
-        return new VisualMatchResult(true, search.X + bounds.X + bounds.Width / 2, search.Y + bounds.Y + bounds.Height / 2, 1, bounds.Width, bounds.Height);
+        using var frame = Decode(framePng);
+        return MatchColor(frame, colorHex, tolerance, minimumPixels, regionX, regionY, regionWidth, regionHeight, CancellationToken.None);
     }
 
-    internal static VisualMatchResult FindInPng(byte[] framePng, byte[] templatePng, int regionX, int regionY, int regionWidth, int regionHeight, double threshold)
+    private static VisualMatchResult MatchColor(Mat frame, string colorHex, int tolerance, int minimumPixels, int regionX, int regionY, int regionWidth,
+        int regionHeight, CancellationToken token)
     {
-        using var frameColor = Cv2.ImDecode(framePng, ImreadModes.Color);
-        using var templateColor = Cv2.ImDecode(templatePng, ImreadModes.Color);
-        if (frameColor.Empty()) throw new InvalidOperationException("The target frame could not be decoded.");
-        if (templateColor.Empty()) throw new InvalidOperationException("The selected image template is invalid.");
+        token.ThrowIfCancellationRequested();
+        if (!ColorScanAction.TryParseColor(colorHex, out var red, out var green, out var blue))
+            throw new InvalidOperationException(L("Color must use #RRGGBB.", "Màu phải có dạng #RRGGBB."));
+        var region = Region(frame.Width, frame.Height, regionX, regionY, regionWidth, regionHeight);
+        using var search = new Mat(frame, region);
+        var t = Math.Clamp(tolerance, 0, 255);
+        using var mask = search.InRange(new Scalar(blue - t, green - t, red - t), new Scalar(blue + t, green + t, red + t));
+        if (Cv2.CountNonZero(mask) < Math.Max(1, minimumPixels)) return VisualMatchResult.NotFound;
 
-        var search = NormalizeRegion(frameColor.Width, frameColor.Height, regionX, regionY, regionWidth, regionHeight);
-        using var searchColor = new Mat(frameColor, search);
+        // A contour's geometric area undercounts thin bars, ignores single pixels and fills holes.
+        // Labels preserve both the true pixel count and membership of the chosen component.
+        using var labels = new Mat();
+        using var stats = new Mat();
+        using var centroids = new Mat();
+        var count = Cv2.ConnectedComponentsWithStats(mask, labels, stats, centroids, PixelConnectivity.Connectivity8);
+        token.ThrowIfCancellationRequested();
+        if (count < 2) return VisualMatchResult.NotFound;
+        using var areas = new Mat(stats, new Rect((int)ConnectedComponentsTypes.Area, 1, 1, count - 1));
+        Cv2.MinMaxLoc(areas, out _, out var area, out _, out var largest);
+        if (area < Math.Max(1, minimumPixels)) return VisualMatchResult.NotFound;
+        var label = largest.Y + 1;
+        int Read(ConnectedComponentsTypes column) => stats.At<int>(label, (int)column);
+        var bounds = new Rect(Read(ConnectedComponentsTypes.Left), Read(ConnectedComponentsTypes.Top),
+            Read(ConnectedComponentsTypes.Width), Read(ConnectedComponentsTypes.Height));
+        var point = InsideComponent(labels, label, bounds, token);
+        return new VisualMatchResult(true, region.X + point.X, region.Y + point.Y, 1, bounds.Width, bounds.Height);
+    }
+
+    private static Point InsideComponent(Mat labels, int label, Rect bounds, CancellationToken token)
+    {
+        var center = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        if (labels.At<int>(center.Y, center.X) == label) return center;
+
+        // A ring or an L-shaped health indicator may have nothing at its bounding-box center.
+        // Copy one row at a time to keep the fallback bounded even for a full-screen component.
+        var row = new int[bounds.Width];
+        var nearest = center;
+        var best = int.MaxValue;
+        for (var y = bounds.Top; y < bounds.Bottom; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            var dy = y - center.Y;
+            if (dy * dy >= best) continue;
+            Marshal.Copy(labels.Ptr(y, bounds.Left), row, 0, row.Length);
+            for (var i = 0; i < row.Length; i++)
+            {
+                if (row[i] != label) continue;
+                var dx = bounds.Left + i - center.X;
+                var distance = dx * dx + dy * dy;
+                if (distance >= best) continue;
+                best = distance;
+                nearest = new Point(bounds.Left + i, y);
+            }
+        }
+        return nearest;
+    }
+
+    internal static VisualMatchResult FindInPng(byte[] framePng, byte[] templatePng, int regionX, int regionY, int regionWidth, int regionHeight,
+        double threshold, double templateScaleX = 1, double templateScaleY = 1)
+    {
+        using var frame = Decode(framePng);
+        using var template = Decode(templatePng, preserveAlpha: true);
+        return MatchImage(frame, template, regionX, regionY, regionWidth, regionHeight, threshold, templateScaleX, templateScaleY, CancellationToken.None);
+    }
+
+    private static VisualMatchResult MatchImage(Mat frame, Mat source, int regionX, int regionY, int regionWidth, int regionHeight,
+        double threshold, double scaleX, double scaleY, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!double.IsFinite(threshold) || threshold is <= 0 or > 1)
+            throw new ArgumentOutOfRangeException(nameof(threshold));
+        if (!double.IsFinite(scaleX) || !double.IsFinite(scaleY) || scaleX <= 0 || scaleY <= 0)
+            throw new ArgumentOutOfRangeException(nameof(scaleX));
+
+        var region = Region(frame.Width, frame.Height, regionX, regionY, regionWidth, regionHeight);
+        using var search = new Mat(frame, region);
+        using var template = new Mat();
+        using var opacity = new Mat();
+        PrepareTemplate(source, template, opacity);
         using var searchGray = new Mat();
-        using var templateGray = new Mat();
-        Cv2.CvtColor(searchColor, searchGray, ColorConversionCodes.BGR2GRAY);
-        Cv2.CvtColor(templateColor, templateGray, ColorConversionCodes.BGR2GRAY);
-
+        var sizes = new HashSet<Size>();
         var best = VisualMatchResult.NotFound;
         foreach (var scale in Scales)
         {
-            var width = Math.Max(2, (int)Math.Round(templateGray.Width * scale));
-            var height = Math.Max(2, (int)Math.Round(templateGray.Height * scale));
-            if (width > searchGray.Width || height > searchGray.Height) continue;
+            token.ThrowIfCancellationRequested();
+            var w = Math.Max(1, Math.Round(template.Width * scaleX * scale));
+            var h = Math.Max(1, Math.Round(template.Height * scaleY * scale));
+            if (w > search.Width || h > search.Height) continue;
+            var size = new Size((int)w, (int)h);
+            if (!sizes.Add(size)) continue;
+
             using var scaled = new Mat();
-            if (width == templateGray.Width && height == templateGray.Height) templateGray.CopyTo(scaled);
-            else Cv2.Resize(templateGray, scaled, new OpenCvSharp.Size(width, height), 0, 0, scale < 1 ? InterpolationFlags.Area : InterpolationFlags.Linear);
-            using var result = new Mat();
-            Cv2.MeanStdDev(scaled, out _, out var deviation);
-            var method = deviation.Val0 < 1 ? TemplateMatchModes.CCorrNormed : TemplateMatchModes.CCoeffNormed;
-            Cv2.MatchTemplate(searchGray, scaled, result, method);
-            Cv2.MinMaxLoc(result, out _, out var maxValue, out _, out var maxPoint);
-            if (!double.IsFinite(maxValue) || maxValue <= best.Similarity) continue;
-            best = new VisualMatchResult(
-                maxValue >= threshold,
-                search.X + maxPoint.X + width / 2,
-                search.Y + maxPoint.Y + height / 2,
-                maxValue,
-                width,
-                height);
+            using var mask = new Mat();
+            var resize = size != template.Size();
+            if (resize)
+                Cv2.Resize(template, scaled, size, 0, 0, w < template.Width && h < template.Height ? InterpolationFlags.Area : InterpolationFlags.Linear);
+            if (!opacity.Empty())
+            {
+                Cv2.Resize(opacity, mask, size, 0, 0, InterpolationFlags.Nearest);
+                if (Cv2.CountNonZero(mask) == 0) continue;
+            }
+            var needle = resize ? scaled : template;
+            var result = MatchScale(search, searchGray, needle, mask, region, threshold, token);
+            if (result.Similarity > best.Similarity) best = result;
+            if (best.Similarity == 1) break;
         }
-        return best.Found ? best : best with { Found = false };
+        if (sizes.Count == 0)
+            throw new InvalidOperationException(L("The image template does not fit the search region.",
+                "Ảnh mẫu lớn hơn vùng quét. Hãy mở rộng vùng quét hoặc chọn ảnh nhỏ hơn."));
+        return best;
     }
 
-    private static Rect NormalizeRegion(int frameWidth, int frameHeight, int x, int y, int width, int height)
+    private static void PrepareTemplate(Mat source, Mat template, Mat opacity)
     {
-        if (width <= 0 || height <= 0) return new Rect(0, 0, frameWidth, frameHeight);
-        x = Math.Clamp(x, 0, Math.Max(0, frameWidth - 1));
-        y = Math.Clamp(y, 0, Math.Max(0, frameHeight - 1));
-        width = Math.Clamp(width, 1, frameWidth - x);
-        height = Math.Clamp(height, 1, frameHeight - y);
-        return new Rect(x, y, width, height);
-    }
-}
-
-internal static class WindowFrameCapture
-{
-    public static byte[] CaptureClientPng(IntPtr hwnd)
-    {
-        if (!NativeMethods.GetClientRect(hwnd, out var rect) || rect.Width <= 0 || rect.Height <= 0)
-            throw new InvalidOperationException("The target client area is unavailable.");
-
-        using var bitmap = new Bitmap(rect.Width, rect.Height, PixelFormat.Format24bppRgb);
-        if (IsTargetForeground(hwnd))
+        using var normalized = new Mat();
+        if (source.Depth() == MatType.CV_16U) source.ConvertTo(normalized, MatType.CV_8U, 1.0 / 257);
+        var original = normalized.Empty() ? source : normalized;
+        switch (original.Channels())
         {
-            var origin = new POINT(0, 0);
-            if (!NativeMethods.ClientToScreen(hwnd, ref origin)) throw new InvalidOperationException("The target screen position could not be read.");
-            using var graphics = Graphics.FromImage(bitmap);
-            graphics.CopyFromScreen(origin.X, origin.Y, 0, 0, bitmap.Size, CopyPixelOperation.SourceCopy);
+            case 1: Cv2.CvtColor(original, template, ColorConversionCodes.GRAY2BGR); break;
+            case 3: original.CopyTo(template); break;
+            case 4:
+                Cv2.CvtColor(original, template, ColorConversionCodes.BGRA2BGR);
+                using (var alpha = new Mat())
+                {
+                    Cv2.ExtractChannel(original, alpha, 3);
+                    var visible = Cv2.CountNonZero(alpha);
+                    if (visible == 0) throw new InvalidOperationException(L(
+                        "The image template is fully transparent.", "Ảnh mẫu hoàn toàn trong suốt."));
+                    if (visible < alpha.Width * alpha.Height) Cv2.Threshold(alpha, opacity, 0, 255, ThresholdTypes.Binary);
+                }
+                break;
+            default: throw new InvalidOperationException(L("Unsupported PNG format.", "Định dạng PNG không được hỗ trợ."));
+        }
+    }
+
+    private static VisualMatchResult MatchScale(Mat search, Mat searchGray, Mat needle, Mat mask, Rect region, double threshold, CancellationToken token)
+    {
+        using var result = new Mat();
+        using var gray = needle.CvtColor(ColorConversionCodes.BGR2GRAY);
+        Cv2.MeanStdDev(gray, out _, out var deviation);
+        var useColorDistance = !mask.Empty() || deviation.Val0 < 2;
+        if (useColorDistance)
+        {
+            // Normalized correlation considers any two uniform brightnesses a perfect match.
+            // Absolute RGB distance also handles black pixels and fully transparent margins.
+            if (mask.Empty()) Cv2.MatchTemplate(search, needle, result, TemplateMatchModes.SqDiff);
+            else Cv2.MatchTemplate(search, needle, result, TemplateMatchModes.SqDiff, mask);
         }
         else
         {
-            using var graphics = Graphics.FromImage(bitmap);
-            var hdc = graphics.GetHdc();
-            try
-            {
-                if (!NativeMethods.PrintWindow(hwnd, hdc, NativeMethods.PwClientOnly))
-                    throw new InvalidOperationException("The target does not support background frame capture. Bring it to the front or use a visible foreground game mode.");
-            }
-            finally { graphics.ReleaseHdc(hdc); }
+            if (searchGray.Empty()) Cv2.CvtColor(search, searchGray, ColorConversionCodes.BGR2GRAY);
+            Cv2.MatchTemplate(searchGray, gray, result, TemplateMatchModes.CCoeffNormed);
         }
 
-        using var stream = new MemoryStream();
-        bitmap.Save(stream, ImageFormat.Png);
-        return stream.ToArray();
-    }
-
-    private static bool IsTargetForeground(IntPtr hwnd)
-    {
-        var foreground = NativeMethods.GetForegroundWindow();
-        return foreground == hwnd || NativeMethods.GetAncestor(foreground, NativeMethods.GaRoot) == hwnd;
+        var samples = (mask.Empty() ? needle.Width * needle.Height : Cv2.CountNonZero(mask)) * 3;
+        var best = VisualMatchResult.NotFound;
+        for (var candidate = 0; candidate < (useColorDistance ? 1 : 8); candidate++)
+        {
+            token.ThrowIfCancellationRequested();
+            Cv2.MinMaxLoc(result, out _, out var max, out var minAt, out var maxAt);
+            if (!useColorDistance && (!double.IsFinite(max) || max <= best.Similarity)) break;
+            var point = useColorDistance ? minAt : maxAt;
+            if (point.X < 0 || point.Y < 0) break;
+            using var patch = new Mat(search, new Rect(point, needle.Size()));
+            // Verify in RGB so identical silhouettes with a different team or button color
+            // cannot beat the real template. Recheck exact matches without float roundoff.
+            var difference = mask.Empty()
+                ? Cv2.Norm(patch, needle, NormTypes.L2)
+                : Cv2.Norm(patch, needle, NormTypes.L2, mask);
+            var color = Math.Clamp(1 - difference / Math.Sqrt(samples) / 255, 0, 1);
+            var score = useColorDistance || difference == 0 ? color : Math.Min(color, max);
+            if (score > best.Similarity)
+                best = new VisualMatchResult(score >= threshold, region.X + point.X + needle.Width / 2,
+                    region.Y + point.Y + needle.Height / 2, score, needle.Width, needle.Height);
+            if (useColorDistance || best.Similarity == 1 || max < threshold - 0.0001) break;
+            result.Set(point.Y, point.X, -1f);
+        }
+        return best;
     }
 }

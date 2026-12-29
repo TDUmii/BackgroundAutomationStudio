@@ -21,10 +21,20 @@ public sealed partial class ScriptParser
         var result = new ScriptParseResult();
         var lines = (script ?? string.Empty).Replace("\r\n", "\n").Split('\n');
         var pendingNote = string.Empty;
+        var pendingDelay = 0;
+        var delayLine = 0;
         for (var i = 0; i < lines.Length; i++)
         {
             var raw = lines[i].Trim();
             if (raw.StartsWith("# NOTE ", StringComparison.OrdinalIgnoreCase)) { pendingNote = raw[7..].Trim(); continue; }
+            if (raw.StartsWith("# DELAY ", StringComparison.OrdinalIgnoreCase) || raw.Equals("# DELAY", StringComparison.OrdinalIgnoreCase))
+            {
+                if (delayLine != 0) result.Errors.Add(new(i + 1, "Only one delay is allowed before a step"));
+                else if (!int.TryParse(raw[7..].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out pendingDelay))
+                    result.Errors.Add(new(i + 1, "Step delay must be a non-negative number of milliseconds"));
+                else delayLine = i + 1;
+                continue;
+            }
             if (string.IsNullOrWhiteSpace(raw) || raw.StartsWith('#') && !raw.StartsWith("# DISABLED ", StringComparison.OrdinalIgnoreCase)) continue;
             var enabled = true;
             if (raw.StartsWith("# DISABLED ", StringComparison.OrdinalIgnoreCase))
@@ -55,8 +65,17 @@ public sealed partial class ScriptParser
                 "TYPE" => ParseType(raw, i + 1, result),
                 _ => AddUnknown(command, i + 1, result)
             };
-            if (action is not null) { action.Enabled = enabled; action.Note = pendingNote; pendingNote = string.Empty; result.Actions.Add(action); }
+            if (action is not null)
+            {
+                action.Enabled = enabled;
+                action.Note = pendingNote;
+                action.DelayBefore = pendingDelay;
+                result.Actions.Add(action);
+            }
+            pendingNote = string.Empty;
+            delayLine = pendingDelay = 0;
         }
+        if (delayLine != 0) result.Errors.Add(new(delayLine, "A step must follow the delay"));
         return result;
     }
 
@@ -65,7 +84,8 @@ public sealed partial class ScriptParser
         var lines = new List<string>();
         foreach (var action in actions)
         {
-            if (action.DelayBefore > 0) lines.Add($"WAIT {action.DelayBefore}");
+            // The delay belongs to this action, including when that action is disabled.
+            if (action.DelayBefore > 0) lines.Add($"# DELAY {action.DelayBefore}");
             if (!string.IsNullOrWhiteSpace(action.Note)) lines.Add($"# NOTE {action.Note.Replace('\r', ' ').Replace('\n', ' ')}");
             var line = action switch
             {
@@ -200,7 +220,7 @@ public sealed partial class ScriptParser
 
     private static AutomationAction? ParseKey(string args, int line, ScriptParseResult result)
     {
-        var key = args.Trim().ToUpperInvariant();
+        var key = KeyNames.NormalizeChord(args);
         if (string.IsNullOrWhiteSpace(key)) { result.Errors.Add(new(line, "Key name is required")); return null; }
         if (!KeyNames.IsSupported(key)) { result.Errors.Add(new(line, $"Unsupported key \"{key}\"")); return null; }
         return new KeyPressAction { KeyName = key };
@@ -208,11 +228,11 @@ public sealed partial class ScriptParser
 
     private static AutomationAction? ParseHold(string args, int line, ScriptParseResult result)
     {
-        var parts = args.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length != 2) { result.Errors.Add(new(line, "Expected a key name and hold duration in milliseconds")); return null; }
-        var key = parts[0].ToUpperInvariant();
+        var split = args.LastIndexOfAny([' ', '\t']);
+        if (split <= 0) { result.Errors.Add(new(line, "Expected a key name and hold duration in milliseconds")); return null; }
+        var key = KeyNames.NormalizeChord(args[..split]);
         if (!KeyNames.IsSupported(key)) { result.Errors.Add(new(line, $"Unsupported key \"{key}\"")); return null; }
-        if (!int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var milliseconds) || milliseconds <= 0) { result.Errors.Add(new(line, "Hold duration must be a positive number")); return null; }
+        if (!int.TryParse(args[(split + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var milliseconds) || milliseconds <= 0) { result.Errors.Add(new(line, "Hold duration must be a positive number")); return null; }
         return new KeyHoldAction { KeyName = key, Milliseconds = milliseconds };
     }
 
@@ -278,21 +298,5 @@ public sealed partial class ScriptParser
             output.Append(text[i] switch { '\\' => '\\', '"' => '"', 'n' => '\n', 'r' => '\r', 't' => '\t', _ => throw new FormatException($"Unsupported escape sequence \\{text[i]}") });
         }
         return output.ToString();
-    }
-}
-
-public static class KeyNames
-{
-    private static readonly HashSet<string> Supported = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "ENTER", "TAB", "ESCAPE", "BACKSPACE", "DELETE", "UP", "DOWN", "LEFT", "RIGHT", "CTRL", "SHIFT", "ALT",
-        "HOME", "END", "PAGEUP", "PAGEDOWN", "SPACE"
-    };
-    public static bool IsSupported(string key) => Supported.Contains(key) || (key.Length == 1 && char.IsLetterOrDigit(key[0])) || (key.Length is 2 or 3 && key[0] == 'F' && int.TryParse(key[1..], out var f) && f is >= 1 and <= 12) || IsCombination(key);
-    private static bool IsCombination(string key)
-    {
-        var parts = key.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length < 2) return false;
-        return parts[..^1].All(p => p is "CTRL" or "SHIFT" or "ALT") && (parts[^1].Length == 1 || Supported.Contains(parts[^1]));
     }
 }
