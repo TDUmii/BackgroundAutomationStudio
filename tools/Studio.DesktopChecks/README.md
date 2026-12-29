@@ -38,9 +38,12 @@ The following groups are verified in live mode.
 | --- | --- |
 | Target binding | A workflow aimed at the cover is rejected before activation. |
 | Foreground input | Exactly one target activation, simultaneous Up and Right, extended scans 48 and 4D in hexadecimal, reverse-order releases and matching Unicode characters. |
-| Stop, blur and schedules | Held input releases on Stop and loss of focus. The hold resumes only after refocus. Duration and clock deadlines interrupt a held key or paused wait without sending a later step. |
+| Stop and focus loss | Stop releases held keys. Losing focus after a chord is pressed releases both arrows and reports an interruption. Restoring focus cannot press them again or start the next step. |
+| Manual pause | Explicit Pause releases the arrows while the target stays active. Resume holds the chord for only the remaining active time, excluding the pause. |
+| Schedules | Duration and clock deadlines interrupt a held key or paused wait without sending a later step. |
 | Bounds | An invalid click and drag endpoint in both modes produce no button event or cursor movement. |
 | Background input | The target receives keyboard, text and click messages while the cover retains focus and the physical pointer stays put. |
+| Interrupted pointer gestures | Pausing a covered background click or drag sends exactly one button-down and one button-up. Immediate Resume cannot grab the mouse again or run the next step. The runner reports an interruption. |
 | Capture and matching | An unobstructed screen capture and a covered Windows Graphics Capture frame both contain the 520 × 300 target and its green patch. Color and image actions produce real button-down and button-up pairs at `(116, 150)` and `(330, 150)`. |
 | Negative paths | The cover's color cannot trigger a click in the target. A cancelled visual wait, cancelled capture, invalid handle and invalid crop cannot create a successful input event. |
 
@@ -49,7 +52,7 @@ Frames and image templates remain in memory. The harness writes diagnostic lines
 Check the final marker and exit code together. A fallback frame can pass the pixel check while leaving the required capture backend untested. In that case the final verdict reports the missing route and exits with an error.
 
 ```text
-DESKTOP_CHECKS_OK mode=live passed=14 elapsed_ms=...
+DESKTOP_CHECKS_OK mode=live passed=17 elapsed_ms=...
 ```
 
 ## Exercise the recorder hooks

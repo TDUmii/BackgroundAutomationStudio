@@ -41,7 +41,8 @@ internal sealed partial class LiveChecks(CancellationTokenSource stop)
             await CheckAsync("foreground-chord", ForegroundAsync);
             await CheckAsync("screen-capture", ScreenAsync);
             await CheckAsync("stop-held-input", StopAsync);
-            await CheckAsync("focus-loss-resume", BlurAsync);
+            await CheckAsync("focus-loss-interrupt", BlurAsync);
+            await CheckAsync("manual-hold-resume", PauseHoldAsync);
             await CheckAsync("duration-interrupt", ScheduleAsync);
             await CheckAsync("paused-deadline", PausedScheduleAsync);
             await CheckAsync("foreground-bounds", () => BoundsAsync(PlaybackModes.GameForeground));
@@ -52,6 +53,8 @@ internal sealed partial class LiveChecks(CancellationTokenSource stop)
             _windows.RequireStableCover();
             _targetActivations = _target.Activations;
             await CheckAsync("background-input", BackgroundAsync);
+            await CheckAsync("pause-background-click", () => PausePointerAsync(drag: false));
+            await CheckAsync("pause-background-drag", () => PausePointerAsync(drag: true));
             await CheckAsync("background-bounds", () => BoundsAsync(PlaybackModes.GameBackground));
             await CheckAsync("covered-capture", CoveredAsync);
             await CheckAsync("covered-visual-clicks", MatchAsync);
@@ -82,9 +85,9 @@ internal sealed partial class LiveChecks(CancellationTokenSource stop)
         Passed++;
     }
 
-    private BackgroundAutomationRunner Runner(string mode = PlaybackModes.GameForeground)
+    private BackgroundAutomationRunner Runner(string mode = PlaybackModes.GameForeground, int press = 75)
     {
-        var runner = new BackgroundAutomationRunner(_windows, () => mode, () => 75);
+        var runner = new BackgroundAutomationRunner(_windows, () => mode, () => press);
         runner.CurrentActionChanged += (_, action) => { if (action != null) _windows.Check(); };
         return runner;
     }
@@ -149,22 +152,122 @@ internal sealed partial class LiveChecks(CancellationTokenSource stop)
     private async Task BlurAsync()
     {
         using var runner = Runner();
-        var run = runner.RunAsync(_windows.Target, [Hold(460)], PlaybackRunOptions.Count(1), Token);
+        var starts = 0;
+        runner.CurrentActionChanged += (_, action) => { if (action != null) starts++; };
+        var run = runner.RunAsync(_windows.Target, [Hold(5_000), new KeyPressAction { KeyName = "LEFT" }],
+            PlaybackRunOptions.Count(1), Token);
         try
         {
             await UntilAsync(() => BothHeld && _events.Count(e => e.Arrow && e.KeyDown) >= 2, "Initial chord before blur", run);
+            await Task.Delay(65, Token);
+            Require(BothHeld && _target.Foreground, "Chord was not fully held before switching focus.");
+            // Switch only to the guard window. Sending Alt+Tab could focus an unrelated application.
             _cover.Activate();
-            await UntilAsync(() => _cover.Foreground && runner.IsPaused && Released, "Release and auto-pause on blur", run);
-            await Task.Delay(120, Token);
-            Require(!run.IsCompleted && _cover.Foreground && Released, "The paused hold resumed without target focus.");
+            var interruption = await ExpectAsync<InvalidOperationException>(() => run.WaitAsync(TimeSpan.FromSeconds(2), Token));
+            Require(interruption.GetType().Name == "GameInputInterruptedException" &&
+                interruption.GetType().GetProperty("ManualPause")?.GetValue(interruption) is false &&
+                interruption.Message.Contains("focus", StringComparison.OrdinalIgnoreCase),
+                $"Unexpected focus-loss result: {interruption.GetType().Name}.");
+            await UntilAsync(() => _cover.Foreground && Released, "Release after focus loss");
+            Require(!runner.IsRunning && !runner.IsPaused, "A partially delivered HOLD is still waiting to resume.");
             _target.Activate();
-            await UntilAsync(() => _target.Foreground && BothHeld, "Remaining hold after refocus", run);
-            await run;
+            await UntilAsync(() => _target.Foreground, "Restore private target");
+            runner.Resume();
+            await Task.Delay(220, Token);
+            VerifyChord(_events, allowCoverRelease: true);
+            Require(starts == 1 && Released && !_events.Any(e => e.IsCharacter || e.KeyDown && (e.Cover || !e.Arrow)),
+                "Focus restoration replayed the hold or started the next step.");
+            Console.WriteLine("  Focus loss reported as an interruption, one release pair, no re-press after refocus.");
+        }
+        finally
+        {
+            if (!run.IsCompleted) { runner.Stop(); await run; }
+        }
+    }
+
+    private async Task PauseHoldAsync()
+    {
+        const int duration = 1_400;
+        using var runner = Runner();
+        var run = runner.RunAsync(_windows.Target, [Hold(duration)], PlaybackRunOptions.Count(1), Token);
+        try
+        {
+            await UntilAsync(() => BothHeld && _events.Count(e => e.Arrow && e.KeyDown) >= 2, "Chord before manual pause", run);
+            var first = Stopwatch.StartNew();
+            await Task.Delay(470, Token);
+            Require(_target.Foreground && BothHeld, "Both arrows must still be held when Pause is requested.");
+            runner.Pause();
+            first.Stop();
+            await UntilAsync(() => runner.IsPaused && Released && _events.Count(e => e.Arrow && e.KeyUp) == 2,
+                "Manual pause releases the entire chord", run);
+            await Task.Delay(450, Token);
+            Require(!run.IsCompleted && runner.IsPaused && Released && _target.Foreground, "Pause did not preserve the idle target.");
+            VerifyChord(_events);
+            var remaining = Stopwatch.StartNew();
+            runner.Resume();
+            await UntilAsync(() => BothHeld && _target.Foreground, "Chord re-pressed after manual Resume", run);
+            await run.WaitAsync(TimeSpan.FromSeconds(3), Token);
+            remaining.Stop();
+            await DrainAsync();
+            VerifyChord(_events, pairs: 2);
+            var active = first.ElapsedMilliseconds + remaining.ElapsedMilliseconds;
+            Console.WriteLine($"  expected_active_ms={duration} before_pause_ms={first.ElapsedMilliseconds} after_resume_ms={remaining.ElapsedMilliseconds}");
+            // Exclude the deliberately long pause. A full restart or a wall-clock hold
+            // would each miss this range by more than the dispatch scheduling allowance.
+            Require(Math.Abs(active - duration) <= 220 && remaining.ElapsedMilliseconds < duration - 200,
+                $"Expected only the remaining portion after Resume. Observed {active} ms of active time.");
+            Require(!_events.Any(e => e.Cover) && Released && !runner.IsRunning && !runner.IsPaused,
+                "Manual pause leaked input or left a held key.");
         }
         finally { runner.Stop(); await run; }
-        await DrainAsync();
-        VerifyChord(_events, pairs: 2, allowCoverRelease: true);
-        Require(!_events.Any(e => e.Cover && (e.KeyDown || e.IsCharacter)), "A key press was delivered while blurred.");
+    }
+
+    private async Task PausePointerAsync(bool drag)
+    {
+        // Only Engine 3 is used here. The independent cover watchdog checks cursor and
+        // foreground continuously. No physical mouse-down or movement is required.
+        using var runner = Runner(PlaybackModes.GameBackground, press: 900);
+        string? terminal = null;
+        var completed = false;
+        var starts = 0;
+        runner.CurrentActionChanged += (_, action) => { if (action != null) starts++; };
+        runner.StatusChanged += (_, status) =>
+        {
+            terminal = status;
+            completed |= status.StartsWith("Delivery finished", StringComparison.Ordinal) ||
+                status.StartsWith("Đã gửi xong", StringComparison.Ordinal);
+        };
+        AutomationAction gesture = drag
+            ? new DragAction { StartX = 80, StartY = 120, EndX = 416, EndY = 186, Milliseconds = 1500 }
+            : new ClickAction { ClientX = 80, ClientY = 120 };
+        var run = runner.RunAsync(_windows.Target, [gesture, new KeyPressAction { KeyName = "LEFT" }],
+            PlaybackRunOptions.Count(1), Token);
+        try
+        {
+            await UntilAsync(() => _events.Any(e => e.Message == NativeMethods.WmLButtonDown), "Background mouse-down", run);
+            if (drag) await Task.Delay(125, Token);
+            Require(_cover.Foreground && !Down(1) && !_events.Any(e => e.Message == NativeMethods.WmLButtonUp),
+                "Gesture was not active at the test pause point.");
+            runner.Pause();
+            runner.Resume(); // Deliberately within one dispatcher turn to catch missed pauses.
+            await run.WaitAsync(TimeSpan.FromSeconds(2), Token);
+            runner.Resume();
+            await Task.Delay(175, Token);
+            Require(_events is
+                [
+                    { Cover: false, Message: NativeMethods.WmLButtonDown, X: 80, Y: 120 },
+                    { Cover: false, Message: NativeMethods.WmLButtonUp }
+                ], $"Expected one background down/up and no next action. Received {_events.Count} events.");
+            var release = _events[1];
+            Require(drag ? release.X is >= 80 and < 416 && release.Y is >= 120 and <= 186 : release is { X: 80, Y: 120 },
+                "The interrupted pointer gesture ran to its endpoint or released elsewhere.");
+            Require(!completed && starts == 1 && !runner.IsRunning && !runner.IsPaused && !Down(1) &&
+                (terminal?.Contains("paused during an action", StringComparison.OrdinalIgnoreCase) == true ||
+                 terminal?.Contains("tạm dừng giữa thao tác", StringComparison.OrdinalIgnoreCase) == true),
+                $"A paused one-shot gesture should stop with an interruption status. Last status: {terminal}");
+            Console.WriteLine($"  One background down/up released at ({release.X},{release.Y}), no re-grab or next action.");
+        }
+        finally { runner.Stop(); await run; }
     }
 
     private async Task ScheduleAsync()

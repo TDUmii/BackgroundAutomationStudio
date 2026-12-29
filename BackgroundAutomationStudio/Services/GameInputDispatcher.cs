@@ -19,14 +19,21 @@ public static class GameInputDispatcher
     [DllImport("user32.dll", EntryPoint = "MapVirtualKeyExW")]
     private static extern uint MapVirtualKeyEx(uint code, uint mapType, IntPtr keyboardLayout);
 
-    public static async Task DispatchAsync(
+    public static Task DispatchAsync(
         IntPtr target,
         AutomationAction action,
         int pressDurationMilliseconds,
         Func<bool> isReady,
         Func<CancellationToken, Task> waitUntilReady,
-        CancellationToken token)
+        CancellationToken token) =>
+        DispatchAsync(target, action, pressDurationMilliseconds, isReady, waitUntilReady, null, token);
+
+    internal static async Task DispatchAsync(
+        IntPtr target, AutomationAction action, int pressDurationMilliseconds, Func<bool> isReady,
+        Func<CancellationToken, Task> waitUntilReady, InputPause? pause, CancellationToken token,
+        Action? validateMatch = null)
     {
+        var sequence = new InputSequence(isReady, waitUntilReady, pause);
         var pressDuration = NormalizePressDuration(pressDurationMilliseconds);
         token.ThrowIfCancellationRequested();
         await waitUntilReady(token);
@@ -40,10 +47,10 @@ public static class GameInputDispatcher
             var blocked = TimeSpan.Zero;
             while (true)
             {
-                await waitUntilReady(cancellation);
+                await sequence.WaitAsync(cancellation);
                 cancellation.ThrowIfCancellationRequested();
-                if (isReady() && !ModifierKeys.Any(IsDown) && !keys.Any(IsDown)) return;
-                if (blocked >= TimeSpan.FromSeconds(3))
+                if (sequence.IsReady() && !ModifierKeys.Any(IsDown) && !keys.Any(IsDown)) return;
+                if (sequence.Started || blocked >= TimeSpan.FromSeconds(3))
                     throw new InvalidOperationException(L(
                         "Release held keys and mouse buttons before running the workflow.",
                         "Hãy thả phím và nút chuột đang giữ trước khi chạy quy trình."));
@@ -58,27 +65,35 @@ public static class GameInputDispatcher
             while (true)
             {
                 await WaitForFreeInputAsync(MouseButtons, cancellation);
+                // For a double-click the first half already positioned the pointer. Never
+                // drag it back over the game or wait for a new foreground after that click.
+                if (sequence.Started) return;
                 MoveToClientPoint(target, x, y, isReady, cancellation);
                 await Task.Delay(GetPointerSettleDuration(duration), cancellation);
                 cancellation.ThrowIfCancellationRequested();
+                // Recheck the visual match after settling, including size and pause epoch.
+                await sequence.WaitAsync(cancellation);
                 if (isReady() && !ModifierKeys.Any(IsDown) && !MouseButtons.Any(IsDown)) return;
             }
         }
 
-        Task<bool> ClickAsync(PointerAction point, bool right, int duration) =>
-            HeldGameInput.PlayAsync(duration, false, isReady,
+        Task ClickAsync(PointerAction point, bool right, int duration, int? cadence = null) =>
+            HeldGameInput.PlayAsync(duration, false, sequence.IsReady,
                 ct => PreparePointerAsync(point.ClientX, point.ClientY, duration, ct),
                 held =>
                 {
                     GamePointer.VerifyCursor(target, point.ClientX, point.ClientY);
-                    if (!isReady()) return false;
+                    if (!sequence.IsReady()) return false;
+                    validateMatch?.Invoke();
                     held.Press(
                         () => SendMouseFlags(right ? NativeMethods.MouseeventfRightdown : NativeMethods.MouseeventfLeftdown),
-                        () => SendMouseFlags(right ? NativeMethods.MouseeventfRightup : NativeMethods.MouseeventfLeftup));
+                        () => SendMouseFlags(right ? NativeMethods.MouseeventfRightup : NativeMethods.MouseeventfLeftup),
+                        right ? "RMB" : "LMB");
+                    sequence.Start(held.PauseEpoch, cadence);
                     return true;
-                }, token);
+                }, token, pause: pause);
 
-        Task<bool> ChordAsync(string name, int duration, bool resume)
+        Task ChordAsync(string name, int duration, bool resume)
         {
             var keys = ResolveChord(name);
             return HeldGameInput.PlayAsync(duration, resume, isReady, ct => WaitForFreeInputAsync(keys, ct),
@@ -92,10 +107,10 @@ public static class GameInputDispatcher
                         var down = KeyboardInput(key, scan, false);
                         var up = KeyboardInput(key, scan, true);
                         if (!isReady()) return false;
-                        held.Press(() => SendChecked(down), () => SendChecked(up));
+                        held.Press(() => SendChecked(down), () => SendChecked(up), KeyNames.FromVirtualKey(key));
                     }
                     return true;
-                }, token);
+                }, token, pause: pause);
         }
 
         switch (action)
@@ -109,16 +124,19 @@ public static class GameInputDispatcher
             case DoubleClickAction click:
                 var doubleClickTime = Math.Max(1, (int)NativeMethods.GetDoubleClickTime());
                 var duration = GetDoubleClickPressDuration(pressDuration, doubleClickTime);
-                if (!await ClickAsync(click, false, duration)) break;
-                if (await DelayWhileReadyAsync(GetDoubleClickGapDuration(doubleClickTime), isReady, token))
-                    await ClickAsync(click, false, duration);
+                await ClickAsync(click, false, duration, doubleClickTime);
+                await WaitBetweenClicksAsync(doubleClickTime, sequence, token);
+                await ClickAsync(click, false, duration);
                 break;
             case TypeTextAction text:
                 for (var i = 0; i < text.Text.Length; i++)
                 {
                     if (i > 0 && i % 32 == 0) await Task.Delay(1, token);
                     await WaitForFreeInputAsync([], token);
+                    var epoch = pause?.Epoch ?? 0;
+                    RequireReady(sequence.IsReady, token);
                     SendUnicode(text.Text[i]);
+                    sequence.Start(epoch);
                 }
                 break;
             case KeyPressAction key:
@@ -130,21 +148,21 @@ public static class GameInputDispatcher
             case DragAction drag:
                 var x = drag.StartX;
                 var y = drag.StartY;
-                await HeldGameInput.PlayAsync(drag.Milliseconds, true, isReady,
+                await HeldGameInput.PlayAsync(drag.Milliseconds, false, isReady,
                     ct => PreparePointerAsync(x, y, pressDuration, ct),
                     held =>
                     {
                         GamePointer.VerifyCursor(target, x, y);
                         if (!isReady()) return false;
                         held.Press(() => SendMouseFlags(NativeMethods.MouseeventfLeftdown),
-                            () => SendMouseFlags(NativeMethods.MouseeventfLeftup));
+                            () => SendMouseFlags(NativeMethods.MouseeventfLeftup), "LMB");
                         return true;
                     }, token, progress =>
                     {
                         x = (int)Math.Round(drag.StartX + (drag.EndX - drag.StartX) * progress);
                         y = (int)Math.Round(drag.StartY + (drag.EndY - drag.StartY) * progress);
                         MoveToClientPoint(target, x, y, isReady, token);
-                    });
+                    }, pause);
                 break;
             case ScrollAction scroll:
                 await PreparePointerAsync(scroll.ClientX, scroll.ClientY, pressDuration, token);
@@ -171,6 +189,12 @@ public static class GameInputDispatcher
 
     internal static int GetDoubleClickGapDuration(int systemDoubleClickTimeMilliseconds) =>
         Math.Clamp(Math.Max(1, systemDoubleClickTimeMilliseconds) / 5, 25, 90);
+
+    internal static async Task WaitBetweenClicksAsync(int cadence, InputSequence sequence, CancellationToken token)
+    {
+        if (!await DelayWhileReadyAsync(GetDoubleClickGapDuration(cadence), sequence.IsReady, token))
+            throw new GameInputInterruptedException(false);
+    }
 
     internal static async Task<bool> DelayWhileReadyAsync(int milliseconds, Func<bool> isReady, CancellationToken token)
     {
@@ -216,16 +240,31 @@ public static class GameInputDispatcher
 
     internal static bool IsExtendedKey(ushort key) => key is >= 0x21 and <= 0x28 or 0x2D or 0x2E or 0x6F or 0xA3 or 0xA5;
 
-    private static void SendUnicode(char character)
+    private static void SendUnicode(char character) =>
+        SendUnicode(character, inputs => NativeMethods.SendInput((uint)inputs.Length, inputs, InputSize), Marshal.GetLastWin32Error);
+
+    internal static void SendUnicode(char character, Func<INPUT[], uint> send, Func<int> lastError)
     {
         var down = new INPUT { Type = NativeMethods.InputKeyboard, Data = new INPUTUNION { Keyboard = new KEYBDINPUT { ScanCode = character, Flags = NativeMethods.KeyeventfUnicode } } };
         var up = down;
         up.Data.Keyboard.Flags |= NativeMethods.KeyeventfKeyup;
-        var sent = NativeMethods.SendInput(2, [down, up], InputSize);
+        var sent = send([down, up]);
         if (sent == 2) return;
-        var error = Marshal.GetLastWin32Error();
-        if (sent == 1) SendChecked(up);
-        throw RejectedInput(error);
+        var error = RejectedInput(lastError());
+        if (sent == 1)
+        {
+            // The first event is already in the Windows queue. Never repeat that character,
+            // even if a standalone key-up succeeds. Never include its value in diagnostics.
+            HeldGameInput.PlayImmediate(held =>
+            {
+                held.Press(() => { }, () =>
+                {
+                    if (send([up]) != 1) throw RejectedInput(lastError());
+                }, "Unicode");
+                throw error;
+            }, CancellationToken.None);
+        }
+        throw error;
     }
 
     private static void RequireReady(Func<bool> isReady, CancellationToken token)

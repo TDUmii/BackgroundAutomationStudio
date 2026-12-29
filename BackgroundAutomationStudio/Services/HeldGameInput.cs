@@ -1,7 +1,102 @@
 using System.Diagnostics;
-using System.Runtime.ExceptionServices;
 
 namespace BackgroundAutomationStudio.Services;
+
+/// <summary>One active gesture per runner. Remember pauses even if Resume arrives before the next timer tick.</summary>
+internal sealed class InputPause
+{
+    private readonly object _sync = new();
+    private volatile bool _paused;
+    private int _epoch;
+    private HeldGameInput? _active;
+
+    public bool IsSet => !_paused;
+    public int Epoch => Volatile.Read(ref _epoch);
+
+    public void Pause()
+    {
+        HeldGameInput? active;
+        lock (_sync)
+        {
+            if (_paused) return;
+            _paused = true;
+            Interlocked.Increment(ref _epoch);
+            active = _active;
+        }
+        // Never hold the pause lock while calling an external input API.
+        active?.Release();
+    }
+
+    public void Resume()
+    {
+        lock (_sync) _paused = false;
+    }
+
+    internal int Attach(HeldGameInput held)
+    {
+        lock (_sync)
+        {
+            _active = held;
+            return _epoch;
+        }
+    }
+
+    internal void Detach(HeldGameInput held)
+    {
+        lock (_sync) if (_active == held) _active = null;
+    }
+}
+
+internal sealed class GameInputInterruptedException(bool manualPause) : InvalidOperationException(
+    LocalizationService.Language == "vi"
+        ? manualPause
+            ? "Đã dừng vì bạn tạm dừng giữa thao tác. Một phần thao tác có thể đã được gửi. Hãy kiểm tra game trước khi chạy lại."
+            : "Đã dừng vì cửa sổ đích mất focus hoặc không còn sẵn sàng giữa thao tác. Hãy kiểm tra game trước khi chạy lại."
+        : manualPause
+            ? "Stopped because you paused during an action. Some input may have been sent. Check the game before running again."
+            : "Stopped because the target lost focus or became unavailable during an action. Check the game before running again.")
+{
+    public bool ManualPause { get; } = manualPause;
+}
+
+/// <summary>
+/// Once a compound action has started, its remaining events must never wait for a new foreground
+/// window or continue after a pause. Used for both halves of a double-click and for typed text.
+/// </summary>
+internal sealed class InputSequence(Func<bool> ready, Func<CancellationToken, Task> wait, InputPause? pause)
+{
+    private int? _epoch;
+    private (long Started, int Milliseconds)? _secondClick;
+    public bool Started => _epoch.HasValue;
+    public void Start(int epoch, int? doubleClickTime = null)
+    {
+        _secondClick = !Started && doubleClickTime.HasValue ? (Stopwatch.GetTimestamp(), doubleClickTime.Value) : null;
+        _epoch ??= epoch;
+    }
+
+    public bool IsReady()
+    {
+        var available = ready();
+        if (_epoch is int epoch)
+        {
+            var paused = pause != null && (!pause.IsSet || pause.Epoch != epoch);
+            if (!available || paused) throw new GameInputInterruptedException(paused);
+            if (_secondClick is { } limit && Stopwatch.GetElapsedTime(limit.Started).TotalMilliseconds >= limit.Milliseconds)
+                throw new InvalidOperationException(LocalizationService.Language == "vi"
+                    ? "Đã gửi lần nhấp đầu. Đã dừng vì quá thời gian để nhấp đúp."
+                    : "The first click was sent. Stopped because the double-click interval expired.");
+        }
+        return available;
+    }
+
+    public Task WaitAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!Started) return wait(token);
+        IsReady();
+        return Task.CompletedTask;
+    }
+}
 
 /// <summary>
 /// Records only successful down events. Cancellation releases them synchronously, including
@@ -9,96 +104,189 @@ namespace BackgroundAutomationStudio.Services;
 /// </summary>
 internal sealed class HeldGameInput : IDisposable
 {
-    private readonly Stack<Action> _releases = new();
+    private readonly Stack<(Action Up, string? Name)> _releases = new();
     private readonly CancellationToken _token;
     private readonly CancellationTokenRegistration _registration;
-    private ExceptionDispatchInfo? _releaseError;
+    private readonly InputPause? _pause;
+    private readonly Func<bool>? _ready;
+    private List<Exception>? _releaseErrors;
+    private long _releasedAt;
+    private bool _dispatching;
 
-    public HeldGameInput(CancellationToken token)
+    public HeldGameInput(CancellationToken token, InputPause? pause = null, Func<bool>? ready = null)
     {
         _token = token;
+        _pause = pause;
+        _ready = ready;
+        PauseEpoch = pause?.Attach(this) ?? 0;
         _registration = token.Register(Release);
     }
 
-    public void Press(Action down, Action up)
+    public int PauseEpoch { get; }
+    private bool Started { get; set; }
+    private bool Paused => _pause != null && (!_pause.IsSet || _pause.Epoch != PauseEpoch);
+
+    public void Press(Action down, Action up, string? name = null)
     {
         lock (_releases)
         {
             _token.ThrowIfCancellationRequested();
-            down();
-            _releases.Push(up);
-            // A synchronous hook may have requested Stop from inside down().
-            if (_token.IsCancellationRequested)
+            if (Paused || _ready?.Invoke() == false) throw new GameInputInterruptedException(Paused);
+            _dispatching = true;
+            try
             {
-                Release();
-                _token.ThrowIfCancellationRequested();
+                down();
+                _releases.Push((up, name));
+                Started = true;
             }
+            finally
+            {
+                // A synchronous hook may request Stop from inside down(). Defer that unwind
+                // until the just-accepted down is on the stack, ahead of earlier chord keys.
+                _dispatching = false;
+                if (_token.IsCancellationRequested || Paused) Release();
+            }
+            _token.ThrowIfCancellationRequested();
         }
     }
 
-    private void Release()
+    private bool Advance(Action<double> move, double progress)
     {
         lock (_releases)
         {
-            while (_releases.TryPop(out var up))
+            _token.ThrowIfCancellationRequested();
+            if (_releases.Count == 0 || Paused || _ready?.Invoke() == false) return false;
+            _dispatching = true;
+            try { move(progress); }
+            finally
             {
-                try { up(); }
-                catch (Exception error)
+                _dispatching = false;
+                if (_token.IsCancellationRequested || Paused) Release();
+            }
+            _token.ThrowIfCancellationRequested();
+            return !Paused && _ready?.Invoke() != false;
+        }
+    }
+
+    internal void Release()
+    {
+        lock (_releases)
+        {
+            if (_dispatching || _releases.Count == 0) return;
+            _releasedAt = Stopwatch.GetTimestamp();
+            while (_releases.TryPop(out var release))
+            {
+                try { release.Up(); }
+                catch (Exception first)
                 {
                     // A rejected release must never prevent the rest of a chord from being freed.
-                    try { up(); }
-                    catch { _releaseError ??= ExceptionDispatchInfo.Capture(error); }
+                    try { release.Up(); }
+                    catch (Exception retry)
+                    {
+                        var detail = release.Name == null ? retry.Message : $"{release.Name} ({retry.Message})";
+                        (_releaseErrors ??= []).Add(new InvalidOperationException(detail, new AggregateException(first, retry)));
+                    }
                 }
             }
         }
     }
 
-    public void Dispose()
+    public void Dispose() => Finish(null);
+
+    private void Finish(Exception? inputError)
     {
+        _pause?.Detach(this);
         _registration.Dispose();
         Release();
-        _releaseError?.Throw();
+        if (_releaseErrors == null) return;
+        var details = string.Join(", ", _releaseErrors.Select(error => error.Message));
+        var message = LocalizationService.Language == "vi"
+            ? $"Không thể nhả hết phím hoặc nút chuột sau hai lần thử. Hãy kiểm tra và nhả thủ công. {details}"
+            : $"Some keys or mouse buttons could not be released after two attempts. Check and release them manually. {details}";
+        if (inputError != null)
+        {
+            _releaseErrors.Insert(0, inputError);
+            if (inputError is not OperationCanceledException) message += $" {inputError.Message}";
+        }
+        throw new InvalidOperationException(message, new AggregateException(_releaseErrors));
+    }
+
+    internal static void PlayImmediate(Action<HeldGameInput> press, CancellationToken token, InputPause? pause = null,
+        Func<bool>? isReady = null)
+    {
+        var held = new HeldGameInput(token, pause, isReady);
+        Exception? error = null;
+        try { press(held); }
+        catch (Exception ex) { error = ex; throw; }
+        finally { held.Finish(error); }
     }
 
     /// <summary>
-    /// Measure actual elapsed time so Windows timer rounding does not accumulate per slice.
-    /// A tap ends on interruption. A hold or drag resumes with only its remaining active time.
+    /// An interrupted gesture never counts as complete. Only an explicitly paused, fully
+    /// pressed keyboard hold can resume for its remaining active time. Never re-grab a drag.
     /// </summary>
-    internal static async Task<bool> PlayAsync(
-        int milliseconds, bool resume, Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady,
-        Func<HeldGameInput, bool> press, CancellationToken token, Action<double>? move = null)
+    internal static async Task PlayAsync(
+        int milliseconds, bool resumeAfterPause, Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady,
+        Func<HeldGameInput, bool> press, CancellationToken token, Action<double>? move = null, InputPause? pause = null)
     {
         var duration = TimeSpan.FromMilliseconds(Math.Max(1, milliseconds));
-        var elapsed = TimeSpan.Zero;
-        while (elapsed < duration)
+        var remaining = duration;
+        while (remaining > TimeSpan.Zero)
         {
             token.ThrowIfCancellationRequested();
             await waitUntilReady(token);
             token.ThrowIfCancellationRequested();
-            var pressed = false;
-            using (var held = new HeldGameInput(token))
+            if (pause?.IsSet == false || !isReady())
             {
-                if (isReady() && press(held))
-                {
-                    pressed = true;
-                    var started = Stopwatch.GetTimestamp();
-                    var previous = elapsed;
-                    while (isReady() && elapsed < duration)
-                    {
-                        var remaining = (duration - elapsed).TotalMilliseconds;
-                        await Task.Delay(Math.Clamp((int)Math.Ceiling(remaining), 1, 10), token).ConfigureAwait(false);
-                        token.ThrowIfCancellationRequested();
-                        if (!isReady()) break;
-                        elapsed = previous + Stopwatch.GetElapsedTime(started);
-                        move?.Invoke(Math.Min(1d, elapsed.TotalMilliseconds / duration.TotalMilliseconds));
-                    }
-                }
+                await Task.Delay(1, token);
+                continue;
             }
-            if (elapsed >= duration) return true;
-            // A pointer preparation callback can move the cursor. Never invoke it again
-            // after a tap has already been delivered, even if the tap ended early.
-            if (pressed && !resume) return false;
+
+            var held = new HeldGameInput(token, pause, isReady);
+            Exception? error = null;
+            try
+            {
+                if (!press(held))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (held.Started) throw new GameInputInterruptedException(held.Paused);
+                    // Lost readiness during preflight. No event was accepted, so waiting is safe.
+                    await Task.Delay(1, token);
+                    continue;
+                }
+                if (!held.Started) throw new InvalidOperationException("The input action did not press a key or mouse button.");
+                var started = Stopwatch.GetTimestamp();
+                while (!held.Paused && isReady())
+                {
+                    var left = (remaining - Stopwatch.GetElapsedTime(started)).TotalMilliseconds;
+                    if (left > 0)
+                        await Task.Delay(Math.Clamp((int)Math.Ceiling(left), 1, 10), token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    if (held.Paused || !isReady()) break;
+                    var elapsed = Stopwatch.GetElapsedTime(started);
+                    if (move != null && !held.Advance(move, Math.Min(1d, elapsed / duration))) break;
+                    if (elapsed >= remaining) return;
+                }
+                token.ThrowIfCancellationRequested();
+                if (!resumeAfterPause || move != null || !held.Paused)
+                    throw new GameInputInterruptedException(held.Paused);
+
+                held.Release();
+                if (held._releasedAt > started)
+                    remaining -= Stopwatch.GetElapsedTime(started, held._releasedAt);
+            }
+            catch (GameInputInterruptedException) when (!held.Started && held.Paused)
+            {
+                // A pause can land between the final readiness check and the first down.
+                // Let the normal preflight revalidate the target before making any attempt.
+                token.ThrowIfCancellationRequested();
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+                throw;
+            }
+            finally { held.Finish(error); }
         }
-        return true;
     }
 }

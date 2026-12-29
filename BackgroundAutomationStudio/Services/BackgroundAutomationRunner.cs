@@ -12,10 +12,9 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
     private readonly Func<string> _playbackModeProvider;
     private readonly Func<int> _gamePressDurationProvider;
     private readonly IVisualMatchingService _visualMatching;
-    private readonly ManualResetEventSlim _pauseGate = new(true);
+    private readonly InputPause _pauseGate = new();
     private CancellationTokenSource? _runCts;
     private volatile bool _autoFocusPaused;
-    private int _pauseEpoch;
 
     public BackgroundAutomationRunner(IWindowManager windowManager, Func<string>? playbackModeProvider = null, Func<int>? gamePressDurationProvider = null, IVisualMatchingService? visualMatching = null)
     {
@@ -60,24 +59,15 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         var token = run.Token;
         if (Interlocked.CompareExchange(ref _runCts, run, null) is not null) throw AlreadyRunning();
 
-        bool IsReady() => _pauseGate.IsSet && window.IsAvailable && !NativeMethods.IsIconic(hwnd)
+        bool IsReady() => !token.IsCancellationRequested && _pauseGate.IsSet && window.IsAvailable && !NativeMethods.IsIconic(hwnd)
             && (!gameForeground || IsTargetWindow(hwnd, NativeMethods.GetForegroundWindow()));
         Task WaitUntilReady(CancellationToken ct) => WaitForTargetAsync(window, gameForeground, ct);
-        Task RequireFreshMatch(CancellationToken ct)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (!IsReady()) throw new InvalidOperationException(L(
-                "The target changed after the visual match. Run again to find a fresh point.",
-                "Cửa sổ đích đã thay đổi sau khi tìm thấy hình ảnh. Hãy chạy lại để tìm điểm mới."));
-            return Task.CompletedTask;
-        }
 
         long completedRuns = 0;
-        _pauseGate.Set();
         _autoFocusPaused = false;
         try
         {
-            token.ThrowIfCancellationRequested();
+            await WaitForManualResumeAsync(token);
             // Some engines stop updating after a false WM_KILLFOCUS, even though the real
             // foreground never changed. A run started in the active game needs no focus shim.
             var guardBackground = !gameForeground && !window.IsForeground;
@@ -86,7 +76,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                 () => window.IsOwner && !window.IsForeground,
                 (message, value) => NativeMethods.PostMessage(hwnd, message, new IntPtr(value), IntPtr.Zero)) : null;
             using var guardCts = guardBackground ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
-            var guardTask = guardCts is null ? null : GuardForegroundContinuouslyAsync(window, guardCts.Token);
+            var guardTask = guardCts is null ? null : GuardForegroundContinuouslyAsync(window, activationShield!, guardCts.Token);
             try
             {
                 await PrepareTargetAsync(window, gameForeground, gameBackground, activationShield, token);
@@ -117,12 +107,24 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                             await DelayWithPauseAsync(wait.Milliseconds, WaitUntilReady, token);
                             continue;
                         }
-                        var visual = source is ImageScanAction or ColorScanAction;
-                        var action = visual
-                            ? await ResolveVisualAsync(hwnd, source, target, IsReady, WaitUntilReady, token)
-                            : ClientGeometry.Adapt(source, target, hwnd);
-                        if (action is null) continue;
-                        Func<CancellationToken, Task> ensureReady = visual ? RequireFreshMatch : WaitUntilReady;
+                        AutomationAction action;
+                        Action? validateMatch = null;
+                        Func<CancellationToken, Task> ensureReady = WaitUntilReady;
+                        if (source is ImageScanAction or ColorScanAction)
+                        {
+                            var visual = await ResolveVisualAsync(hwnd, source, target, IsReady, WaitUntilReady, token);
+                            if (visual == null) continue;
+                            action = visual.Action;
+                            validateMatch = () => visual.Validate(IsReady(), _pauseGate.Epoch,
+                                ClientGeometry.ReadSize(hwnd), Stopwatch.GetTimestamp());
+                            ensureReady = ct =>
+                            {
+                                ct.ThrowIfCancellationRequested();
+                                validateMatch();
+                                return Task.CompletedTask;
+                            };
+                        }
+                        else action = ClientGeometry.Adapt(source, target, hwnd);
                         if (gameForeground || gameBackground)
                         {
                             // A frame-polled game can treat two back-to-back taps as one long hold.
@@ -133,12 +135,13 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                         GamePointer.ValidateAction(hwnd, action);
                         if (gameForeground)
                         {
-                            await GameInputDispatcher.DispatchAsync(hwnd, action, gamePressDuration, IsReady, ensureReady, token);
+                            await GameInputDispatcher.DispatchAsync(hwnd, action, gamePressDuration, IsReady, ensureReady, _pauseGate, token, validateMatch);
+                            token.ThrowIfCancellationRequested();
                             StatusChanged?.Invoke(this, L("Foreground input sent while the target is active", "Đã gửi thao tác khi cửa sổ đích đang hoạt động"));
                         }
                         else
                         {
-                            await DispatchBackgroundAsync(window, action, playbackMode, gamePressDuration, IsReady, ensureReady, token);
+                            await DispatchBackgroundAsync(window, action, playbackMode, gamePressDuration, IsReady, ensureReady, token, validateMatch);
                         }
                         lastGamePress = action;
                         releasedAt = Stopwatch.GetTimestamp();
@@ -156,7 +159,12 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                 ? L($"Game macro completed - {completedRuns} run(s)", $"Đã hoàn tất macro game - {completedRuns} lần chạy")
                 : L($"Delivery finished - {completedRuns} run(s); target processing was not verified", $"Đã gửi xong - {completedRuns} lần chạy; không thể xác minh cửa sổ đích đã xử lý"));
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        catch (GameInputInterruptedException interruption) when (interruption.ManualPause && !token.IsCancellationRequested)
+        {
+            // A deliberate pause in a one-shot gesture is a safe stop, never a completed run.
+            StatusChanged?.Invoke(this, interruption.Message);
+        }
+        catch (Exception error) when (token.IsCancellationRequested && error is OperationCanceledException or GameInputInterruptedException)
         {
             StatusChanged?.Invoke(this, schedule?.IsCancellationRequested == true
                 ? L($"Schedule reached - stopped after {completedRuns} complete run(s)", $"Đã đến lịch dừng - kết thúc sau {completedRuns} lần chạy hoàn chỉnh")
@@ -165,7 +173,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         finally
         {
             _autoFocusPaused = false;
-            _pauseGate.Set();
+            _pauseGate.Resume();
             Interlocked.CompareExchange(ref _runCts, null, run);
             CurrentActionChanged?.Invoke(this, null);
         }
@@ -209,13 +217,16 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
     private async Task PrepareTargetAsync(PlaybackWindow window, bool gameForeground, bool gameBackground, ActivationShield? activationShield, CancellationToken token)
     {
         var hwnd = window.Handle;
+        await WaitForManualResumeAsync(token);
         window.EnsureAvailable();
         if (gameForeground && (NativeMethods.IsIconic(hwnd) || !IsTargetWindow(hwnd, NativeMethods.GetForegroundWindow())))
         {
             StatusChanged?.Invoke(this, L("Activating the target for foreground game input...", "Đang đưa cửa sổ đích lên trước để gửi thao tác..."));
-            token.ThrowIfCancellationRequested();
-            _windowManager.Activate(hwnd);
+            await WaitForManualResumeAsync(token);
+            window.EnsureAvailable();
+            if (!window.IsForeground || NativeMethods.IsIconic(hwnd)) _windowManager.Activate(hwnd);
             await Task.Delay(180, token);
+            await WaitForManualResumeAsync(token);
             window.EnsureAvailable();
             if (!IsTargetWindow(hwnd, NativeMethods.GetForegroundWindow()))
                 throw new InvalidOperationException(L("Windows did not allow the target to become active. Activate it once, then start with the global hotkey.", "Windows không cho phép kích hoạt cửa sổ đích. Hãy kích hoạt cửa sổ đó một lần rồi bắt đầu bằng phím tắt toàn cục."));
@@ -223,8 +234,11 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         if (!gameForeground && NativeMethods.IsIconic(hwnd))
         {
             var foregroundBeforeRestore = NativeMethods.GetForegroundWindow();
+            var epoch = _pauseGate.Epoch;
+            await WaitForManualResumeAsync(token);
+            window.EnsureAvailable();
             NativeMethods.ShowWindow(hwnd, NativeMethods.SwShowNoActivate);
-            RestoreUserForegroundIfStolen(hwnd, foregroundBeforeRestore);
+            RestoreUserForegroundIfStolen(hwnd, foregroundBeforeRestore, epoch, token);
             await Task.Delay(150, token);
             window.EnsureAvailable();
         }
@@ -240,7 +254,20 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                 : L("Activation shield unavailable - foreground recovery remains active", "Không thể bật lá chắn kích hoạt - vẫn dùng khôi phục cửa sổ phía trước"));
     }
 
-    private async Task<PointerAction?> ResolveVisualAsync(IntPtr hwnd, AutomationAction source, WindowTarget target,
+    internal sealed record VisualClick(PointerAction Action, int Epoch, (int Width, int Height) Size, long MatchedAt)
+    {
+        public void Validate(bool ready, int currentEpoch, (int Width, int Height) size, long now)
+        {
+            // Waiting for a physically held modifier or a slow UI thread can invalidate a
+            // formerly correct match even when the target window is still active.
+            if (!ready || currentEpoch != Epoch || size != Size || Stopwatch.GetElapsedTime(MatchedAt, now).TotalMilliseconds > 500)
+                throw new InvalidOperationException(L(
+                    "The visual match expired or the target changed. Run again to find a fresh point.",
+                    "Điểm khớp đã quá cũ hoặc cửa sổ đích đã thay đổi. Hãy chạy lại để tìm điểm mới."));
+        }
+    }
+
+    private async Task<VisualClick?> ResolveVisualAsync(IntPtr hwnd, AutomationAction source, WindowTarget target,
         Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
     {
         var (timeout, poll) = source switch
@@ -257,10 +284,12 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                 disappear ? $"Màu không biến mất trong {timeout:N0} mili giây." : $"Không tìm thấy màu trong {timeout:N0} mili giây.");
 
         (int Width, int Height) size = default;
+        var matchedEpoch = 0;
+        long matchedAt = 0;
         AutomationAction adapted = source;
         VisualMatchResult? Scan(CancellationToken ct)
         {
-            var epoch = Volatile.Read(ref _pauseEpoch);
+            var epoch = _pauseGate.Epoch;
             if (!isReady()) return null;
             var currentSize = ClientGeometry.ReadSize(hwnd);
             if (size != currentSize)
@@ -276,14 +305,17 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                     color.RegionX, color.RegionY, color.RegionWidth, color.RegionHeight, ct),
                 _ => throw new InvalidOperationException("Expected a visual action.")
             };
-            return epoch == Volatile.Read(ref _pauseEpoch) && isReady() && size == ClientGeometry.ReadSize(hwnd) ? result : null;
+            if (epoch != _pauseGate.Epoch || !isReady() || size != ClientGeometry.ReadSize(hwnd)) return null;
+            matchedEpoch = epoch;
+            matchedAt = Stopwatch.GetTimestamp();
+            return result;
         }
 
         var match = await WaitForMatchAsync(timeout, poll, disappear, timeoutMessage, Scan, isReady, waitUntilReady, token);
         if (adapted is WaitForImageAction or WaitForColorAction) return null;
         if (size != ClientGeometry.ReadSize(hwnd))
             throw new InvalidOperationException(L("The target was resized after matching.", "Cửa sổ đích đã đổi kích thước sau khi tìm thấy điểm."));
-        return CreateVisualClick(adapted, match, size.Width, size.Height);
+        return new VisualClick(CreateVisualClick(adapted, match, size.Width, size.Height), matchedEpoch, size, matchedAt);
     }
 
     internal static PointerAction CreateVisualClick(AutomationAction action, VisualMatchResult match, int width, int height)
@@ -357,10 +389,11 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         if (action.RegionWidth == 0 ^ action.RegionHeight == 0) throw new InvalidOperationException(L("Set both search region width and height, or leave both at zero for the full client area.", "Hãy đặt cả chiều rộng và chiều cao vùng quét, hoặc để cả hai bằng 0 để quét toàn vùng khách."));
     }
 
-    private void RestoreUserForegroundIfStolen(IntPtr target, IntPtr previousForeground)
+    private void RestoreUserForegroundIfStolen(IntPtr target, IntPtr previousForeground, int epoch, CancellationToken token)
     {
         if (previousForeground == IntPtr.Zero || IsTargetWindow(target, previousForeground) || !NativeMethods.IsWindow(previousForeground)) return;
         if (!IsTargetWindow(target, NativeMethods.GetForegroundWindow())) return;
+        if (token.IsCancellationRequested || !_pauseGate.IsSet || _autoFocusPaused || _pauseGate.Epoch != epoch) return;
         if (NativeMethods.SetForegroundWindow(previousForeground))
             StatusChanged?.Invoke(this, L("Target tried to take focus - your active window was restored", "Cửa sổ đích đã thử lấy focus - cửa sổ bạn đang dùng đã được khôi phục"));
     }
@@ -369,12 +402,23 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         candidate != IntPtr.Zero &&
         (candidate == target || NativeMethods.GetAncestor(candidate, NativeMethods.GaRoot) == target);
 
+    private async Task WaitForManualResumeAsync(CancellationToken token)
+    {
+        while (!_pauseGate.IsSet) await Task.Delay(20, token);
+        token.ThrowIfCancellationRequested();
+    }
+
     private async Task WaitForTargetAsync(PlaybackWindow window, bool foreground, CancellationToken token)
     {
         while (true)
         {
             token.ThrowIfCancellationRequested();
             window.EnsureAvailable();
+            if (!_pauseGate.IsSet)
+            {
+                await WaitForManualResumeAsync(token);
+                continue;
+            }
             var inactive = NativeMethods.IsIconic(window.Handle) ||
                 (foreground && !IsTargetWindow(window.Handle, NativeMethods.GetForegroundWindow()));
             if (inactive && !_autoFocusPaused)
@@ -398,17 +442,18 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         }
     }
 
-    private readonly record struct PlaybackWindow(IntPtr Handle, uint ProcessId)
+    private readonly record struct PlaybackWindow(IntPtr Handle, uint ProcessId, uint ThreadId)
     {
         public static PlaybackWindow Bind(IntPtr hwnd)
         {
-            NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
-            var window = new PlaybackWindow(hwnd, pid);
+            var thread = NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+            var window = new PlaybackWindow(hwnd, pid, thread);
             window.EnsureAvailable();
             return window;
         }
 
-        public bool IsOwner => ProcessId != 0 && NativeMethods.GetWindowThreadProcessId(Handle, out var pid) != 0 && pid == ProcessId;
+        public bool IsOwner => ProcessId != 0 && ThreadId != 0 &&
+            NativeMethods.GetWindowThreadProcessId(Handle, out var pid) == ThreadId && pid == ProcessId;
         public bool IsAvailable => IsOwner && NativeMethods.IsWindowVisible(Handle);
         public bool IsForeground => IsTargetWindow(Handle, NativeMethods.GetForegroundWindow());
 
@@ -426,19 +471,24 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         }
     }
 
-    private void DispatchClick(IntPtr root, PointerAction action, bool twice, string playbackMode)
+    private void DispatchClick(PlaybackWindow window, PointerAction action, bool twice, string playbackMode,
+        Action requireCurrent, CancellationToken token)
     {
+        var root = window.Handle;
         var screen = new POINT(action.ClientX, action.ClientY);
         if (!NativeMethods.ClientToScreen(root, ref screen)) throw new InvalidOperationException("Could not convert the client click point.");
         if (playbackMode != PlaybackModes.Win32Messages &&
-            TryDispatchModernControl(root, screen, twice ? 2 : 1, playbackMode == PlaybackModes.UiAutomation, out var semanticCommand))
+            TryDispatchModernControl(window, screen, twice ? 2 : 1, playbackMode == PlaybackModes.UiAutomation,
+                requireCurrent, token, out var semanticCommand))
         {
+            token.ThrowIfCancellationRequested();
             StatusChanged?.Invoke(this, semanticCommand
                 ? L("Focus-safe semantic command sent in background", "Đã gửi lệnh ngữ nghĩa an toàn focus trong nền")
                 : L("UI Automation invoked by explicit compatibility choice - target focus may change", "Đã gọi UI Automation theo lựa chọn tương thích - focus cửa sổ đích có thể thay đổi"));
             return;
         }
 
+        requireCurrent();
         if (playbackMode == PlaybackModes.UiAutomation)
         {
             throw new InvalidOperationException(L(
@@ -446,39 +496,64 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                 $"Không tìm thấy điều khiển UI Automation có thể thao tác tại điểm {action.ClientX}, {action.ClientY}. Hãy chọn Tự động hoặc Thông điệp Win32 cổ điển để dùng phương án dự phòng."));
         }
 
-        PostClick(root, action, false, twice);
+        PostClick(window, action, false, twice, requireCurrent, token);
         StatusChanged?.Invoke(this, playbackMode == PlaybackModes.Automatic
             ? L("No focus-safe semantic command found - Classic Win32 message sent", "Không tìm thấy lệnh ngữ nghĩa giữ focus - đã gửi thông điệp Win32 cổ điển")
             : L("Classic Win32 click message sent in background", "Đã gửi thông điệp nhấp Win32 cổ điển trong nền"));
     }
 
-    private async Task GuardForegroundContinuouslyAsync(PlaybackWindow window, CancellationToken token)
+    internal sealed class ForegroundGuard(int epoch)
+    {
+        private int _epoch = epoch;
+        private IntPtr _previous;
+
+        public IntPtr Observe(IntPtr current, bool isTarget, bool active, int currentEpoch)
+        {
+            // A foreground chosen during a pause belongs to the user, including the game
+            // itself. A complete Pause/Resume may also fit between two polling ticks.
+            var changed = currentEpoch != _epoch;
+            _epoch = currentEpoch;
+            if (!active || changed || !isTarget)
+            {
+                if (!active || changed || current != IntPtr.Zero) _previous = current;
+                return IntPtr.Zero;
+            }
+            return _previous == current ? IntPtr.Zero : _previous;
+        }
+    }
+
+    private async Task GuardForegroundContinuouslyAsync(PlaybackWindow window, ActivationShield shield, CancellationToken token)
     {
         var target = window.Handle;
-        var userForeground = NativeMethods.GetForegroundWindow();
+        var guard = new ForegroundGuard(_pauseGate.Epoch);
+        var shielding = true;
         while (true)
         {
             token.ThrowIfCancellationRequested();
             if (!window.IsOwner) return;
+            var epoch = _pauseGate.Epoch;
+            var active = _pauseGate.IsSet && !_autoFocusPaused;
+            if (shielding != active)
+            {
+                if (active) shield.Enable(); else shield.Suspend();
+                shielding = active;
+            }
             var current = NativeMethods.GetForegroundWindow();
-            if (IsTargetWindow(target, current)) RestoreUserForegroundIfStolen(target, userForeground);
-            else if (current != IntPtr.Zero && NativeMethods.IsWindow(current)) userForeground = current;
+            var previous = guard.Observe(current, IsTargetWindow(target, current), active, epoch);
+            if (previous != IntPtr.Zero) RestoreUserForegroundIfStolen(target, previous, epoch, token);
             await Task.Delay(16, token);
         }
-    }
-
-    private void DispatchRightClick(IntPtr root, RightClickAction action)
-    {
-        PostClick(root, action, true, false);
-        StatusChanged?.Invoke(this, L("Right-click sent through Classic Win32 messages", "Đã gửi nhấp phải bằng thông điệp Win32 cổ điển"));
     }
 
     private void ReportClassicKeyboard() => StatusChanged?.Invoke(this,
         L("Keyboard action sent through Classic Win32 messages", "Đã gửi thao tác bàn phím bằng thông điệp Win32 cổ điển"));
 
-    private static bool TryDispatchModernControl(IntPtr root, POINT screenPoint, int invokeCount, bool allowFocusUnsafeUiAutomation, out bool semanticCommand)
+    private bool TryDispatchModernControl(PlaybackWindow window, POINT screenPoint, int invokeCount,
+        bool allowFocusUnsafeUiAutomation, Action requireCurrent, CancellationToken token, out bool semanticCommand)
     {
+        var root = window.Handle;
         semanticCommand = false;
+        var dispatching = false;
         try
         {
             var rootElement = AutomationElement.FromHandle(root);
@@ -489,6 +564,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             var candidates = rootElement.FindAll(TreeScope.Descendants, Condition.TrueCondition);
             for (var i = 0; i < candidates.Count; i++)
             {
+                token.ThrowIfCancellationRequested();
                 var candidate = candidates[i];
                 System.Windows.Rect bounds;
                 try
@@ -503,37 +579,49 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                 if (area < bestArea) { best = candidate; bestArea = area; }
             }
             if (best is null) return false;
-            if (TryPostSemanticBackgroundAction(root, best, invokeCount))
+            if (FindCoreWindow(root) != IntPtr.Zero && FocusSafeSemanticCommands.TryGet(best.Current.AutomationId, out var command))
             {
+                dispatching = true;
+                for (var i = 0; i < invokeCount; i++)
+                {
+                    var recipient = GetKeyboardRecipient(root);
+                    window.EnsureRecipient(recipient);
+                    requireCurrent();
+                    if (command.Text != null)
+                    {
+                        foreach (var ch in command.Text)
+                        {
+                            requireCurrent();
+                            Post(recipient, NativeMethods.WmChar, new IntPtr(ch), IntPtr.Zero);
+                        }
+                    }
+                    else
+                    {
+                        var keys = GameInputDispatcher.ResolveChord(command.Key!);
+                        HeldGameInput.PlayImmediate(held => PressPostedChord(window, recipient, keys, held),
+                            token, _pauseGate, () => { requireCurrent(); return true; });
+                    }
+                }
                 semanticCommand = true;
                 return true;
             }
             if (!allowFocusUnsafeUiAutomation) return false;
+            dispatching = true;
             for (var i = 0; i < invokeCount; i++)
             {
+                requireCurrent();
                 if (!InvokeBackgroundAction(best)) return false;
-                if (i + 1 < invokeCount) Thread.Sleep(Math.Min(100, (int)NativeMethods.GetDoubleClickTime() / 3));
+                if (i + 1 < invokeCount && token.WaitHandle.WaitOne(Math.Min(100, (int)NativeMethods.GetDoubleClickTime() / 3)))
+                    token.ThrowIfCancellationRequested();
             }
             return true;
         }
-        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or UnauthorizedAccessException or COMException)
+        // Only discovery may fall back. After the first attempt we cannot know whether the
+        // target processed the command, so a second delivery could duplicate an action.
+        catch (Exception ex) when (!dispatching && ex is ElementNotAvailableException or InvalidOperationException or UnauthorizedAccessException or COMException)
         {
             return false;
         }
-    }
-
-    private static bool TryPostSemanticBackgroundAction(IntPtr root, AutomationElement element, int invokeCount)
-    {
-        if (FindCoreWindow(root) == IntPtr.Zero) return false;
-        string automationId;
-        try { automationId = element.Current.AutomationId; }
-        catch (ElementNotAvailableException) { return false; }
-        if (!FocusSafeSemanticCommands.TryGet(automationId, out var command)) return false;
-        for (var i = 0; i < invokeCount; i++)
-        {
-            if (command.Text is not null) PostText(root, command.Text); else PostKey(root, command.Key!);
-        }
-        return true;
     }
 
     private static bool SupportsBackgroundAction(AutomationElement element) =>
@@ -557,26 +645,43 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
     }
 
     private async Task DispatchBackgroundAsync(PlaybackWindow window, AutomationAction action, string playbackMode,
-        int pressDuration, Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+        int pressDuration, Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token,
+        Action? validateMatch)
     {
         var root = window.Handle;
         var game = playbackMode == PlaybackModes.GameBackground;
+        var initialEpoch = _pauseGate.Epoch;
+        void RequireCurrent()
+        {
+            token.ThrowIfCancellationRequested();
+            var paused = !_pauseGate.IsSet || _pauseGate.Epoch != initialEpoch;
+            if (paused || !isReady()) throw new GameInputInterruptedException(paused);
+            validateMatch?.Invoke();
+        }
         switch (action)
         {
             case ClickAction or RightClickAction or DoubleClickAction when game:
-                await PostGameClickAsync(window, (PointerAction)action, pressDuration, isReady, waitUntilReady, token);
+                await PostGameClickAsync(window, (PointerAction)action, pressDuration, isReady, waitUntilReady, token, validateMatch);
                 break;
-            case ClickAction click: DispatchClick(root, click, false, playbackMode); break;
-            case RightClickAction click: DispatchRightClick(root, click); break;
-            case DoubleClickAction click: DispatchClick(root, click, true, playbackMode); break;
+            case ClickAction click: DispatchClick(window, click, false, playbackMode, RequireCurrent, token); break;
+            case RightClickAction click:
+                PostClick(window, click, true, false, RequireCurrent, token);
+                StatusChanged?.Invoke(this, L("Right-click sent through Classic Win32 messages", "Đã gửi nhấp phải bằng thông điệp Win32 cổ điển"));
+                break;
+            case DoubleClickAction click: DispatchClick(window, click, true, playbackMode, RequireCurrent, token); break;
             case TypeTextAction text:
                 var recipient = GetKeyboardRecipient(root);
+                var sequence = new InputSequence(isReady, waitUntilReady, _pauseGate);
                 for (var i = 0; i < text.Text.Length; i++)
                 {
                     if (i > 0 && i % 32 == 0) await Task.Delay(1, token);
-                    await waitUntilReady(token);
+                    await sequence.WaitAsync(token);
                     window.EnsureRecipient(recipient);
+                    var epoch = _pauseGate.Epoch;
+                    token.ThrowIfCancellationRequested();
+                    if (!sequence.IsReady()) throw new GameInputInterruptedException(!_pauseGate.IsSet);
                     Post(recipient, NativeMethods.WmChar, new IntPtr(text.Text[i]), IntPtr.Zero);
+                    sequence.Start(epoch);
                 }
                 if (!game) ReportClassicKeyboard();
                 break;
@@ -584,7 +689,9 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                 await PostChordAsync(window, key.KeyName, pressDuration, false, isReady, waitUntilReady, token);
                 break;
             case KeyPressAction key:
-                PostKey(root, key.KeyName);
+                var keys = GameInputDispatcher.ResolveChord(key.KeyName);
+                HeldGameInput.PlayImmediate(held => PressPostedChord(window, GetKeyboardRecipient(root), keys, held),
+                    token, _pauseGate, isReady);
                 ReportClassicKeyboard();
                 break;
             case KeyHoldAction hold:
@@ -593,17 +700,18 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             case DragAction drag:
                 await PostDragAsync(window, drag, isReady, waitUntilReady, token);
                 break;
-            case ScrollAction scroll: PostScroll(root, scroll); break;
-            case MovePointerAction move: PostMove(root, move); break;
+            case ScrollAction scroll: PostScroll(root, scroll, RequireCurrent); break;
+            case MovePointerAction move: PostMove(root, move, RequireCurrent); break;
             default: throw new InvalidOperationException($"Unsupported background action: {action.ActionType}.");
         }
+        token.ThrowIfCancellationRequested();
         if (game) StatusChanged?.Invoke(this, L(
             "Background Engine v2 queued targeted input without activation - processing cannot be verified",
             "Background Engine v2 đã xếp thao tác cho cửa sổ đích mà không kích hoạt - không thể xác minh game đã xử lý"));
     }
 
-    private static async Task PostGameClickAsync(PlaybackWindow window, PointerAction action, int duration,
-        Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+    private async Task PostGameClickAsync(PlaybackWindow window, PointerAction action, int duration,
+        Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token, Action? validateMatch)
     {
         var right = action is RightClickAction;
         var twice = action is DoubleClickAction;
@@ -614,37 +722,42 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         var position = PackPoint(resolved.ClientPoint.X, resolved.ClientPoint.Y);
         var state = right ? NativeMethods.MkRButton : NativeMethods.MkLButton;
         var up = right ? NativeMethods.WmRButtonUp : NativeMethods.WmLButtonUp;
+        var sequence = new InputSequence(isReady, waitUntilReady, _pauseGate);
         for (var index = 0; index < (twice ? 2 : 1); index++)
         {
             var down = right ? NativeMethods.WmRButtonDown : index == 0 ? NativeMethods.WmLButtonDown : NativeMethods.WmLButtonDblClk;
-            var completed = await HeldGameInput.PlayAsync(duration, false, isReady, waitUntilReady, held =>
+            await HeldGameInput.PlayAsync(duration, false, sequence.IsReady, sequence.WaitAsync, held =>
             {
                 window.EnsureRecipient(recipient);
                 GamePointer.ValidateAction(window.Handle, action);
+                token.ThrowIfCancellationRequested();
+                validateMatch?.Invoke();
                 Post(recipient, NativeMethods.WmMouseMove, IntPtr.Zero, position);
                 held.Press(() => Post(recipient, down, new IntPtr(state), position), () =>
                 {
                     window.EnsureRecipient(recipient);
                     Post(recipient, up, IntPtr.Zero, position);
-                });
+                }, right ? "RMB" : "LMB");
+                sequence.Start(held.PauseEpoch, twice ? cadence : null);
                 return true;
-            }, token);
-            if (!twice || index != 0 || !completed ||
-                !await GameInputDispatcher.DelayWhileReadyAsync(GameInputDispatcher.GetDoubleClickGapDuration(cadence), isReady, token)) break;
+            }, token, pause: _pauseGate);
+            if (twice && index == 0) await GameInputDispatcher.WaitBetweenClicksAsync(cadence, sequence, token);
         }
     }
 
-    private static Task PostChordAsync(PlaybackWindow window, string name, int duration, bool resume,
+    private Task PostChordAsync(PlaybackWindow window, string name, int duration, bool resume,
         Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
     {
         var keys = GameInputDispatcher.ResolveChord(name);
+        var recipient = GetKeyboardRecipient(window.Handle);
         return HeldGameInput.PlayAsync(duration, resume, isReady, waitUntilReady, held =>
         {
-            var recipient = GetKeyboardRecipient(window.Handle);
             window.EnsureRecipient(recipient);
+            if (GetKeyboardRecipient(window.Handle) != recipient)
+                throw new InvalidOperationException(L("The keyboard target changed while paused.", "Điều khiển nhận phím đã thay đổi trong lúc tạm dừng."));
             PressPostedChord(window, recipient, keys, held);
             return true;
-        }, token);
+        }, token, pause: _pauseGate);
     }
 
     private static void PressPostedChord(PlaybackWindow window, IntPtr recipient, IReadOnlyList<ushort> keys, HeldGameInput held)
@@ -652,6 +765,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         var altDown = false;
         foreach (var key in keys)
         {
+            window.EnsureRecipient(recipient);
             var scan = GameInputDispatcher.MapScanCode(recipient, key);
             var isAlt = KeyNames.IsAlt(key);
             var context = altDown;
@@ -661,29 +775,31 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                 {
                     window.EnsureRecipient(recipient);
                     PostKeyMessage(recipient, key, scan, true, context || isAlt);
-                });
+                }, KeyNames.FromVirtualKey(key));
             altDown |= isAlt;
         }
     }
 
-    private static Task PostDragAsync(PlaybackWindow window, DragAction action, Func<bool> isReady,
+    private Task PostDragAsync(PlaybackWindow window, DragAction action, Func<bool> isReady,
         Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
     {
         var root = window.Handle;
         var resolved = BackgroundMessageTargetResolver.Resolve(root, action.StartX, action.StartY);
         var recipient = resolved.Hwnd;
         var current = PackPoint(resolved.ClientPoint.X, resolved.ClientPoint.Y);
-        return HeldGameInput.PlayAsync(action.Milliseconds, true, isReady, waitUntilReady, held =>
+        return HeldGameInput.PlayAsync(action.Milliseconds, false, isReady, waitUntilReady, held =>
         {
             window.EnsureRecipient(recipient);
             GamePointer.ValidateAction(root, action);
+            token.ThrowIfCancellationRequested();
+            if (!isReady()) return false;
             Post(recipient, NativeMethods.WmMouseMove, IntPtr.Zero, current);
             held.Press(() => Post(recipient, NativeMethods.WmLButtonDown, new IntPtr(NativeMethods.MkLButton), current),
                 () =>
                 {
                     window.EnsureRecipient(recipient);
                     Post(recipient, NativeMethods.WmLButtonUp, IntPtr.Zero, current);
-                });
+                }, "LMB");
             return true;
         }, token, progress =>
         {
@@ -692,24 +808,24 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             window.EnsureRecipient(recipient);
             GamePointer.ValidateClientPoint(root, x, y);
             var point = BackgroundMessageTargetResolver.TranslateRootPoint(root, recipient, x, y);
-            current = PackPoint(point.X, point.Y);
+            var next = PackPoint(point.X, point.Y);
             token.ThrowIfCancellationRequested();
-            Post(recipient, NativeMethods.WmMouseMove, new IntPtr(NativeMethods.MkLButton), current);
-        });
+            Post(recipient, NativeMethods.WmMouseMove, new IntPtr(NativeMethods.MkLButton), next);
+            current = next;
+        }, _pauseGate);
     }
 
     public void Pause()
     {
         if (!IsRunning) return;
-        Interlocked.Increment(ref _pauseEpoch);
-        _pauseGate.Reset();
+        _pauseGate.Pause();
         StatusChanged?.Invoke(this, L("Paused", "Đã tạm dừng"));
     }
 
     public void Resume()
     {
         if (!IsRunning) return;
-        _pauseGate.Set();
+        _pauseGate.Resume();
         StatusChanged?.Invoke(this, L("Resuming...", "Đang tiếp tục..."));
     }
 
@@ -718,7 +834,6 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         var run = Volatile.Read(ref _runCts);
         try { run?.Cancel(); }
         catch (ObjectDisposedException) { } // Run completed concurrently.
-        _pauseGate.Set();
     }
 
     internal static async Task DelayWithPauseAsync(int milliseconds, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
@@ -732,52 +847,56 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             await Task.Delay(Math.Clamp((int)Math.Ceiling(remaining.TotalMilliseconds), 1, 35), token);
             remaining -= Stopwatch.GetElapsedTime(started);
         }
+        // A pause during the final slice must not let the last WAIT finish the whole run.
+        if (milliseconds > 0) await waitUntilReady(token);
+        token.ThrowIfCancellationRequested();
     }
 
-    private static void PostClick(IntPtr root, PointerAction action, bool right, bool twice)
+    private void PostClick(PlaybackWindow window, PointerAction action, bool right, bool twice, Action requireCurrent, CancellationToken token)
     {
+        var root = window.Handle;
+        GamePointer.ValidateAction(root, action);
         var resolved = BackgroundMessageTargetResolver.Resolve(root, action.ClientX, action.ClientY);
         var recipient = resolved.Hwnd;
         var position = PackPoint(resolved.ClientPoint.X, resolved.ClientPoint.Y);
         var down = right ? NativeMethods.WmRButtonDown : NativeMethods.WmLButtonDown;
         var up = right ? NativeMethods.WmRButtonUp : NativeMethods.WmLButtonUp;
         var state = right ? NativeMethods.MkRButton : NativeMethods.MkLButton;
+        window.EnsureRecipient(recipient);
+        requireCurrent();
         Post(recipient, NativeMethods.WmMouseMove, IntPtr.Zero, position);
-        Post(recipient, down, new IntPtr(state), position);
-        Post(recipient, up, IntPtr.Zero, position);
-        if (twice)
+        for (var index = 0; index < (twice ? 2 : 1); index++)
         {
-            Post(recipient, NativeMethods.WmLButtonDblClk, new IntPtr(NativeMethods.MkLButton), position);
-            Post(recipient, NativeMethods.WmLButtonUp, IntPtr.Zero, position);
+            var message = index == 0 ? down : NativeMethods.WmLButtonDblClk;
+            HeldGameInput.PlayImmediate(held =>
+            {
+                window.EnsureRecipient(recipient);
+                requireCurrent();
+                held.Press(() => Post(recipient, message, new IntPtr(state), position), () =>
+                {
+                    window.EnsureRecipient(recipient);
+                    Post(recipient, up, IntPtr.Zero, position);
+                }, right ? "RMB" : "LMB");
+            }, token, _pauseGate);
         }
+        token.ThrowIfCancellationRequested();
     }
 
-    private static void PostScroll(IntPtr root, ScrollAction action)
+    private static void PostScroll(IntPtr root, ScrollAction action, Action requireCurrent)
     {
         var resolved = BackgroundMessageTargetResolver.Resolve(root, action.ClientX, action.ClientY);
         var screen = new POINT(action.ClientX, action.ClientY);
         if (!NativeMethods.ClientToScreen(root, ref screen)) throw new InvalidOperationException("Could not convert the client scroll point.");
         var wheel = new IntPtr(unchecked((int)((uint)(ushort)(short)action.Delta << 16)));
+        requireCurrent();
         Post(resolved.Hwnd, NativeMethods.WmMouseWheel, wheel, PackPoint(screen.X, screen.Y));
     }
 
-    private static void PostMove(IntPtr root, MovePointerAction action)
+    private static void PostMove(IntPtr root, MovePointerAction action, Action requireCurrent)
     {
         var resolved = BackgroundMessageTargetResolver.Resolve(root, action.ClientX, action.ClientY);
+        requireCurrent();
         Post(resolved.Hwnd, NativeMethods.WmMouseMove, IntPtr.Zero, PackPoint(resolved.ClientPoint.X, resolved.ClientPoint.Y));
-    }
-
-    private static void PostText(IntPtr root, string text)
-    {
-        var recipient = GetKeyboardRecipient(root);
-        foreach (var ch in text) Post(recipient, NativeMethods.WmChar, new IntPtr(ch), IntPtr.Zero);
-    }
-
-    private static void PostKey(IntPtr root, string keyName)
-    {
-        var window = PlaybackWindow.Bind(root);
-        using var held = new HeldGameInput(CancellationToken.None);
-        PressPostedChord(window, GetKeyboardRecipient(root), GameInputDispatcher.ResolveChord(keyName), held);
     }
 
     private static IntPtr GetKeyboardRecipient(IntPtr root)
@@ -835,14 +954,19 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
     {
         private readonly PlaybackWindow _window;
         private IntPtr _hwnd => _window.Handle;
-        private readonly bool _addedNoActivate;
-        public bool IsActive { get; }
+        private bool _addedNoActivate;
+        public bool IsActive { get; private set; }
 
         public ActivationShield(PlaybackWindow window)
         {
             _window = window;
-            var hwnd = window.Handle;
-            if (!window.IsOwner || window.IsForeground) return;
+            Enable();
+        }
+
+        public void Enable()
+        {
+            var hwnd = _window.Handle;
+            if (IsActive || !_window.IsOwner || _window.IsForeground) return;
             var originalStyle = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GwlExStyle);
             var shieldedStyle = new IntPtr(originalStyle.ToInt64() | NativeMethods.WsExNoActivate);
             if (shieldedStyle == originalStyle) { IsActive = true; return; }
@@ -854,15 +978,19 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             IsActive = true;
         }
 
-        public void Dispose()
+        public void Suspend()
         {
+            IsActive = false;
             if (!_addedNoActivate || !_window.IsOwner) return;
             // The game may have changed other style flags, e.g. when going borderless.
             var current = NativeMethods.GetWindowLongPtr(_hwnd, NativeMethods.GwlExStyle).ToInt64();
             NativeMethods.SetWindowLongPtr(_hwnd, NativeMethods.GwlExStyle, new IntPtr(current & ~NativeMethods.WsExNoActivate));
+            _addedNoActivate = (NativeMethods.GetWindowLongPtr(_hwnd, NativeMethods.GwlExStyle).ToInt64() & NativeMethods.WsExNoActivate) != 0;
             NativeMethods.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0,
                 NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate | NativeMethods.SwpFrameChanged);
         }
+
+        public void Dispose() => Suspend();
     }
 
     internal sealed class SyntheticFocusSession : IDisposable

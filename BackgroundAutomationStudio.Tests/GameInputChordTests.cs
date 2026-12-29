@@ -207,7 +207,8 @@ public sealed class GameInputChordTests
             held.Press(() => { }, () => { failedAttempts++; throw new InvalidOperationException("Rejected."); });
             held.Press(() => { }, () => releases.Add("D"));
         });
-        Assert.Equal("Rejected.", error.Message);
+        Assert.Contains("Rejected.", error.Message);
+        Assert.IsType<AggregateException>(error.InnerException);
         Assert.Equal(new[] { "D", "SHIFT" }, releases);
         Assert.Equal(2, failedAttempts);
     }
@@ -223,31 +224,27 @@ public sealed class GameInputChordTests
     }
 
     [Fact]
-    public async Task AnInterruptedHoldReleasesBeforeWaitingAndResumesOnlyOnce()
+    public async Task AManuallyPausedHoldReleasesBeforeWaitingAndResumesOnlyOnce()
     {
         var events = new List<string>();
-        var ready = true;
+        var pause = new InputPause();
         var firstHold = true;
-        var progress = new List<double>();
-        var completed = await HeldGameInput.PlayAsync(50, true, () => ready, _ =>
+        await HeldGameInput.PlayAsync(50, true, () => pause.IsSet, _ =>
         {
-            if (!ready)
+            if (!pause.IsSet)
             {
                 Assert.Equal("up", events.Last());
                 events.Add("resume");
-                ready = true;
+                pause.Resume();
             }
             return Task.CompletedTask;
         }, held =>
         {
             held.Press(() => events.Add("down"), () => events.Add("up"));
-            if (firstHold) { firstHold = false; ready = false; }
+            if (firstHold) { firstHold = false; pause.Pause(); }
             return true;
-        }, CancellationToken.None, p => progress.Add(p));
-        Assert.True(completed);
+        }, CancellationToken.None, pause: pause);
         Assert.Equal(new[] { "down", "up", "resume", "down", "up" }, events);
-        Assert.Equal(1d, progress.Last());
-        Assert.Equal(progress.OrderBy(x => x), progress);
     }
 
     [Fact]
@@ -256,14 +253,15 @@ public sealed class GameInputChordTests
         var ready = true;
         var downs = 0;
         var ups = 0;
-        var completed = await HeldGameInput.PlayAsync(40, false, () => ready, _ => Task.CompletedTask,
+        var error = await Assert.ThrowsAsync<GameInputInterruptedException>(() =>
+            HeldGameInput.PlayAsync(40, false, () => ready, _ => Task.CompletedTask,
             held =>
             {
                 held.Press(() => downs++, () => ups++);
                 ready = false;
                 return true;
-            }, CancellationToken.None);
-        Assert.False(completed);
+            }, CancellationToken.None));
+        Assert.False(error.ManualPause);
         Assert.Equal((1, 1), (downs, ups));
     }
 }
