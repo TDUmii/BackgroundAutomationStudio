@@ -144,7 +144,8 @@ internal sealed partial class LiveChecks
         var steps = Finish(recorder);
         Console.WriteLine($"  W/D async states=[{string.Join(", ", states)}] {MovementProof()}");
         Console.WriteLine($"  recorder=[{StepProof(steps)}] callbacks={observed.Count} wall_ms={watch.ElapsedMilliseconds}");
-        Require(steps is [KeyHoldAction { KeyName: "W" }, KeyHoldAction { KeyName: "W+D" }, KeyHoldAction { KeyName: "W" }],
+        Require(steps is [KeyHoldAction { KeyName: "W", ContinueKeys: false },
+            KeyHoldAction { KeyName: "W+D", ContinueKeys: true }, KeyHoldAction { KeyName: "W", ContinueKeys: true }],
             $"Expected W, W+D, W as three holds. Observed {steps.Count} steps.");
         var lengths = steps.Cast<KeyHoldAction>().Select(step => step.Milliseconds).ToArray();
         Require(lengths.All(ms => ms >= 40) && Math.Abs(lengths.Sum() - watch.ElapsedMilliseconds) < 250,

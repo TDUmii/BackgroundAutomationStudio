@@ -39,6 +39,7 @@ internal sealed partial class LiveChecks(CancellationTokenSource stop)
             }
             await CheckAsync("identity", RejectForeignTargetAsync);
             await CheckAsync("foreground-chord", ForegroundAsync);
+            await CheckAsync("foreground-continuity", () => LinkedHoldsAsync(PlaybackModes.GameForeground));
             await CheckAsync("screen-capture", ScreenAsync);
             await CheckAsync("stop-held-input", StopAsync);
             await CheckAsync("focus-loss-interrupt", BlurAsync);
@@ -53,6 +54,7 @@ internal sealed partial class LiveChecks(CancellationTokenSource stop)
             _windows.RequireStableCover();
             _targetActivations = _target.Activations;
             await CheckAsync("background-input", BackgroundAsync);
+            await CheckAsync("background-continuity", () => LinkedHoldsAsync(PlaybackModes.GameBackground));
             await CheckAsync("pause-background-click", () => PausePointerAsync(drag: false));
             await CheckAsync("pause-background-drag", () => PausePointerAsync(drag: true));
             await CheckAsync("background-bounds", () => BoundsAsync(PlaybackModes.GameBackground));
@@ -126,6 +128,33 @@ internal sealed partial class LiveChecks(CancellationTokenSource stop)
         VerifyText(_events);
         Require(!_events.Any(e => e.Cover), "The cover received foreground input.");
         Console.WriteLine($"  UP+RIGHT held together, E0-48/E0-4D down, reverse release. WM_CHAR {TextProof(_events)}.");
+    }
+
+    private async Task LinkedHoldsAsync(string mode)
+    {
+        // Arrow scans avoid text IME translation. VerifyChord independently checks that
+        // the receiver saw exactly four edges with no extra UP release or re-press.
+        var script = "HOLD UP 110\n# CONTINUE_KEYS\nHOLD UP+RIGHT 170\n# CONTINUE_KEYS\nHOLD UP 130";
+        var parsed = new ScriptParser().Parse(script);
+        Require(parsed.IsValid && parsed.Actions.Count == 3, "Linked hold fixture script did not parse.");
+        var plan = WorkflowFunctionExpander.Plan(parsed.Actions, []);
+        var observed = new List<AutomationAction>();
+        using var runner = Runner(mode);
+        runner.CurrentActionChanged += (_, row) => { if (row != null) observed.Add(row); };
+        var run = runner.RunAsync(_windows.Target, plan.Steps, PlaybackRunOptions.Count(1), Token);
+        try
+        {
+            await UntilAsync(() => _events.Count(e => e.Arrow && e.KeyDown && !e.Previous) >= 2, "Linked hold diagonal movement", run);
+            Require(mode == PlaybackModes.GameForeground ? BothHeld && _target.Foreground : Released && _cover.Foreground,
+                "The linked hold changed an unexpected keyboard or foreground state.");
+            await run;
+        }
+        finally { runner.Stop(); await run; }
+        await DrainAsync();
+        VerifyChord(_events);
+        Require(observed.SequenceEqual(parsed.Actions), "Linked holds repeated or skipped a highlighted row.");
+        Require(!_events.Any(e => e.Cover && e.Arrow), "A linked hold reached the cover.");
+        Console.WriteLine("  UP / UP+RIGHT / UP reached three rows with four arrow edges, no intermediate UP release.");
     }
 
     private async Task ScreenAsync()

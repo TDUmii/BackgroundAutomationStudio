@@ -212,6 +212,9 @@ internal sealed class RecorderTimeline
         var delay = _steps.Count == 0 ? 0 : (int)Math.Clamp(start - _lastEnd, 0, int.MaxValue);
         if (inlineDelay) action.DelayBefore = delay;
         var emitWait = !inlineDelay && delay > 0;
+        if (action is KeyHoldAction { ContinueKeys: true } hold &&
+            (delay != 0 || _steps.Count == 0 || _steps[^1] is not KeyHoldAction))
+            hold.ContinueKeys = false;
         if (_steps.Count > _maxActions - (emitWait ? 2 : 1))
         {
             Full = true;

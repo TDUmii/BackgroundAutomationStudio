@@ -33,8 +33,8 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (IsRunning) throw AlreadyRunning();
-        var enabled = actions.Where(action => action.Enabled).ToArray();
-        if (enabled.Length == 0) throw new InvalidOperationException(L("Enable at least one workflow action before running.", "Hãy bật ít nhất một thao tác trước khi chạy."));
+        var enabled = PlaybackSteps.Enabled(actions, cancellationToken);
+        if (enabled.Count == 0) throw new InvalidOperationException(L("Enable at least one workflow action before running.", "Hãy bật ít nhất một thao tác trước khi chạy."));
         // Reject a malformed saved chord before activation, even if it appears late in a workflow.
         foreach (var action in enabled)
         {
@@ -68,6 +68,16 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         Task WaitUntilReady(CancellationToken ct) => WaitForTargetAsync(window, gameForeground, ct);
 
         long completedRuns = 0;
+        void ReportStep(AutomationAction step)
+        {
+            token.ThrowIfCancellationRequested();
+            CurrentActionChanged?.Invoke(this, step);
+            token.ThrowIfCancellationRequested();
+            var iteration = completedRuns + 1;
+            var label = repeatMode == RepeatModes.Count ? $"{iteration}/{repeatCount}" : $"{iteration}/∞";
+            var name = Infrastructure.ActionTypeLocalizationConverter.Translate(step.ActionType);
+            StatusChanged?.Invoke(this, L($"{engineLabel} - Run {label} - {name}", $"{engineLabel} - Lượt {label} - {name}"));
+        }
         _autoFocusPaused = false;
         try
         {
@@ -90,7 +100,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                     // resulting client before sending even the first key in a mixed workflow.
                     await WaitUntilReady(token);
                     var size = ClientGeometry.ReadSize(hwnd);
-                    if (enabled.Length > 1000 || enabled.Any(step => step is ImageScanAction))
+                    if (enabled.Count > 1000 || enabled.Any(step => step is ImageScanAction))
                         await Task.Run(() => WorkflowPreflight.Validate(enabled, target, size, token), token);
                     else WorkflowPreflight.Validate(enabled, target, size, token);
                     window.EnsureAvailable();
@@ -103,8 +113,9 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                 long releasedAt = 0;
                 while (repeatMode != RepeatModes.Count || completedRuns < repeatCount)
                 {
-                    foreach (var source in enabled)
+                    for (var step = 0; step < enabled.Count; step++)
                     {
+                        var source = enabled[step];
                         // Even a count-only script of synchronous background actions must allow
                         // the dispatcher to process the emergency hotkey and redraw progress.
                         if (Stopwatch.GetElapsedTime(lastYield).TotalMilliseconds >= 12)
@@ -113,10 +124,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                             lastYield = Stopwatch.GetTimestamp();
                         }
                         await WaitUntilReady(token);
-                        CurrentActionChanged?.Invoke(this, source);
-                        var iteration = completedRuns + 1;
-                        var label = repeatMode == RepeatModes.Count ? $"{iteration}/{repeatCount}" : $"{iteration}/∞";
-                        StatusChanged?.Invoke(this, L($"{engineLabel} - Run {label} - {source.ActionType}", $"{engineLabel} - Lần chạy {label} - {source.ActionType}"));
+                        ReportStep(source);
                         if (source.DelayBefore > 0) await DelayWithPauseAsync(source.DelayBefore, WaitUntilReady, token);
                         await WaitUntilReady(token);
                         syntheticFocus?.Refresh();
@@ -151,7 +159,21 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                         }
                         await ensureReady(token);
                         GamePointer.ValidateAction(hwnd, action);
-                        if (gameForeground)
+                        if ((gameForeground || gameBackground) && action is KeyHoldAction &&
+                            GameHoldSequence.Read(enabled, step, token) is { } segments)
+                        {
+                            if (gameForeground)
+                                await GameInputDispatcher.PlayLinkedHoldsAsync(hwnd, segments, _pauseGate, IsReady, WaitUntilReady, ReportStep, token);
+                            else
+                                await PostLinkedHoldsAsync(window, segments, IsReady, WaitUntilReady, ReportStep, token);
+                            token.ThrowIfCancellationRequested();
+                            step += segments.Count - 1;
+                            action = segments[^1].Row;
+                            StatusChanged?.Invoke(this, gameForeground
+                                ? L("Sent the connected key holds", "Đã gửi chuỗi giữ phím liên tục")
+                                : L("Queued the connected key holds. Game processing cannot be verified.", "Đã gửi chuỗi giữ phím trong nền. Không thể xác minh game đã xử lý."));
+                        }
+                        else if (gameForeground)
                         {
                             await GameInputDispatcher.DispatchAsync(hwnd, action, gamePressDuration, IsReady, ensureReady, _pauseGate, token, validateMatch);
                             token.ThrowIfCancellationRequested();
@@ -761,6 +783,34 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             }, token, pause: _pauseGate);
             if (twice && index == 0) await GameInputDispatcher.WaitBetweenClicksAsync(cadence, sequence, token);
         }
+    }
+
+    private Task PostLinkedHoldsAsync(PlaybackWindow window, IReadOnlyList<GameHoldSequence.Segment> segments,
+        Func<bool> ready, Func<CancellationToken, Task> waitUntilReady, Action<KeyHoldAction> reportNext, CancellationToken token)
+    {
+        var recipient = GetKeyboardRecipient(window.Handle);
+        void VerifyRecipient()
+        {
+            window.EnsureRecipient(recipient);
+            if (GetKeyboardRecipient(window.Handle) != recipient)
+                throw new InvalidOperationException(L("The keyboard target changed during the hold.", "Điều khiển nhận phím đã thay đổi trong lúc giữ phím."));
+        }
+        (Action Down, Action Up) Bind(HeldGameInput held, ushort key)
+        {
+            var scan = GameInputDispatcher.MapScanCode(recipient, key);
+            bool AltDown() => held.OwnsKey(0xA4) || held.OwnsKey(0xA5);
+            return (() =>
+            {
+                window.EnsureRecipient(recipient);
+                PostKeyMessage(recipient, key, scan, false, AltDown());
+            }, () =>
+            {
+                window.EnsureRecipient(recipient);
+                PostKeyMessage(recipient, key, scan, true, KeyNames.IsAlt(key) || AltDown());
+            });
+        }
+        return GameHoldSequence.PlayAsync(segments, _pauseGate, ready, waitUntilReady, reportNext, Bind, token,
+            verifyRecipient: VerifyRecipient);
     }
 
     private Task PostChordAsync(PlaybackWindow window, string name, int duration, bool resume,

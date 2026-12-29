@@ -19,6 +19,7 @@ internal sealed class RecorderKeyboard
     private long _textEnd;
     private bool _partOfChord;
     private bool _emittedSegment;
+    private ushort[]? _previousHold;
     private int[]? _largestChord;
 
     public RecorderKeyboard(bool game, AppSettings settings, Action<AutomationAction, long, long> commit)
@@ -167,9 +168,18 @@ internal sealed class RecorderKeyboard
             return;
         }
         var chord = NameOf(_active);
-        AutomationAction action = _partOfChord || continues || length >= 150
-            ? new KeyHoldAction { KeyName = chord, Milliseconds = (int)Math.Clamp(length, 1, int.MaxValue) }
-            : new KeyPressAction { KeyName = chord };
+        AutomationAction action;
+        if (_partOfChord || continues || length >= 150)
+        {
+            var keys = _active.Select(key => KeyNames.PhysicalKey((ushort)key)).ToArray();
+            action = new KeyHoldAction
+            {
+                KeyName = chord, Milliseconds = (int)Math.Clamp(length, 1, int.MaxValue),
+                ContinueKeys = _previousHold != null && GameHoldSequence.SharesChangedKeys(_previousHold, keys)
+            };
+            _previousHold = keys;
+        }
+        else action = new KeyPressAction { KeyName = chord };
         _commit(action, _segmentStart, now);
         _emittedSegment = true;
     }
@@ -180,6 +190,7 @@ internal sealed class RecorderKeyboard
     private void ResetGroup()
     {
         _partOfChord = _emittedSegment = false;
+        _previousHold = null;
         _largestChord = null;
     }
 
@@ -189,6 +200,7 @@ internal sealed class RecorderKeyboard
         FlushText();
         if (_active.Count == 0) return;
         EndSegment(now, true);
+        _previousHold = null;
         _segmentStart = now;
         _partOfChord = true;
     }
@@ -196,6 +208,7 @@ internal sealed class RecorderKeyboard
     // The workflow is sequential. A drag already occupies this interval in the timeline.
     public void AfterPointer(long now)
     {
+        _previousHold = null;
         if (_active.Count > 0) _segmentStart = now;
     }
 

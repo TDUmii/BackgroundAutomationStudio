@@ -6,6 +6,7 @@ internal enum ScriptIssue
 {
     DuplicateDelay, InvalidDelay, MissingStep, UnknownCommand, PointArguments, XCoordinate, YCoordinate, NegativeMove, NegativePointer,
     WaitNumber, NegativeWait, KeyRequired, UnsupportedKey, HoldArguments, HoldDuration,
+    DuplicateContinue, ContinueRequiresHold, ContinueArgument,
     DragArguments, DragNumbers, DragCoordinates, DragDuration, ScrollArguments, ScrollNumbers, ScrollCoordinates, WheelDelta,
     TextQuotes, FunctionQuotes, FunctionRequired, IncompleteEscape, UnknownEscape, ImageNameEscape,
     WaitImageArguments, ClickImageArguments, ImageNumbers, ImageOffset, ImageBase64, ImageTooLarge, Similarity,
@@ -24,6 +25,9 @@ internal static class ScriptDiagnosticText
             ScriptIssue.DuplicateDelay => ("Only one delay is allowed before a step", "Mỗi bước chỉ được có một dòng # DELAY"),
             ScriptIssue.InvalidDelay => ("Step delay must be a non-negative number of milliseconds", "Sau # DELAY, hãy nhập số mili giây nguyên không âm"),
             ScriptIssue.MissingStep => ("A step must follow the delay", "Hãy thêm một thao tác sau # DELAY"),
+            ScriptIssue.DuplicateContinue => ("Only one # CONTINUE_KEYS is allowed before a hold", "Mỗi lệnh HOLD chỉ được có một dòng # CONTINUE_KEYS"),
+            ScriptIssue.ContinueRequiresHold => ("A HOLD must follow # CONTINUE_KEYS", "Hãy thêm lệnh HOLD sau # CONTINUE_KEYS"),
+            ScriptIssue.ContinueArgument => ("# CONTINUE_KEYS takes no arguments", "Không nhập tham số sau # CONTINUE_KEYS"),
             ScriptIssue.UnknownCommand => ($"Unknown command{detail}", $"Không nhận ra lệnh{detail}. Hãy kiểm tra tên lệnh"),
             ScriptIssue.PointArguments => ("Expected X and Y coordinates", "Cần hai tọa độ X và Y"),
             ScriptIssue.XCoordinate => ("X must be a number", "Tọa độ X phải là số nguyên"),

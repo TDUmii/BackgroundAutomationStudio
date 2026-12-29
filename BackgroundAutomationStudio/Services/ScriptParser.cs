@@ -16,6 +16,8 @@ public sealed class ScriptParser
         var pendingDelay = 0;
         var delayLine = 0;
         var delayColumn = 0;
+        var continueLine = 0;
+        var continueColumn = 0;
         var line = 0;
         Span<Field> fields = stackalloc Field[12]; // Largest grammar is CLICK_COLOR. Reuse per statement.
         foreach (var source in script.AsSpan().EnumerateLines())
@@ -41,6 +43,17 @@ public sealed class ScriptParser
                 continue;
             }
 
+            const string marker = "# CONTINUE_KEYS";
+            if (raw.StartsWith(marker, StringComparison.OrdinalIgnoreCase) &&
+                (raw.Length == marker.Length || char.IsWhiteSpace(raw[marker.Length])))
+            {
+                if (raw.Length != marker.Length)
+                    result.Errors.Add(ScriptDiagnosticText.Create(line, first + raw.Length - raw[marker.Length..].TrimStart().Length + 1, ScriptIssue.ContinueArgument, vi));
+                else if (continueLine != 0)
+                    result.Errors.Add(ScriptDiagnosticText.Create(line, first + 1, ScriptIssue.DuplicateContinue, vi));
+                else { continueLine = line; continueColumn = first + 1; }
+                continue;
+            }
             var disabled = raw.StartsWith("# DISABLED ", StringComparison.OrdinalIgnoreCase);
             if (raw[0] == '#' && !disabled) continue;
             if (disabled)
@@ -57,12 +70,19 @@ public sealed class ScriptParser
                 action.Enabled = !disabled;
                 action.Note = pendingNote;
                 action.DelayBefore = pendingDelay;
+                if (continueLine != 0)
+                {
+                    if (action is KeyHoldAction hold) hold.ContinueKeys = true;
+                    else result.Errors.Add(ScriptDiagnosticText.Create(continueLine, continueColumn, ScriptIssue.ContinueRequiresHold, vi));
+                }
                 result.Actions.Add(action);
             }
             pendingNote = string.Empty;
             delayLine = pendingDelay = 0;
+            continueLine = 0;
         }
         if (delayLine != 0) result.Errors.Add(ScriptDiagnosticText.Create(delayLine, delayColumn, ScriptIssue.MissingStep, vi));
+        if (continueLine != 0) result.Errors.Add(ScriptDiagnosticText.Create(continueLine, continueColumn, ScriptIssue.ContinueRequiresHold, vi));
         return result;
     }
 
@@ -73,6 +93,7 @@ public sealed class ScriptParser
         {
             // The delay belongs to this action, including when that action is disabled.
             if (action.DelayBefore > 0) lines.Add($"# DELAY {action.DelayBefore}");
+            if (action is KeyHoldAction { ContinueKeys: true }) lines.Add("# CONTINUE_KEYS");
             if (!string.IsNullOrWhiteSpace(action.Note)) lines.Add($"# NOTE {action.Note.Replace('\r', ' ').Replace('\n', ' ')}");
             var line = action switch
             {

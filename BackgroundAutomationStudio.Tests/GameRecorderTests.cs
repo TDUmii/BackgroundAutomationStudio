@@ -44,7 +44,7 @@ public sealed class GameRecorderTests
         timeline.Key('D', true, 600);
         timeline.Key('D', false, 900);
         timeline.Key('W', false, 1100);
-        Assert.Equal("HOLD W 300\nHOLD W+D 500\nHOLD W 200", Script(timeline, 1200));
+        Assert.Equal("HOLD W 300\n# CONTINUE_KEYS\nHOLD W+D 500\n# CONTINUE_KEYS\nHOLD W 200", Script(timeline, 1200));
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class GameRecorderTests
         timeline.Finish(730);
         timeline.Key('A', false, 950);
         timeline.Mouse(NativeMethods.WmRButtonDown, new POINT(1, 1), 50, 50, 0, 1200);
-        Assert.Equal("HOLD A 200\nHOLD A+D 320\nHOLD A 170", Script(timeline, 1500));
+        Assert.Equal("HOLD A 200\n# CONTINUE_KEYS\nHOLD A+D 320\n# CONTINUE_KEYS\nHOLD A 170", Script(timeline, 1500));
     }
 
     [Theory]
@@ -458,6 +458,9 @@ public sealed class GameRecorderTests
         {
             Assert.Equal(expected[i].Milliseconds, actual[i].Milliseconds);
             Assert.Equal(expected[i].Keys, GameInputDispatcher.ResolveChord(actual[i].KeyName).Select(k => (int)k).Order());
+            var linked = i > 0 && !expected[i - 1].Keys.SequenceEqual(expected[i].Keys) &&
+                expected[i - 1].Keys.Intersect(expected[i].Keys).Any();
+            Assert.Equal(linked, actual[i].ContinueKeys);
         }
     }
 }

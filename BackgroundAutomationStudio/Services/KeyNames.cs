@@ -39,6 +39,11 @@ public static class KeyNames
         : throw new InvalidOperationException($"Unsupported key \"{key}\".");
 
     internal static bool IsModifier(ushort key) => key is >= 0x10 and <= 0x12 or >= 0xA0 and <= 0xA5;
+    // Windows maps an unsided modifier to the physical left scan code.
+    internal static ushort PhysicalKey(ushort key) => key switch
+    {
+        0x10 => 0xA0, 0x11 => 0xA2, 0x12 => 0xA4, _ => key
+    };
     internal static bool IsAlt(ushort key) => key is 0x12 or 0xA4 or 0xA5;
     internal static ushort MessageKey(ushort key) => key switch
     {
@@ -58,9 +63,7 @@ public static class KeyNames
         foreach (var part in parts)
         {
             if (!Keys.TryGetValue(part, out var key)) return false;
-            // An unsided modifier maps to its left scan code on Windows.
-            var physical = key switch { 0x10 => (ushort)0xA0, 0x11 => (ushort)0xA2, 0x12 => (ushort)0xA4, _ => key };
-            if (!physicalKeys.Add(physical)) return false;
+            if (!physicalKeys.Add(PhysicalKey(key))) return false;
             resolved.Add(key);
         }
         // Preserve order within each group so W+SHIFT is delivered as SHIFT down, W down.

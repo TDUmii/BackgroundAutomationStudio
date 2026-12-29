@@ -91,11 +91,15 @@ public sealed class KeyHoldAction : AutomationAction
 {
     private string _keyName = "E";
     private int _milliseconds = 1000;
+    private bool _continueKeys;
+    /// <summary>Keep shared keys down across compatible, adjacent game HOLD segments only.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ContinueKeys { get => _continueKeys; set => SetProperty(ref _continueKeys, value); }
     public string KeyName { get => _keyName; set { if (SetProperty(ref _keyName, value?.ToUpperInvariant() ?? "E")) OnPropertyChanged(nameof(Summary)); } }
     public int Milliseconds { get => _milliseconds; set { if (SetProperty(ref _milliseconds, Math.Max(1, value))) OnPropertyChanged(nameof(Summary)); } }
     public override string ActionType => "Hold Key";
     public override string Summary => $"{KeyName}  {Milliseconds:N0} ms";
-    public override AutomationAction Clone() { var a = new KeyHoldAction { KeyName = KeyName, Milliseconds = Milliseconds }; CopyCommonTo(a); return a; }
+    public override AutomationAction Clone() { var a = new KeyHoldAction { KeyName = KeyName, Milliseconds = Milliseconds, ContinueKeys = ContinueKeys }; CopyCommonTo(a); return a; }
 }
 
 public sealed class DragAction : AutomationAction

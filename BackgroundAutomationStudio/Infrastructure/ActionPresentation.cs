@@ -34,6 +34,7 @@ public sealed class ActionPresentation : IMultiValueConverter
                 $"{color.ColorHex}  ±{color.Tolerance}", Region(color.RegionX, color.RegionY, color.RegionWidth, color.RegionHeight)),
             TypeTextAction { Text.Length: 0 } => L("Empty text", "Văn bản trống"),
             TypeTextAction text => Preview(text.Text),
+            KeyHoldAction { ContinueKeys: true } hold => $"{hold.Summary}   ·   {L("Continue shared keys", "Nối phím chung")}",
             CallFunctionAction { FunctionName.Length: 0 } => L("Choose a function", "Chọn hàm"),
             _ => action.Summary
         };

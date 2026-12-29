@@ -104,7 +104,9 @@ internal sealed class InputSequence(Func<bool> ready, Func<CancellationToken, Ta
 /// </summary>
 internal sealed class HeldGameInput : IDisposable
 {
-    private readonly Stack<(Action Up, string? Name)> _releases = new();
+    // A linked HOLD may release an earlier key while retaining a later one, e.g. W+D -> D.
+    // The remaining entries stay in press order so Stop can still unwind them in reverse.
+    private readonly List<(Action Up, string? Name, ushort Key)> _releases = [];
     private readonly CancellationToken _token;
     private readonly CancellationTokenRegistration _registration;
     private readonly InputPause? _pause;
@@ -123,10 +125,10 @@ internal sealed class HeldGameInput : IDisposable
     }
 
     public int PauseEpoch { get; }
-    private bool Started { get; set; }
-    private bool Paused => _pause != null && (!_pause.IsSet || _pause.Epoch != PauseEpoch);
+    internal bool Started { get; private set; }
+    internal bool Paused => _pause != null && (!_pause.IsSet || _pause.Epoch != PauseEpoch);
 
-    public void Press(Action down, Action up, string? name = null)
+    public void Press(Action down, Action up, string? name = null, ushort key = 0)
     {
         lock (_releases)
         {
@@ -136,7 +138,7 @@ internal sealed class HeldGameInput : IDisposable
             try
             {
                 down();
-                _releases.Push((up, name));
+                _releases.Add((up, name, key));
                 Started = true;
             }
             finally
@@ -168,32 +170,71 @@ internal sealed class HeldGameInput : IDisposable
         }
     }
 
+    internal bool OwnsKey(ushort key)
+    {
+        lock (_releases)
+        {
+            foreach (var entry in _releases)
+                if (entry.Key == key) return true;
+            return false;
+        }
+    }
+
+    internal void ReleaseRemoved(ushort[] next)
+    {
+        lock (_releases)
+        {
+            for (var i = _releases.Count - 1; i >= 0; i--)
+            {
+                if (next.AsSpan().Contains(_releases[i].Key)) continue;
+                _token.ThrowIfCancellationRequested();
+                if (Paused || _ready?.Invoke() == false) throw new GameInputInterruptedException(Paused);
+                _dispatching = true;
+                try { ReleaseAt(i); }
+                finally
+                {
+                    _dispatching = false;
+                    if (_token.IsCancellationRequested || Paused) Release();
+                }
+                _token.ThrowIfCancellationRequested();
+                if (_releaseErrors != null)
+                    throw new InvalidOperationException(LocalizationService.Language == "vi"
+                        ? "Đã dừng trước khi nhấn thêm phím." : "Stopped before pressing additional keys.");
+                if (Paused) throw new GameInputInterruptedException(true);
+            }
+        }
+    }
+
+    private void ReleaseAt(int index)
+    {
+        var release = _releases[index];
+        _releases.RemoveAt(index);
+        try { release.Up(); }
+        catch (Exception first)
+        {
+            // A rejected release must never prevent the rest of a chord from being freed.
+            try { release.Up(); }
+            catch (Exception retry)
+            {
+                var detail = release.Name == null ? retry.Message : $"{release.Name} ({retry.Message})";
+                (_releaseErrors ??= []).Add(new InvalidOperationException(detail, new AggregateException(first, retry)));
+            }
+        }
+    }
+
     internal void Release()
     {
         lock (_releases)
         {
             if (_dispatching || _releases.Count == 0) return;
             _releasedAt = Stopwatch.GetTimestamp();
-            while (_releases.TryPop(out var release))
-            {
-                try { release.Up(); }
-                catch (Exception first)
-                {
-                    // A rejected release must never prevent the rest of a chord from being freed.
-                    try { release.Up(); }
-                    catch (Exception retry)
-                    {
-                        var detail = release.Name == null ? retry.Message : $"{release.Name} ({retry.Message})";
-                        (_releaseErrors ??= []).Add(new InvalidOperationException(detail, new AggregateException(first, retry)));
-                    }
-                }
-            }
+            while (_releases.Count > 0) ReleaseAt(_releases.Count - 1);
         }
     }
 
     public void Dispose() => Finish(null);
 
-    private void Finish(Exception? inputError)
+    internal void Finish(Exception? inputError)
     {
         _pause?.Detach(this);
         _registration.Dispose();
@@ -209,6 +250,12 @@ internal sealed class HeldGameInput : IDisposable
             if (inputError is not OperationCanceledException) message += $" {inputError.Message}";
         }
         throw new InvalidOperationException(message, new AggregateException(_releaseErrors));
+    }
+
+    internal TimeSpan RemainingAfterPause(long started, TimeSpan duration)
+    {
+        Release();
+        return _releasedAt > started ? duration - Stopwatch.GetElapsedTime(started, _releasedAt) : duration;
     }
 
     internal static void PlayImmediate(Action<HeldGameInput> press, CancellationToken token, InputPause? pause = null,
@@ -271,9 +318,7 @@ internal sealed class HeldGameInput : IDisposable
                 if (!resumeAfterPause || move != null || !held.Paused)
                     throw new GameInputInterruptedException(held.Paused);
 
-                held.Release();
-                if (held._releasedAt > started)
-                    remaining -= Stopwatch.GetElapsedTime(started, held._releasedAt);
+                remaining = held.RemainingAfterPause(started, remaining);
             }
             catch (GameInputInterruptedException) when (!held.Started && held.Paused)
             {

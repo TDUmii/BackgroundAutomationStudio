@@ -242,7 +242,9 @@ public sealed partial class MainViewModel
         if (Actions.Count != 0 || !CanEditWorkflow) return;
         ReplaceActions([
             new WaitAction { Milliseconds = 1000, Note = L("Wait for the test scene", "Đợi màn hình thử sẵn sàng") },
-            new KeyHoldAction { KeyName = "W+D", Milliseconds = 350, Note = L("Move diagonally", "Di chuyển chéo") },
+            new KeyHoldAction { KeyName = "W", Milliseconds = 300, Note = L("Walk forward", "Đi thẳng") },
+            new KeyHoldAction { KeyName = "W+D", Milliseconds = 350, ContinueKeys = true, Note = L("Add D without releasing W", "Nhấn thêm D khi vẫn giữ W") },
+            new KeyHoldAction { KeyName = "W", Milliseconds = 200, ContinueKeys = true, Note = L("Release D and keep walking", "Nhả D và tiếp tục đi thẳng") },
             new WaitAction { Milliseconds = 200 },
             new KeyPressAction { KeyName = "SPACE", Note = L("Jump once", "Nhảy một lần") }
         ]);

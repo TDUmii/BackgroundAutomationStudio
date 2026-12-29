@@ -206,7 +206,7 @@ public sealed class WorkflowHistory
                 a.EndY == b.EndY && a.Milliseconds == b.Milliseconds,
             (WaitAction a, WaitAction b) => a.Milliseconds == b.Milliseconds,
             (KeyPressAction a, KeyPressAction b) => a.KeyName == b.KeyName,
-            (KeyHoldAction a, KeyHoldAction b) => a.KeyName == b.KeyName && a.Milliseconds == b.Milliseconds,
+            (KeyHoldAction a, KeyHoldAction b) => a.KeyName == b.KeyName && a.Milliseconds == b.Milliseconds && a.ContinueKeys == b.ContinueKeys,
             (TypeTextAction a, TypeTextAction b) => a.Text == b.Text,
             (CallFunctionAction a, CallFunctionAction b) => a.FunctionId == b.FunctionId && a.FunctionName == b.FunctionName,
             (ImageScanAction a, ImageScanAction b) => a.TemplateName == b.TemplateName && a.SimilarityPercent == b.SimilarityPercent &&

@@ -114,12 +114,12 @@ internal static class Program
         using var sink = new HwndSource(new HwndSourceParameters("Studio.GameProbe.Stop")
             { ParentWindow = new IntPtr(-3), WindowStyle = 0, Width = 0, Height = 0 });
         using var hotkey = new GlobalHotkeyService();
-        List<AutomationAction>? actions = null;
+        IReadOnlyList<AutomationAction>? actions = null;
         if (run)
         {
             var parsed = new ScriptParser().Parse(await File.ReadAllTextAsync(scriptPath!, token));
             if (!parsed.IsValid) throw new InvalidDataException(string.Join(Environment.NewLine, parsed.Errors));
-            actions = WorkflowFunctionExpander.Expand(parsed.Actions, []).ToList();
+            actions = WorkflowFunctionExpander.Expand(parsed.Actions, []);
             if (actions.Count == 0) throw new InvalidDataException("No enabled steps.");
             hotkey.Pressed += (_, _) => stop.Cancel();
             if (!hotkey.Register(sink.Handle, "CTRL+SHIFT+F9"))

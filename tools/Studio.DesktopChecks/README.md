@@ -38,6 +38,7 @@ The following groups are verified in live mode.
 | --- | --- |
 | Target binding | A workflow aimed at the cover is rejected before activation. |
 | Foreground input | Exactly one target activation, simultaneous Up and Right, extended scans 48 and 4D in hexadecimal, reverse-order releases and matching Unicode characters. |
+| Continuous game holds | Foreground and background each deliver exactly four edges for three consecutive holds of Up, Up+Right and Up. A held key must not bounce between intervals. |
 | Stop and focus loss | Stop releases held keys. Losing focus after a chord is pressed releases both arrows and reports an interruption. Restoring focus cannot press them again or start the next step. |
 | Manual pause | Explicit Pause releases the arrows while the target stays active. Resume holds the chord for only the remaining active time, excluding the pause. |
 | Schedules | Duration and clock deadlines interrupt a held key or paused wait without sending a later step. |
@@ -52,7 +53,7 @@ Frames and image templates remain in memory. The harness writes diagnostic lines
 Check the final marker and exit code together. A fallback frame can pass the pixel check while leaving the required capture backend untested. In that case the final verdict reports the missing route and exits with an error.
 
 ```text
-DESKTOP_CHECKS_OK mode=live passed=17 elapsed_ms=...
+DESKTOP_CHECKS_OK mode=live passed=19 elapsed_ms=...
 ```
 
 ## Exercise the recorder hooks

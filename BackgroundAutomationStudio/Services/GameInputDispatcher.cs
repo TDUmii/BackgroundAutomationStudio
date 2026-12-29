@@ -181,6 +181,22 @@ public static class GameInputDispatcher
 
     internal static int NormalizePressDuration(int value) => AppSettings.NormalizeGamePressDuration(value);
 
+    internal static Task PlayLinkedHoldsAsync(IntPtr target, IReadOnlyList<GameHoldSequence.Segment> segments,
+        InputPause pause, Func<bool> ready, Func<CancellationToken, Task> waitUntilReady,
+        Action<KeyHoldAction> reportNext, CancellationToken token)
+    {
+        (Action Down, Action Up) Bind(HeldGameInput _, ushort key)
+        {
+            // Retain the scan used for each down. The target's keyboard layout may
+            // change before the corresponding up, or even between two segments.
+            var scan = MapScanCode(target, key);
+            var down = KeyboardInput(key, scan, false);
+            var up = KeyboardInput(key, scan, true);
+            return (() => SendChecked(down), () => SendChecked(up));
+        }
+        return GameHoldSequence.PlayAsync(segments, pause, ready, waitUntilReady, reportNext, Bind, token, IsDown);
+    }
+
     internal static int GetPointerSettleDuration(int pressDurationMilliseconds) =>
         Math.Clamp(NormalizePressDuration(pressDurationMilliseconds) / 2, 8, 40);
 

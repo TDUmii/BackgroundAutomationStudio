@@ -340,6 +340,8 @@
                 <TextBox Text="{Binding Milliseconds, UpdateSourceTrigger=Explicit}" Tag="PositiveInteger" AutomationProperties.Name="{DynamicResource HoldDuration}"/>
             </StackPanel>
             <TextBlock Text="{DynamicResource HoldHelp}" Style="{StaticResource HelpText}"/>
+            <CheckBox Margin="0,18,0,0" Content="{DynamicResource ContinueHeldKeys}" IsChecked="{Binding ContinueKeys}"/>
+            <TextBlock Text="{DynamicResource ContinueHeldKeysHelp}" Style="{StaticResource HelpText}"/>
         </StackPanel></DataTemplate>
         <DataTemplate DataType="{x:Type models:CallFunctionAction}"><StackPanel>
             <TextBlock Text="{DynamicResource CallFunction}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
