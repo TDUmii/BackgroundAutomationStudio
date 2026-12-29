@@ -87,7 +87,7 @@ public static class NativeMethods
     public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")]
     public static extern bool GetCursorPos(out POINT point);
-    [DllImport("user32.dll", SetLastError = true)]
+    [DllImport("user32.dll", EntryPoint = "PostMessageW", ExactSpelling = true, SetLastError = true)]
     public static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

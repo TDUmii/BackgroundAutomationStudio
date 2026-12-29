@@ -28,3 +28,9 @@ jobs:
 
       - name: Test
         run: dotnet test .\BackgroundAutomationStudio.sln -c Release --no-build
+
+      - name: Build the opt-in Steam probe
+        run: dotnet build .\tools\Studio.GameProbe\Studio.GameProbe.csproj -c Release
+
+      - name: Check the desktop verifier without desktop input
+        run: dotnet run --project .\tools\Studio.DesktopChecks\Studio.DesktopChecks.csproj -c Release -- --headless
