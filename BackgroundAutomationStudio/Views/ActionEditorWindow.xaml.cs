@@ -1,92 +1,264 @@
+using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using BackgroundAutomationStudio.Models;
 using BackgroundAutomationStudio.Native;
 using BackgroundAutomationStudio.Services;
 using Microsoft.Win32;
-using System.IO;
+using static BackgroundAutomationStudio.Services.VisionImage;
 
 namespace BackgroundAutomationStudio.Views;
 
 public partial class ActionEditorWindow : Window
 {
     private readonly WindowTarget? _target;
-    private readonly WindowPickerService _picker;
     private readonly IWindowManager _windowManager;
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _closed;
     public AutomationAction Action { get; }
+
     public ActionEditorWindow(AutomationAction action, WindowTarget? target, WindowPickerService picker, IWindowManager windowManager)
     {
-        InitializeComponent(); WindowAppearance.EnableDarkTitleBar(this); Action = action; _target = target; _picker = picker; _windowManager = windowManager; DataContext = Action;
-    }
-    private void Save_Click(object sender, RoutedEventArgs e)
-    {
-        var invalidField = ValidateNumericFields();
-        if (invalidField is not null)
+        InitializeComponent();
+        WindowAppearance.EnableDarkTitleBar(this);
+        Action = action;
+        _target = target;
+        _windowManager = windowManager;
+        // DialogService still shares its picker with other dialogs. This editor does not install
+        // a hook or forward the selection click into the game.
+        Resources["FramePickPoint"] = L("Pick from window", "Chọn trên ảnh chụp");
+        Resources["FramePickDrag"] = L("Pick both endpoints from the window", "Chọn hai đầu đường kéo trên ảnh chụp");
+        Resources["FrameDragPath"] = L("Drag path", "Đường kéo");
+        Resources["FrameKeyList"] = L("Common keys and combinations", "Các phím và tổ hợp thường dùng");
+        Resources["FrameCrop"] = L("Crop from window", "Cắt ảnh từ cửa sổ");
+        Resources["FrameSampleColor"] = L("Sample from window", "Lấy màu từ cửa sổ");
+        Resources["FramePickRegion"] = L("Draw region", "Vẽ vùng quét");
+        Resources["FrameFullRegion"] = L("Full client", "Toàn cửa sổ");
+        Resources["FrameTestMatch"] = L("Test match", "Kiểm tra kết quả");
+        Resources["FrameSafeHelp"] = L("Pick or preview a point on a snapshot without clicking the target.",
+            "Chọn hoặc xem trước điểm trên ảnh chụp mà không nhấp vào cửa sổ đích.");
+        Resources["FrameChordHelp"] = L("Type a key or combine keys with +, such as SHIFT+W or W+D.",
+            "Nhập một phím hoặc ghép các phím bằng dấu +, ví dụ SHIFT+W hoặc W+D.");
+        Resources["FrameRegionX"] = L("Search region X", "Tọa độ X của vùng quét");
+        Resources["FrameRegionY"] = L("Search region Y", "Tọa độ Y của vùng quét");
+        Resources["FrameRegionWidth"] = L("Search region width", "Chiều rộng vùng quét");
+        Resources["FrameRegionHeight"] = L("Search region height", "Chiều cao vùng quét");
+        Resources["FrameRed"] = L("Red channel", "Kênh đỏ");
+        Resources["FrameGreen"] = L("Green channel", "Kênh lục");
+        Resources["FrameBlue"] = L("Blue channel", "Kênh lam");
+        var preferredHeight = action switch
         {
-            invalidField.Focus(); invalidField.SelectAll();
-            var fieldName = AutomationProperties.GetName(invalidField);
-            if (string.IsNullOrWhiteSpace(fieldName)) fieldName = "Numeric field";
-            var requirement = Equals(invalidField.Tag, "PositiveInteger") ? "a whole number greater than zero" : Equals(invalidField.Tag, "NonZeroInteger") ? "a non-zero wheel delta between -12000 and 12000" : Equals(invalidField.Tag, "ColorChannel") ? "a whole number from 0 to 255" : "a whole number greater than or equal to zero";
-            MessageBox.Show($"{fieldName} must be {requirement}. Enter a valid value, then save again.", "Check numeric value", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-        foreach (var combo in FindVisualChildren<ComboBox>(this)) combo.GetBindingExpression(ComboBox.TextProperty)?.UpdateSource();
-        if (Action is ImageScanAction imageAction)
-        {
-            if (!imageAction.HasTemplate) { MessageBox.Show("Choose a PNG image template before saving this action.", "Image template required", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-            if (imageAction.RegionWidth == 0 ^ imageAction.RegionHeight == 0) { MessageBox.Show("Set both search region width and height, or leave both at zero to scan the full target client area.", "Check search region", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-        }
-        if (Action is ColorScanAction colorAction)
-        {
-            if (!colorAction.HasValidColor) { MessageBox.Show("Enter a valid color as #RRGGBB or RGB values.", "Color required", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-            if (colorAction.RegionWidth == 0 ^ colorAction.RegionHeight == 0) { MessageBox.Show("Set both search region width and height, or leave both at zero to scan the full target client area.", "Check search region", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-        }
-        var keyName = Action switch { KeyPressAction key => key.KeyName, KeyHoldAction hold => hold.KeyName, _ => null };
-        if (keyName is not null && !KeyNames.IsSupported(keyName)) { MessageBox.Show($"Unsupported key \"{keyName}\". Use a listed key or a shortcut such as CTRL+C.", "Invalid key", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-        DialogResult = true;
-    }
-    private void ChooseTemplate_Click(object sender, RoutedEventArgs e)
-    {
-        if (Action is not ImageScanAction imageAction) return;
-        var dialog = new OpenFileDialog { Title = LocalizationService.Get("ChoosePng"), Filter = "PNG image (*.png)|*.png", CheckFileExists = true };
-        if (dialog.ShowDialog(this) != true) return;
-        var bytes = File.ReadAllBytes(dialog.FileName);
-        if (bytes.Length > 10 * 1024 * 1024) { MessageBox.Show("Choose a PNG smaller than 10 MB.", "Image is too large", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-        try
-        {
-            using var stream = new MemoryStream(bytes);
-            _ = new System.Windows.Media.Imaging.PngBitmapDecoder(stream, System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
-        }
-        catch { MessageBox.Show("The selected file is not a readable PNG image.", "Invalid image", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-        imageAction.TemplateName = Path.GetFileName(dialog.FileName);
-        imageAction.TemplatePng = bytes;
-    }
-    private void ClearTemplate_Click(object sender, RoutedEventArgs e)
-    {
-        if (Action is not ImageScanAction imageAction) return;
-        imageAction.TemplateName = string.Empty;
-        imageAction.TemplatePng = [];
+            ImageScanAction or ColorScanAction => 832,
+            Models.DragAction or ScrollAction or KeyHoldAction => 662,
+            _ => 560
+        };
+        Height = Math.Min(preferredHeight, SystemParameters.WorkArea.Height - 24);
+        DataContext = Action;
     }
 
-    private TextBox? ValidateNumericFields()
+    private async void Save_Click(object sender, RoutedEventArgs e)
     {
-        TextBox? firstInvalid = null;
-        foreach (var field in FindVisualChildren<TextBox>(this).Where(box => Equals(box.Tag, "NonNegativeInteger") || Equals(box.Tag, "PositiveInteger") || Equals(box.Tag, "NonZeroInteger") || Equals(box.Tag, "ColorChannel")))
+        if (!SaveButton.IsEnabled || !ValidateFields()) return;
+        if (Action is ImageScanAction image)
         {
-            var valid = int.TryParse(field.Text, out var value) && (Equals(field.Tag, "PositiveInteger") ? value > 0 : Equals(field.Tag, "NonZeroInteger") ? value is >= -12000 and <= 12000 and not 0 : Equals(field.Tag, "ColorChannel") ? value is >= 0 and <= 255 : value >= 0);
-            field.ClearValue(Control.BorderBrushProperty); field.ClearValue(FrameworkElement.ToolTipProperty);
-            if (!valid)
+            var token = _lifetime.Token;
+            SetBusy(true);
+            try
+            {
+                await Task.Run(() => FramePickerSession.ValidateTemplate(image.TemplatePng), token).WaitAsync(token);
+                token.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception ex) { if (!_closed) ShowError(ex.Message); return; }
+            finally { if (!_closed) SetBusy(false); }
+        }
+        if (!_closed) DialogResult = true;
+    }
+
+    private bool ValidateFields()
+    {
+        ClearError();
+        if (Action is ColorScanAction { HasValidColor: false })
+            return ShowError(L("Enter a valid target color as #RRGGBB or sample one from the window.",
+                "Nhập màu hợp lệ theo dạng #RRGGBB hoặc lấy mẫu từ cửa sổ."));
+        TextBox? first = null;
+        foreach (var field in FindVisualChildren<TextBox>(EditorBody))
+        {
+            if (field.Tag is not string tag) continue;
+            var rule = FrameNumberRule.For(tag);
+            field.ClearValue(BorderBrushProperty);
+            field.ClearValue(ToolTipProperty);
+            if (!rule.Accepts(field.Text))
             {
                 field.BorderBrush = (Brush)FindResource("DangerBrush");
-                field.ToolTip = Equals(field.Tag, "PositiveInteger") ? "Enter a whole number greater than zero." : Equals(field.Tag, "NonZeroInteger") ? "Enter a non-zero wheel delta between -12000 and 12000." : Equals(field.Tag, "ColorChannel") ? "Enter a whole number from 0 to 255." : "Enter a whole number greater than or equal to zero.";
-                firstInvalid ??= field;
+                field.ToolTip = rule.Message;
+                first ??= field;
             }
-            else field.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+            else if (!IsRgbChannel(field)) field.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
         }
-        return firstInvalid;
+        if (first is not null)
+        {
+            first.BringIntoView();
+            first.Focus();
+            first.SelectAll();
+            return ShowError($"{AutomationProperties.GetName(first)}. {first.ToolTip}");
+        }
+        CommitRgbChannels();
+        foreach (var combo in FindVisualChildren<ComboBox>(EditorBody))
+            combo.GetBindingExpression(ComboBox.TextProperty)?.UpdateSource();
+        if (Action is ImageScanAction { HasTemplate: false })
+            return ShowError(L("Crop an image from the target window or choose a PNG file.",
+                "Hãy cắt ảnh từ cửa sổ đích hoặc chọn một tệp PNG."));
+        if (Action is ImageScanAction image && (image.RegionWidth == 0 ^ image.RegionHeight == 0)
+            || Action is ColorScanAction color && (color.RegionWidth == 0 ^ color.RegionHeight == 0))
+            return ShowError(L("Set both W and H or choose Full client.", "Hãy đặt cả W và H hoặc chọn Toàn cửa sổ."));
+        var key = Action switch { KeyPressAction press => press.KeyName, KeyHoldAction hold => hold.KeyName, _ => null };
+        if (key is not null && !KeyNames.IsSupported(key))
+            return ShowError(L("Enter a supported key or chord, for example W or SHIFT+W.",
+                "Hãy nhập tên phím hoặc tổ hợp hợp lệ, ví dụ W hoặc SHIFT+W."));
+        return true;
+    }
+
+    private static bool IsRgbChannel(TextBox field) =>
+        field.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path?.Path is "Red" or "Green" or "Blue";
+
+    private void RgbChannel_LostFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
+    {
+        if (!_closed && sender is TextBox channel && channel.GetBindingExpression(TextBox.TextProperty)?.IsDirty == true)
+            CommitRgbChannels();
+    }
+
+    private void CommitRgbChannels()
+    {
+        if (Action is not ColorScanAction color) return;
+        // One channel setter refreshes all three bindings. Read the entire pending triple first
+        // so a second valid edit cannot silently clamp or erase an invalid first channel.
+        var channels = FindVisualChildren<TextBox>(EditorBody).Where(IsRgbChannel).ToArray();
+        if (channels.Length == 3 && byte.TryParse(channels[0].Text, out var r) &&
+            byte.TryParse(channels[1].Text, out var g) && byte.TryParse(channels[2].Text, out var b))
+            color.ColorHex = $"#{r:X2}{g:X2}{b:X2}";
+    }
+
+    private void OpenFrame_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string tag } || !Enum.TryParse<FramePickerMode>(tag, out var mode)) return;
+        ClearError();
+        if (mode == FramePickerMode.Preview && !ValidateFields()) return;
+        if (_target is null)
+        {
+            ShowError(L("Select a target window in Studio first.", "Hãy chọn cửa sổ đích trong Studio trước."));
+            return;
+        }
+
+        try
+        {
+            var hwnd = _windowManager.Resolve(_target);
+            if (hwnd == IntPtr.Zero || NativeMethods.GetWindowThreadProcessId(hwnd, out var pid) == 0 || pid == Environment.ProcessId)
+                throw TargetUnavailable();
+
+            void VerifyTarget()
+            {
+                if (_windowManager.Resolve(_target) != hwnd || NativeMethods.GetWindowThreadProcessId(hwnd, out var current) == 0 || current != pid)
+                    throw TargetUnavailable();
+            }
+
+            async Task<CapturedClientFrame> Capture(CancellationToken token)
+            {
+                VerifyTarget();
+                var frame = await WindowFrameCapture.CaptureClientAsync(hwnd, token);
+                token.ThrowIfCancellationRequested();
+                VerifyTarget();
+                return frame;
+            }
+
+            var picker = new FramePickerWindow(Action, _target, mode, Capture) { Owner = this };
+            if (picker.ShowDialog() == true)
+            {
+                if (mode == FramePickerMode.Region) RefreshEdits("RegionX", "RegionY", "RegionWidth", "RegionHeight");
+                if (mode == FramePickerMode.Point) RefreshEdits("ClientX", "ClientY");
+                if (mode == FramePickerMode.Drag) RefreshEdits("StartX", "StartY", "EndX", "EndY");
+                if (mode == FramePickerMode.Color) RefreshEdits("ColorHex", "Red", "Green", "Blue");
+            }
+        }
+        catch (Exception ex) { if (!_closed) ShowError(ex.Message); }
+    }
+
+    private static InvalidOperationException TargetUnavailable() => new(L(
+        "The selected window is unavailable. Reopen it from Steam or select the target again in Studio.",
+        "Cửa sổ đã chọn không còn khả dụng. Hãy mở lại từ Steam hoặc chọn lại cửa sổ đích trong Studio."));
+
+    private void FullRegion_Click(object sender, RoutedEventArgs e)
+    {
+        FramePickerSession.SetRegion(Action, Int32Rect.Empty);
+        RefreshEdits("RegionX", "RegionY", "RegionWidth", "RegionHeight");
+        ClearError();
+    }
+
+    private void RefreshEdits(params string[] properties)
+    {
+        foreach (var box in FindVisualChildren<TextBox>(EditorBody))
+        {
+            var binding = box.GetBindingExpression(TextBox.TextProperty);
+            if (binding is null || !properties.Contains(binding.ParentBinding.Path?.Path)) continue;
+            binding.UpdateTarget();
+            box.ClearValue(BorderBrushProperty);
+            box.ClearValue(ToolTipProperty);
+        }
+    }
+
+    private async void ChooseTemplate_Click(object sender, RoutedEventArgs e)
+    {
+        if (Action is not ImageScanAction image || _closed) return;
+        var dialog = new OpenFileDialog { Title = LocalizationService.Get("ChoosePng"), Filter = "PNG (*.png)|*.png", CheckFileExists = true };
+        if (dialog.ShowDialog(this) != true) return;
+        ClearError();
+        var token = _lifetime.Token;
+        SetBusy(true);
+        try
+        {
+            var bytes = await FramePickerSession.ReadTemplateAsync(dialog.FileName, token);
+            token.ThrowIfCancellationRequested();
+            image.TemplateName = Path.GetFileName(dialog.FileName);
+            image.TemplatePng = bytes;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { if (!_closed) ShowError(ex.Message); }
+        finally { if (!_closed) SetBusy(false); }
+    }
+
+    private void ClearTemplate_Click(object sender, RoutedEventArgs e)
+    {
+        if (Action is not ImageScanAction image) return;
+        ClearError();
+        image.TemplateName = string.Empty;
+        image.TemplatePng = [];
+    }
+
+    private void SetBusy(bool busy)
+    {
+        SaveButton.IsEnabled = EditorBody.IsEnabled = !busy;
+        Processing.Text = busy ? L("Checking PNG...", "Đang kiểm tra ảnh PNG...") : string.Empty;
+    }
+
+    private bool ShowError(string message)
+    {
+        ValidationText.Text = message;
+        ValidationPanel.Visibility = Visibility.Visible;
+        return false;
+    }
+
+    private void ClearError() => ValidationPanel.Visibility = Visibility.Collapsed;
+
+    private void Window_Closed(object? sender, EventArgs e)
+    {
+        _closed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
     }
 
     private void ColorHueSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -115,21 +287,52 @@ public partial class ActionEditorWindow : Window
             foreach (var descendant in FindVisualChildren<T>(child)) yield return descendant;
         }
     }
-    private async void PickPoint_Click(object sender, RoutedEventArgs e)
+}
+
+internal readonly record struct FrameNumberRule(int Minimum, int Maximum, bool ExcludeZero = false)
+{
+    internal bool Accepts(string value) => int.TryParse(value, out var parsed) && parsed >= Minimum && parsed <= Maximum && (!ExcludeZero || parsed != 0);
+
+    internal string Message => ExcludeZero
+        ? L("Use a non-zero integer from -12000 to 12000.", "Nhập số nguyên từ -12000 đến 12000, khác 0.")
+        : L($"Use a whole number from {Minimum} to {Maximum}.", $"Nhập số nguyên từ {Minimum} đến {Maximum}.");
+
+    internal static FrameNumberRule For(string tag) => tag switch
     {
-        var hwnd = ResolveTarget(); if (hwnd == IntPtr.Zero || Action is not PointerAction pointer) return;
-        try { Hide(); var point = await _picker.PickClientPointAsync(hwnd); pointer.ClientX = point.X; pointer.ClientY = point.Y; Show(); Activate(); }
-        catch (Exception ex) { Show(); MessageBox.Show(ex.Message, "Could not pick point", MessageBoxButton.OK, MessageBoxImage.Error); }
-    }
-    private async void TestPoint_Click(object sender, RoutedEventArgs e)
+        "PositiveInteger" => new(1, int.MaxValue),
+        "NonZeroInteger" => new(-12000, 12000, true),
+        "Offset" => new(-10_000, 10_000),
+        "Channel" => new(0, 255),
+        "Minimum" => new(1, 1_000_000),
+        "Similarity" => new(1, 100),
+        "Poll" => new(50, 10_000),
+        "Timeout" => new(0, 3_600_000),
+        _ => new(0, int.MaxValue)
+    };
+}
+
+public sealed class FrameTemplatePreviewConverter : IValueConverter
+{
+    public object? Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
-        var hwnd = ResolveTarget(); if (hwnd == IntPtr.Zero || Action is not PointerAction pointer) return;
-        var point = new POINT(pointer.ClientX, pointer.ClientY); if (!NativeMethods.ClientToScreen(hwnd, ref point)) return;
-        var marker = new PointMarkerWindow { Left = point.X - 24, Top = point.Y - 24, Owner = Owner }; marker.Show(); await Task.Delay(1400); marker.Close();
+        if (value is not byte[] bytes || !FramePickerSession.ValidPngHeader(bytes)) return null;
+        try
+        {
+            using var stream = new MemoryStream(bytes, writable: false);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.StreamSource = stream;
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth = Math.Min(300, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16)));
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or IOException or FormatException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
     }
-    private IntPtr ResolveTarget()
-    {
-        if (_target is null) { MessageBox.Show("Select a target window before picking or testing a point.", "Target required", MessageBoxButton.OK, MessageBoxImage.Information); return IntPtr.Zero; }
-        var hwnd = _windowManager.Resolve(_target); if (hwnd == IntPtr.Zero) MessageBox.Show("The target window is not currently open.", "Target not found", MessageBoxButton.OK, MessageBoxImage.Warning); return hwnd;
-    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }
