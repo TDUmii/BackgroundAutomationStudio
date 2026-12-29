@@ -7,6 +7,7 @@ namespace BackgroundAutomationStudio.Services;
 public sealed class GlobalHotkeyService : IDisposable
 {
     private const int WmHotkey = 0x0312;
+    internal const uint NoRepeat = 0x4000;
     private readonly int _id;
     private IntPtr _hwnd;
     private HwndSource? _source;
@@ -20,8 +21,9 @@ public sealed class GlobalHotkeyService : IDisposable
         if (!HotkeyParser.TryParse(hotkey, out var modifiers, out var key)) return false;
         _hwnd = hwnd;
         _source = HwndSource.FromHwnd(hwnd);
-        _source?.AddHook(WndProc);
-        if (NativeMethods.RegisterHotKey(hwnd, _id, modifiers, key)) return true;
+        if (_source is null) { _hwnd = IntPtr.Zero; return false; }
+        _source.AddHook(WndProc);
+        if (NativeMethods.RegisterHotKey(hwnd, _id, modifiers | NoRepeat, key)) return true;
         _source?.RemoveHook(WndProc); _source = null; _hwnd = IntPtr.Zero;
         return false;
     }
@@ -43,26 +45,33 @@ public sealed class GlobalHotkeyService : IDisposable
 
 public static class HotkeyParser
 {
-    public static bool TryParse(string text, out uint modifiers, out uint virtualKey)
+    public static bool TryParse(string? text, out uint modifiers, out uint virtualKey)
     {
-        modifiers = 0; virtualKey = 0;
-        var parts = text.ToUpperInvariant().Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        foreach (var part in parts)
+        modifiers = virtualKey = 0;
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 128) return false;
+        foreach (var part in text.ToUpperInvariant().Split('+', StringSplitOptions.TrimEntries))
         {
-            switch (part)
+            var flag = part switch
             {
-                case "ALT": modifiers |= 0x0001; break;
-                case "CTRL": case "CONTROL": modifiers |= 0x0002; break;
-                case "SHIFT": modifiers |= 0x0004; break;
-                case "WIN": case "WINDOWS": modifiers |= 0x0008; break;
-                default:
-                    try { virtualKey = BackgroundAutomationRunner.ToVirtualKey(part); }
-                    catch { return false; }
-                    break;
+                "ALT" => 1u, "CTRL" or "CONTROL" => 2u,
+                "SHIFT" => 4u, "WIN" or "WINDOWS" => 8u, _ => 0u
+            };
+            if (flag != 0)
+            {
+                if ((modifiers & flag) != 0) return false;
+                modifiers |= flag;
+                continue;
             }
+            if (virtualKey != 0 || !KeyNames.TryResolve(part, out var keys) || keys.Length != 1 ||
+                KeyNames.IsModifier(keys[0])) return false;
+            virtualKey = keys[0];
         }
         return modifiers != 0 && virtualKey != 0;
     }
+
+    public static bool SameShortcut(string? first, string? second) =>
+        TryParse(first, out var modifiers, out var key) &&
+        TryParse(second, out var otherModifiers, out var otherKey) && modifiers == otherModifiers && key == otherKey;
 
     public static string FromKeyEvent(Key key, ModifierKeys modifiers)
     {
@@ -72,7 +81,8 @@ public static class HotkeyParser
         if (modifiers.HasFlag(ModifierKeys.Alt)) parts.Add("ALT");
         if (modifiers.HasFlag(ModifierKeys.Windows)) parts.Add("WIN");
         var name = key switch { >= Key.F1 and <= Key.F24 => key.ToString().ToUpperInvariant(), >= Key.A and <= Key.Z => key.ToString().ToUpperInvariant(), >= Key.D0 and <= Key.D9 => key.ToString()[1..], _ => string.Empty };
-        if (!string.IsNullOrEmpty(name)) parts.Add(name);
+        if (string.IsNullOrEmpty(name)) return string.Empty;
+        parts.Add(name);
         return parts.Count >= 2 ? string.Join('+', parts) : string.Empty;
     }
 }

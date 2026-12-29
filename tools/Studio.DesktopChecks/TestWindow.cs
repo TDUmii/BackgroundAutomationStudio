@@ -22,6 +22,7 @@ internal sealed class TestWindow : IDisposable
     private readonly List<Receipt> _events;
     private readonly bool _cover;
     private readonly uint _thread;
+    private bool _disposed;
 
     public IntPtr Handle { get; }
     public int Activations { get; private set; }
@@ -150,6 +151,8 @@ internal sealed class TestWindow : IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         if (Owned) { RemoveProp(Handle, _class); DestroyWindow(Handle); }
         UnregisterClass(_class, _module);
         GC.KeepAlive(_callback);

@@ -7,346 +7,297 @@ using BackgroundAutomationStudio.Native;
 
 namespace BackgroundAutomationStudio.Services;
 
+/// <summary>
+/// Installs passive hooks only for the explicit recording session. Windows delivers these
+/// low-level and out-of-context callbacks on the installing UI thread's message pump.
+/// </summary>
 public sealed class RecorderService : IDisposable
 {
+    private const uint EventSystemForeground = 3;
     private readonly IWindowManager _windowManager;
-    private readonly Func<string> _playbackModeProvider;
-    private readonly Func<bool> _recordPointerPathProvider;
-    private NativeMethods.HookProc? _mouseProc;
-    private NativeMethods.HookProc? _keyboardProc;
+    private readonly Func<string>? _playbackModeProvider;
+    private readonly Func<bool>? _recordPointerPathProvider;
+    private readonly Func<AppSettings> _settingsProvider;
+    private readonly NativeMethods.HookProc _mouseProc;
+    private readonly NativeMethods.HookProc _keyboardProc;
+    private readonly WinEventProc _foregroundProc;
+    private readonly Stopwatch _clock = new();
     private IntPtr _mouseHook;
     private IntPtr _keyboardHook;
+    private IntPtr _foregroundHook;
     private IntPtr _targetHwnd;
-    private readonly object _sync = new();
-    private readonly List<AutomationAction> _actions = [];
-    private readonly StringBuilder _textBuffer = new();
-    private DateTime _sessionStart;
-    private DateTime _lastCommitted;
-    private DateTime _textStarted;
-    private PendingClick? _pendingLeft;
-    private PendingClick? _gameLeftDown;
-    private readonly Dictionary<int, PendingGameKey> _gameKeysDown = [];
-    private readonly Dictionary<int, DateTime> _gameModifierTimes = [];
-    private System.Threading.Timer? _clickTimer;
-    private bool _ctrlDown;
-    private bool _altDown;
-    private bool _shiftDown;
-    private bool _ctrlConsumed;
-    private bool _altConsumed;
-    private bool _shiftConsumed;
-    private DateTime? _lastPointerMoveAt;
-    private POINT _lastPointerMove;
-    private bool _hasPointerMove;
+    private uint _targetPid;
+    private uint _targetThread;
+    private RecorderTimeline? _timeline;
+
     internal const int PointerMoveSampleMilliseconds = 32;
     internal const int PointerMoveMinimumDistance = 2;
     public bool IsRecording { get; private set; }
-    public bool WillRecordPointerPath => PlaybackModes.Normalize(_playbackModeProvider()) == PlaybackModes.GameForeground && _recordPointerPathProvider();
-    public TimeSpan Elapsed => IsRecording ? DateTime.UtcNow - _sessionStart : TimeSpan.Zero;
+    public bool IsTargetFocused => IsRecording && _timeline?.Focused == true;
+    public string? StopReason { get; private set; }
+    public bool WillRecordPointerPath => _timeline?.IncludeMoves ??
+        (PlaybackModes.Normalize(_playbackModeProvider?.Invoke() ?? _settingsProvider().PlaybackMode) == PlaybackModes.GameForeground &&
+         (_recordPointerPathProvider?.Invoke() ?? _settingsProvider().RecordPointerPath));
+    public TimeSpan Elapsed => IsRecording && _timeline is { } timeline
+        ? TimeSpan.FromMilliseconds(timeline.ActiveTime(_clock.ElapsedMilliseconds)) : TimeSpan.Zero;
     public event EventHandler<AutomationAction>? ActionRecorded;
 
-    public RecorderService(IWindowManager windowManager, Func<string>? playbackModeProvider = null, Func<bool>? recordPointerPathProvider = null)
+    public RecorderService(IWindowManager windowManager, Func<string>? playbackModeProvider = null,
+        Func<bool>? recordPointerPathProvider = null, Func<AppSettings>? settingsProvider = null)
     {
         _windowManager = windowManager;
-        _playbackModeProvider = playbackModeProvider ?? (() => PlaybackModes.Automatic);
-        _recordPointerPathProvider = recordPointerPathProvider ?? (() => false);
-    }
-
-    public void Start(IntPtr targetHwnd)
-    {
-        if (IsRecording) throw new InvalidOperationException("Recording is already active.");
-        if (!NativeMethods.IsWindow(targetHwnd)) throw new InvalidOperationException("The target window is not available.");
-        lock (_sync)
-        {
-            _actions.Clear(); _textBuffer.Clear(); _pendingLeft = null; _gameLeftDown = null; _gameKeysDown.Clear(); _gameModifierTimes.Clear();
-            _lastPointerMoveAt = null; _hasPointerMove = false;
-            _targetHwnd = NativeMethods.GetAncestor(targetHwnd, NativeMethods.GaRoot);
-            _sessionStart = _lastCommitted = DateTime.UtcNow;
-        }
+        _playbackModeProvider = playbackModeProvider;
+        _recordPointerPathProvider = recordPointerPathProvider;
+        _settingsProvider = settingsProvider ?? (() => new AppSettings());
         _mouseProc = MouseCallback;
         _keyboardProc = KeyboardCallback;
-        using var process = Process.GetCurrentProcess();
-        using var module = process.MainModule!;
-        var handle = NativeMethods.GetModuleHandle(module.ModuleName);
-        _mouseHook = NativeMethods.SetWindowsHookEx(NativeMethods.WhMouseLl, _mouseProc, handle, 0);
-        _keyboardHook = NativeMethods.SetWindowsHookEx(NativeMethods.WhKeyboardLl, _keyboardProc, handle, 0);
-        if (_mouseHook == IntPtr.Zero || _keyboardHook == IntPtr.Zero) { RemoveHooks(); throw new Win32Exception(Marshal.GetLastWin32Error(), "Unable to install recorder hooks."); }
-        IsRecording = true;
+        _foregroundProc = ForegroundChanged;
     }
+
+    public void Start(IntPtr targetHwnd) => Start(targetHwnd, null);
+
+    public void Start(IntPtr targetHwnd, WindowTarget? reference, int maximumSteps = ProjectIntegrity.MaximumActions)
+    {
+        if (IsRecording) throw new InvalidOperationException(L("Recording is already active.", "Đang ghi thao tác."));
+        if (maximumSteps <= 0) throw new InvalidOperationException(L(
+            "The project has no space for more steps. Remove steps or record in a new project.",
+            "Dự án đã đầy. Hãy bớt bước hoặc ghi trong dự án mới."));
+        StopReason = null;
+        _targetHwnd = NativeMethods.GetAncestor(targetHwnd, NativeMethods.GaRoot);
+        _targetThread = NativeMethods.GetWindowThreadProcessId(_targetHwnd, out _targetPid);
+        if (_targetHwnd == IntPtr.Zero || _targetThread == 0 || _targetPid == 0 || !NativeMethods.IsWindowVisible(_targetHwnd))
+            throw new InvalidOperationException(L("The target window is not available.", "Cửa sổ đích không khả dụng."));
+
+        var settings = _settingsProvider();
+        var mode = PlaybackModes.Normalize(_playbackModeProvider?.Invoke() ?? settings.PlaybackMode);
+        var path = _recordPointerPathProvider?.Invoke() ?? settings.RecordPointerPath;
+        _timeline = new RecorderTimeline(mode, path, reference, settings, RecorderMetrics.Read(),
+            action => ActionRecorded?.Invoke(this, action), Math.Min(maximumSteps, ProjectIntegrity.MaximumActions));
+        try
+        {
+            var module = NativeMethods.GetModuleHandle(null);
+            _mouseHook = NativeMethods.SetWindowsHookEx(NativeMethods.WhMouseLl, _mouseProc, module, 0);
+            if (_mouseHook == IntPtr.Zero) throw HookError();
+            _keyboardHook = NativeMethods.SetWindowsHookEx(NativeMethods.WhKeyboardLl, _keyboardProc, module, 0);
+            if (_keyboardHook == IntPtr.Zero) throw HookError();
+            // This observer never hooks application code. Each input and the recording timer
+            // also recheck the owner and focus, including if event registration is unavailable.
+            _foregroundHook = SetWinEventHook(EventSystemForeground, EventSystemForeground, IntPtr.Zero, _foregroundProc, 0, 0, 0);
+            _clock.Restart();
+            IsRecording = true;
+            CheckTarget();
+            if (!IsRecording) throw new InvalidOperationException(StopReason);
+        }
+        catch
+        {
+            Cancel();
+            throw;
+        }
+    }
+
+    private static Win32Exception HookError() => new(Marshal.GetLastWin32Error(),
+        L("Unable to install recorder hooks.", "Không thể bắt đầu ghi bàn phím và chuột."));
+
+    /// <summary>Called from the Studio recording timer, including when no input is arriving.</summary>
+    public void CheckTarget()
+    {
+        try
+        {
+            if (UpdateFocus()) _timeline!.Tick(_clock.ElapsedMilliseconds);
+            CheckCapacity();
+        }
+        catch (Exception) { StopOnError(); }
+    }
+
+    private bool UpdateFocus(IntPtr? observedForeground = null)
+    {
+        if (!IsRecording || _timeline is not { } timeline) return false;
+        var thread = NativeMethods.GetWindowThreadProcessId(_targetHwnd, out var pid);
+        if (!SameOwner(_targetPid, _targetThread, pid, thread))
+        {
+            EndRecording(L("The selected window closed or changed owner. Recording stopped.",
+                "Cửa sổ đích đã đóng hoặc đổi tiến trình. Đã dừng ghi."), lostTarget: true);
+            return false;
+        }
+
+        var active = NativeMethods.IsWindowVisible(_targetHwnd) && !NativeMethods.IsIconic(_targetHwnd)
+            && (observedForeground is null || IsTarget(observedForeground.Value))
+            && IsTarget(NativeMethods.GetForegroundWindow());
+        var resumed = active && !timeline.Focused;
+        timeline.Focus(active, _clock.ElapsedMilliseconds);
+        if (resumed)
+        {
+            // An auto-repeat or a shortcut held across focus changes did not begin here.
+            for (var key = 8; key < 255; key++)
+                if ((KeyNames.FromVirtualKey(key) != null || key is 0x5B or 0x5C) &&
+                    (NativeMethods.GetAsyncKeyState(key) & 0x8000) != 0) timeline.IgnoreHeldKey(key);
+        }
+        return active;
+    }
+
+    private bool IsTarget(IntPtr hwnd) => hwnd != IntPtr.Zero &&
+        (hwnd == _targetHwnd || NativeMethods.GetAncestor(hwnd, NativeMethods.GaRoot) == _targetHwnd);
+
+    internal static bool SameOwner(uint expectedPid, uint expectedThread, uint pid, uint thread) =>
+        pid != 0 && thread != 0 && expectedPid == pid && expectedThread == thread;
+
+    private void ForegroundChanged(IntPtr hook, uint eventType, IntPtr hwnd, int objectId, int childId, uint eventThread, uint eventTime)
+    {
+        if (!IsRecording || hook != _foregroundHook || eventType != EventSystemForeground) return;
+        try { UpdateFocus(hwnd); CheckCapacity(); }
+        catch (Exception) { StopOnError(); }
+    }
+
+    private IntPtr MouseCallback(int code, IntPtr wParam, IntPtr lParam)
+    {
+        if (code >= 0 && IsRecording && _timeline is { } timeline)
+        {
+            var message = wParam.ToInt32();
+            var interested = message is NativeMethods.WmLButtonDown or NativeMethods.WmLButtonUp or
+                NativeMethods.WmRButtonDown or NativeMethods.WmMouseWheel ||
+                message == NativeMethods.WmMouseMove && (timeline.IncludeMoves || timeline.TrackingDrag);
+            try
+            {
+                if (interested && UpdateFocus())
+                {
+                    var data = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+                    var client = data.Point;
+                    var valid = _windowManager.IsPointInsideTarget(_targetHwnd, data.Point)
+                        && NativeMethods.ScreenToClient(_targetHwnd, ref client);
+                    if (!NativeMethods.GetClientRect(_targetHwnd, out var rect)) valid = false;
+                    var delta = unchecked((short)(data.MouseData >> 16));
+                    timeline.Mouse(message, valid ? client : null, rect.Width, rect.Height, delta, _clock.ElapsedMilliseconds);
+                    CheckCapacity();
+                }
+            }
+            catch (Exception) { StopOnError(); }
+        }
+        return NativeMethods.CallNextHookEx(_mouseHook, code, wParam, lParam);
+    }
+
+    private IntPtr KeyboardCallback(int code, IntPtr wParam, IntPtr lParam)
+    {
+        if (code >= 0 && IsRecording && _timeline is { } timeline)
+        {
+            var message = wParam.ToInt32();
+            var down = message is NativeMethods.WmKeyDown or NativeMethods.WmSysKeyDown;
+            try
+            {
+                // Do not read a foreign window's key, scan code or text.
+                if ((down || message is NativeMethods.WmKeyUp or NativeMethods.WmSysKeyUp) && UpdateFocus())
+                {
+                    var data = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+                    timeline.Key(PhysicalKey(data.VkCode, data.ScanCode, data.Flags), down, _clock.ElapsedMilliseconds,
+                        shift => TranslateKey(data.VkCode, data.ScanCode, shift));
+                    CheckCapacity();
+                }
+            }
+            catch (Exception) { StopOnError(); }
+        }
+        return NativeMethods.CallNextHookEx(_keyboardHook, code, wParam, lParam);
+    }
+
+    // Side-specific keys also distinguish left and right modifiers in mixed-layout games.
+    internal static int PhysicalKey(uint key, uint scan, uint flags) => key switch
+    {
+        0x10 => (scan & 0xFF) == 0x36 ? 0xA1 : 0xA0,
+        0x11 => (flags & 1) != 0 ? 0xA3 : 0xA2,
+        0x12 => (flags & 1) != 0 ? 0xA5 : 0xA4,
+        _ => (int)key
+    };
+
+    private string TranslateKey(uint key, uint scan, bool shift)
+    {
+        if (key == 0xE7 && scan <= char.MaxValue) return ((char)scan).ToString(); // VK_PACKET
+        var state = new byte[256];
+        if (!NativeMethods.GetKeyboardState(state)) return string.Empty;
+        state[0x10] = shift ? (byte)0x80 : (byte)0;
+        state[0x11] = state[0x12] = state[0xA2] = state[0xA3] = state[0xA4] = state[0xA5] = 0;
+        var buffer = new StringBuilder(8);
+        // Bit 2 leaves the user's dead-key / composition state alone.
+        var count = NativeMethods.ToUnicodeEx(key, scan, state, buffer, buffer.Capacity, 4, NativeMethods.GetKeyboardLayout(_targetThread));
+        return count > 0 ? buffer.ToString(0, Math.Min(count, buffer.Length)) : string.Empty;
+    }
+
+    internal static bool ShouldCapturePointerMove(DateTime? previousAt, POINT previousPoint, bool hasPreviousPoint, DateTime now, POINT currentPoint) =>
+        ShouldCapturePointerMove(hasPreviousPoint && previousAt is not null ? 0L : null, previousPoint,
+            previousAt is { } at ? (long)(now - at).TotalMilliseconds : 0, currentPoint);
+
+    internal static bool ShouldCapturePointerMove(long? previousAt, POINT previousPoint, long now, POINT currentPoint)
+    {
+        if (previousAt is null) return true;
+        if (now - previousAt < PointerMoveSampleMilliseconds) return false;
+        var dx = Math.Abs((long)currentPoint.X - previousPoint.X);
+        var dy = Math.Abs((long)currentPoint.Y - previousPoint.Y);
+        return dx >= PointerMoveMinimumDistance || dy >= PointerMoveMinimumDistance ||
+               dx * dx + dy * dy >= PointerMoveMinimumDistance * PointerMoveMinimumDistance;
+    }
+
+    private void CheckCapacity()
+    {
+        if (IsRecording && _timeline?.Full == true) EndRecording(LimitMessage(), false);
+    }
+
+    private static string LimitMessage() => L("The recording reached the project step limit. Save it before recording more.",
+        "Đã đạt giới hạn số bước của dự án. Hãy lưu trước khi ghi thêm.");
 
     public IReadOnlyList<AutomationAction> Stop()
     {
-        if (!IsRecording) return [];
+        if (IsRecording)
+        {
+            CheckTarget();
+            if (IsRecording) EndRecording(null, false);
+        }
+        var timeline = _timeline;
+        _timeline = null;
+        return timeline?.TakeSteps() ?? [];
+    }
+
+    private void EndRecording(string? reason, bool lostTarget)
+    {
         IsRecording = false;
+        StopReason = reason;
+        _clock.Stop();
         RemoveHooks();
-        lock (_sync) { FlushPendingClick(); FlushText(); return _actions.Select(a => a.Clone()).ToList(); }
+        if (lostTarget) _timeline?.Focus(false, _clock.ElapsedMilliseconds);
+        _timeline?.Finish(_clock.ElapsedMilliseconds);
+        if (_timeline?.Full == true) StopReason ??= LimitMessage();
     }
 
     public void Cancel()
     {
         IsRecording = false;
+        _clock.Reset();
         RemoveHooks();
-        lock (_sync) { _clickTimer?.Dispose(); _clickTimer = null; _pendingLeft = null; _gameLeftDown = null; _gameKeysDown.Clear(); _gameModifierTimes.Clear(); _textBuffer.Clear(); _actions.Clear(); }
+        _timeline = null;
+        StopReason = null;
     }
 
-    private IntPtr MouseCallback(int code, IntPtr wParam, IntPtr lParam)
+    private void StopOnError()
     {
-        var message = wParam.ToInt32();
-        var gameRecording = PlaybackModes.IsGame(_playbackModeProvider());
-        var pointerPathRecording = message == NativeMethods.WmMouseMove && WillRecordPointerPath;
-        if (code >= 0 && IsRecording && (pointerPathRecording || message == NativeMethods.WmLButtonDown || message == NativeMethods.WmRButtonDown || message == NativeMethods.WmMouseWheel || gameRecording && message == NativeMethods.WmLButtonUp))
-        {
-            var data = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-            var targetFocused = NativeMethods.GetAncestor(NativeMethods.GetForegroundWindow(), NativeMethods.GaRoot) == _targetHwnd;
-            if (_windowManager.IsPointInsideTarget(_targetHwnd, data.Point) && (!pointerPathRecording || targetFocused) || gameRecording && message == NativeMethods.WmLButtonUp && _gameLeftDown is not null)
-            {
-                var client = data.Point;
-                NativeMethods.ScreenToClient(_targetHwnd, ref client);
-                lock (_sync)
-                {
-                    if (pointerPathRecording)
-                    {
-                        if (_gameLeftDown is null)
-                        {
-                            var now = DateTime.UtcNow;
-                            if (ShouldCapturePointerMove(_lastPointerMoveAt, _lastPointerMove, _hasPointerMove, now, client))
-                            {
-                                FlushPendingClick(); FlushText();
-                                var move = new MovePointerAction { ClientX = Math.Max(0, client.X), ClientY = Math.Max(0, client.Y), DelayBefore = Math.Max(0, (int)(now - _lastCommitted).TotalMilliseconds) };
-                                _actions.Add(move); _lastCommitted = now; ActionRecorded?.Invoke(this, move);
-                                _lastPointerMoveAt = now; _lastPointerMove = client; _hasPointerMove = true;
-                            }
-                        }
-                        return NativeMethods.CallNextHookEx(_mouseHook, code, wParam, lParam);
-                    }
-                    FlushText();
-                    if (message == NativeMethods.WmMouseWheel)
-                    {
-                        FlushPendingClick();
-                        var delta = unchecked((short)(data.MouseData >> 16));
-                        if (delta != 0) Commit(new ScrollAction { ClientX = Math.Max(0, client.X), ClientY = Math.Max(0, client.Y), Delta = delta }, DateTime.UtcNow);
-                    }
-                    else if (message == NativeMethods.WmRButtonDown)
-                    {
-                        FlushPendingClick();
-                        Commit(new RightClickAction { ClientX = client.X, ClientY = client.Y }, DateTime.UtcNow);
-                    }
-                    else if (gameRecording && message == NativeMethods.WmLButtonDown)
-                    {
-                        _gameLeftDown = new(client, DateTime.UtcNow);
-                    }
-                    else if (gameRecording && message == NativeMethods.WmLButtonUp && _gameLeftDown is { } start)
-                    {
-                        _gameLeftDown = null;
-                        var elapsed = DateTime.UtcNow - start.Time;
-                        var dragged = Math.Abs(client.X - start.Point.X) >= NativeMethods.GetSystemMetrics(NativeMethods.SmCxDrag) || Math.Abs(client.Y - start.Point.Y) >= NativeMethods.GetSystemMetrics(NativeMethods.SmCyDrag);
-                        if (dragged)
-                        {
-                            FlushPendingClick();
-                            Commit(new DragAction { StartX = Math.Max(0, start.Point.X), StartY = Math.Max(0, start.Point.Y), EndX = Math.Max(0, client.X), EndY = Math.Max(0, client.Y), Milliseconds = Math.Max(1, (int)elapsed.TotalMilliseconds) }, start.Time, DateTime.UtcNow);
-                        }
-                        else HandleLeftClick(start.Point);
-                    }
-                    else HandleLeftClick(client);
-                }
-            }
-        }
-        return NativeMethods.CallNextHookEx(_mouseHook, code, wParam, lParam);
-    }
-
-    internal static bool ShouldCapturePointerMove(DateTime? previousAt, POINT previousPoint, bool hasPreviousPoint, DateTime now, POINT currentPoint)
-    {
-        if (!hasPreviousPoint || previousAt is null) return true;
-        if ((now - previousAt.Value).TotalMilliseconds < PointerMoveSampleMilliseconds) return false;
-        var deltaX = (long)currentPoint.X - previousPoint.X;
-        var deltaY = (long)currentPoint.Y - previousPoint.Y;
-        return deltaX * deltaX + deltaY * deltaY >= PointerMoveMinimumDistance * PointerMoveMinimumDistance;
-    }
-
-    private IntPtr KeyboardCallback(int code, IntPtr wParam, IntPtr lParam)
-    {
-        var message = wParam.ToInt32();
-        var isDown = message is NativeMethods.WmKeyDown or NativeMethods.WmSysKeyDown;
-        var isUp = message is NativeMethods.WmKeyUp or NativeMethods.WmSysKeyUp;
-        if (code < 0 || !IsRecording || (!isDown && !isUp))
-            return NativeMethods.CallNextHookEx(_keyboardHook, code, wParam, lParam);
-        if (NativeMethods.GetAncestor(NativeMethods.GetForegroundWindow(), NativeMethods.GaRoot) != _targetHwnd)
-            return NativeMethods.CallNextHookEx(_keyboardHook, code, wParam, lParam);
-        var data = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-        var vk = (int)data.VkCode;
-        lock (_sync)
-        {
-            FlushPendingClick();
-            if (PlaybackModes.IsGame(_playbackModeProvider()))
-            {
-                HandleGameKey(vk, isDown, isUp);
-                return NativeMethods.CallNextHookEx(_keyboardHook, code, wParam, lParam);
-            }
-            if (vk is 0x11 or 0x12 or 0x10)
-            {
-                HandleModifier(vk, isDown);
-                return NativeMethods.CallNextHookEx(_keyboardHook, code, wParam, lParam);
-            }
-            if (!isDown) return NativeMethods.CallNextHookEx(_keyboardHook, code, wParam, lParam);
-            var special = SpecialKeyName(vk);
-            if (_ctrlDown || _altDown)
-            {
-                FlushText();
-                var key = special ?? ((char)vk).ToString().ToUpperInvariant();
-                Commit(new KeyPressAction { KeyName = string.Join('+', new[] { _ctrlDown ? "CTRL" : null, _altDown ? "ALT" : null, _shiftDown ? "SHIFT" : null, key }.Where(x => x is not null)) }, DateTime.UtcNow);
-                _ctrlConsumed |= _ctrlDown; _altConsumed |= _altDown; _shiftConsumed |= _shiftDown;
-            }
-            else if (special is not null)
-            {
-                FlushText();
-                Commit(new KeyPressAction { KeyName = special }, DateTime.UtcNow);
-            }
-            else
-            {
-                var text = TranslateKey(data.VkCode, data.ScanCode);
-                if (!string.IsNullOrEmpty(text))
-                {
-                    _shiftConsumed |= _shiftDown;
-                    if (_textBuffer.Length == 0) _textStarted = DateTime.UtcNow;
-                    _textBuffer.Append(text);
-                }
-            }
-        }
-        return NativeMethods.CallNextHookEx(_keyboardHook, code, wParam, lParam);
-    }
-
-    private void HandleGameKey(int vk, bool isDown, bool isUp)
-    {
-        if (vk is 0x11 or 0x12 or 0x10)
-        {
-            HandleGameModifier(vk, isDown);
-            return;
-        }
-        if (isDown)
-        {
-            if (_gameKeysDown.ContainsKey(vk)) return;
-            var baseName = SpecialKeyName(vk) ?? (char.IsLetterOrDigit((char)vk) ? ((char)vk).ToString().ToUpperInvariant() : null);
-            if (baseName is null) return;
-            var keyName = string.Join('+', new[] { _ctrlDown ? "CTRL" : null, _altDown ? "ALT" : null, _shiftDown ? "SHIFT" : null, baseName }.Where(part => part is not null));
-            _gameKeysDown[vk] = new(DateTime.UtcNow, keyName);
-            _ctrlConsumed |= _ctrlDown; _altConsumed |= _altDown; _shiftConsumed |= _shiftDown;
-            return;
-        }
-        if (!isUp || !_gameKeysDown.Remove(vk, out var pending)) return;
-        FlushText();
-        var duration = Math.Max(1, (int)(DateTime.UtcNow - pending.Time).TotalMilliseconds);
-        if (duration >= 150) Commit(new KeyHoldAction { KeyName = pending.KeyName, Milliseconds = duration }, pending.Time, DateTime.UtcNow);
-        else Commit(new KeyPressAction { KeyName = pending.KeyName }, pending.Time);
-    }
-
-    private void HandleGameModifier(int vk, bool isDown)
-    {
-        if (isDown)
-        {
-            if (_gameModifierTimes.ContainsKey(vk)) return;
-            _gameModifierTimes[vk] = DateTime.UtcNow;
-            if (vk == 0x11) { _ctrlDown = true; _ctrlConsumed = false; }
-            else if (vk == 0x12) { _altDown = true; _altConsumed = false; }
-            else { _shiftDown = true; _shiftConsumed = false; }
-            return;
-        }
-        var (name, consumed) = vk switch { 0x11 => ("CTRL", _ctrlConsumed), 0x12 => ("ALT", _altConsumed), _ => ("SHIFT", _shiftConsumed) };
-        if (_gameModifierTimes.Remove(vk, out var started) && !consumed)
-        {
-            var duration = Math.Max(1, (int)(DateTime.UtcNow - started).TotalMilliseconds);
-            if (duration >= 150) Commit(new KeyHoldAction { KeyName = name, Milliseconds = duration }, started, DateTime.UtcNow);
-            else Commit(new KeyPressAction { KeyName = name }, started);
-        }
-        if (vk == 0x11) { _ctrlDown = false; _ctrlConsumed = false; }
-        else if (vk == 0x12) { _altDown = false; _altConsumed = false; }
-        else { _shiftDown = false; _shiftConsumed = false; }
-    }
-
-    private void HandleModifier(int vk, bool isDown)
-    {
-        if (isDown)
-        {
-            if (vk == 0x11) { _ctrlDown = true; _ctrlConsumed = false; }
-            else if (vk == 0x12) { _altDown = true; _altConsumed = false; }
-            else { _shiftDown = true; _shiftConsumed = false; }
-            return;
-        }
-        var (name, consumed) = vk switch { 0x11 => ("CTRL", _ctrlConsumed), 0x12 => ("ALT", _altConsumed), _ => ("SHIFT", _shiftConsumed) };
-        if (!consumed) { FlushText(); Commit(new KeyPressAction { KeyName = name }, DateTime.UtcNow); }
-        if (vk == 0x11) { _ctrlDown = false; _ctrlConsumed = false; }
-        else if (vk == 0x12) { _altDown = false; _altConsumed = false; }
-        else { _shiftDown = false; _shiftConsumed = false; }
-    }
-
-    private void HandleLeftClick(POINT point)
-    {
-        var now = DateTime.UtcNow;
-        var maxTime = TimeSpan.FromMilliseconds(NativeMethods.GetDoubleClickTime());
-        var maxX = NativeMethods.GetSystemMetrics(NativeMethods.SmCxDoubleclk);
-        var maxY = NativeMethods.GetSystemMetrics(NativeMethods.SmCyDoubleclk);
-        if (_pendingLeft is { } pending && now - pending.Time <= maxTime && Math.Abs(point.X - pending.Point.X) <= maxX && Math.Abs(point.Y - pending.Point.Y) <= maxY)
-        {
-            _clickTimer?.Dispose(); _clickTimer = null; _pendingLeft = null;
-            Commit(new DoubleClickAction { ClientX = point.X, ClientY = point.Y }, pending.Time);
-            return;
-        }
-        FlushPendingClick();
-        _pendingLeft = new(point, now);
-        _clickTimer = new(_ => { lock (_sync) FlushPendingClick(); }, null, (int)NativeMethods.GetDoubleClickTime() + 20, Timeout.Infinite);
-    }
-
-    private void FlushPendingClick()
-    {
-        _clickTimer?.Dispose(); _clickTimer = null;
-        if (_pendingLeft is not { } pending) return;
-        _pendingLeft = null;
-        Commit(new ClickAction { ClientX = pending.Point.X, ClientY = pending.Point.Y }, pending.Time);
-    }
-
-    private void FlushText()
-    {
-        if (_textBuffer.Length == 0) return;
-        var action = new TypeTextAction { Text = _textBuffer.ToString() };
-        _textBuffer.Clear();
-        Commit(action, _textStarted);
-    }
-
-    private void Commit(AutomationAction action, DateTime occurred, DateTime? completedAt = null)
-    {
-        var delay = Math.Max(0, (int)(occurred - _lastCommitted).TotalMilliseconds);
-        if (_actions.Count > 0 && delay > 0)
-        {
-            var wait = new WaitAction { Milliseconds = delay };
-            _actions.Add(wait); ActionRecorded?.Invoke(this, wait);
-        }
-        _actions.Add(action); _lastCommitted = completedAt ?? occurred;
-        ActionRecorded?.Invoke(this, action);
-    }
-
-    private static string? SpecialKeyName(int vk) => vk switch
-    {
-        0x0D => "ENTER", 0x09 => "TAB", 0x1B => "ESCAPE", 0x08 => "BACKSPACE", 0x2E => "DELETE",
-        0x26 => "UP", 0x28 => "DOWN", 0x25 => "LEFT", 0x27 => "RIGHT",
-        >= 0x70 and <= 0x7B => $"F{vk - 0x6F}", _ => null
-    };
-
-    private static string TranslateKey(uint vk, uint scan)
-    {
-        var state = new byte[256];
-        if (!NativeMethods.GetKeyboardState(state)) return string.Empty;
-        var buffer = new StringBuilder(8);
-        var count = NativeMethods.ToUnicodeEx(vk, scan, state, buffer, buffer.Capacity, 0, NativeMethods.GetKeyboardLayout(0));
-        return count > 0 ? buffer.ToString(0, count) : string.Empty;
+        // Never let a managed exception cross a native callback or retain a broken hook.
+        IsRecording = false;
+        _clock.Stop();
+        RemoveHooks();
+        _timeline?.KeepCompletedSteps();
+        StopReason = L("Recording was interrupted. Only completed steps were kept.",
+            "Ghi thao tác bị gián đoạn. Chỉ giữ lại các bước đã hoàn tất.");
     }
 
     private void RemoveHooks()
     {
         if (_mouseHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_mouseHook);
         if (_keyboardHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_keyboardHook);
-        _mouseHook = _keyboardHook = IntPtr.Zero;
-        _mouseProc = _keyboardProc = null;
+        if (_foregroundHook != IntPtr.Zero) UnhookWinEvent(_foregroundHook);
+        _mouseHook = _keyboardHook = _foregroundHook = IntPtr.Zero;
     }
 
+    private static string L(string english, string vietnamese) => LocalizationService.Language == "vi" ? vietnamese : english;
     public void Dispose() => Cancel();
-    private sealed record PendingClick(POINT Point, DateTime Time);
-    private sealed record PendingGameKey(DateTime Time, string KeyName);
+
+    private delegate void WinEventProc(IntPtr hook, uint eventType, IntPtr hwnd, int objectId, int childId, uint eventThread, uint eventTime);
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, WinEventProc callback, uint processId, uint threadId, uint flags);
+    [DllImport("user32.dll")]
+    private static extern bool UnhookWinEvent(IntPtr hook);
 }

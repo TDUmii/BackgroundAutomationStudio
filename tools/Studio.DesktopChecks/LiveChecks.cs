@@ -7,7 +7,7 @@ using static Studio.DesktopChecks.TestWindow;
 
 namespace Studio.DesktopChecks;
 
-internal sealed class LiveChecks(CancellationTokenSource stop)
+internal sealed partial class LiveChecks(CancellationTokenSource stop)
 {
     private readonly List<Receipt> _events = [];
     private readonly List<string> _missingPaths = [];
@@ -18,7 +18,7 @@ internal sealed class LiveChecks(CancellationTokenSource stop)
     private int _targetActivations;
     public int Passed { get; private set; }
 
-    public async Task RunAsync()
+    public async Task RunAsync(IntPtr? recorderSink = null)
     {
         using var target = _target = new TestWindow(false, _events, stop);
         using var cover = _cover = new TestWindow(true, _events, stop);
@@ -32,6 +32,11 @@ internal sealed class LiveChecks(CancellationTokenSource stop)
             await Task.Delay(250, Token);
             Require(Released && !new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C, 0x01, 0x02 }.Any(Down),
                 "Release arrow and modifier keys and mouse buttons before starting.");
+            if (recorderSink is { } sink)
+            {
+                await RecorderChecksAsync(sink, done, monitor);
+                return;
+            }
             await CheckAsync("identity", RejectForeignTargetAsync);
             await CheckAsync("foreground-chord", ForegroundAsync);
             await CheckAsync("screen-capture", ScreenAsync);

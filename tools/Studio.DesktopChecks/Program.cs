@@ -9,9 +9,11 @@ namespace Studio.DesktopChecks;
 internal static class Program
 {
     private const string Usage = """
-        Studio.DesktopChecks [--self-test | --headless | --live]
+        Studio.DesktopChecks [--self-test | --headless | --live [--recorder]]
         Default and --headless check the verifier only. No windows, captures or input.
         --live creates two test windows and exercises the real Studio runner and capture path.
+        --live --recorder runs only the recorder checks. It installs temporary recording hooks,
+        sends test keystrokes and performs a real mouse drag inside the private test window.
         Leave the desktop idle. Escape, Ctrl+Shift+F7 or Ctrl+C stops the live check.
         This tool accepts no window handle, project, script or external target.
         """;
@@ -21,20 +23,22 @@ internal static class Program
     {
         Console.OutputEncoding = Encoding.UTF8;
         if (args is ["--help"] or ["-h"]) { Console.WriteLine(Usage); return 0; }
-        if (args is not ([] or ["--self-test"] or ["--headless"] or ["--live"]))
+        if (args is not ([] or ["--self-test"] or ["--headless"] or ["--live"] or ["--live", "--recorder"]))
         {
             Console.Error.WriteLine(Usage);
             return 64;
         }
         try { Evidence.SelfTest(); }
         catch (Exception error) { Console.Error.WriteLine($"SELF_TEST_FAILED {error.Message}"); return 1; }
-        if (args is not ["--live"])
+        if (args is not ["--live", ..])
         {
             Console.WriteLine("DESKTOP_CHECKS_OK mode=self-test desktop_activity=none");
             return 0;
         }
 
+        var recorder = args is ["--live", "--recorder"];
         Console.WriteLine("LIVE CHECKS on two private windows. Stop with Escape, Ctrl+Shift+F7 or Ctrl+C.");
+        if (recorder) Console.WriteLine("RECORDER real hooks, temporary test hotkeys and one mouse drag. Keep the desktop idle.");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         Console.CancelKeyPress += (_, args) => { args.Cancel = true; stop.Cancel(); };
         var dispatcher = Dispatcher.CurrentDispatcher;
@@ -52,8 +56,8 @@ internal static class Program
                 if (!hotkey.Register(sink.Handle, "CTRL+SHIFT+F7"))
                     throw new InvalidOperationException("Ctrl+Shift+F7 is already in use. No live input started.");
                 var checks = new LiveChecks(stop);
-                await checks.RunAsync();
-                Console.WriteLine($"DESKTOP_CHECKS_OK mode=live passed={checks.Passed} elapsed_ms={timer.ElapsedMilliseconds}");
+                await checks.RunAsync(recorder ? sink.Handle : null);
+                Console.WriteLine($"DESKTOP_CHECKS_OK mode={(recorder ? "recorder" : "live")} passed={checks.Passed} elapsed_ms={timer.ElapsedMilliseconds}");
                 result = 0;
             }
             catch (OperationCanceledException)

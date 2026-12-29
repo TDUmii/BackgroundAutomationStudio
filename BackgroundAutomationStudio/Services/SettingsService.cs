@@ -7,7 +7,12 @@ namespace BackgroundAutomationStudio.Services;
 public sealed class SettingsService
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
-    private readonly string _path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BackgroundAutomationStudio", "settings.json");
+    private readonly string _path;
+
+    public SettingsService() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "BackgroundAutomationStudio", "settings.json")) { }
+
+    internal SettingsService(string path) => _path = Path.GetFullPath(path);
 
     public AppSettings Current { get; private set; } = new();
 
@@ -18,20 +23,38 @@ public sealed class SettingsService
             if (File.Exists(_path)) Current = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path), Options) ?? new();
         }
         catch { Current = new(); }
-        Current.Language = Current.Language.Equals("vi", StringComparison.OrdinalIgnoreCase) ? "vi" : "en";
-        if (!HotkeyParser.TryParse(Current.RunHotkey, out _, out _)) Current.RunHotkey = "CTRL+SHIFT+F9";
-        if (!HotkeyParser.TryParse(Current.PauseHotkey, out _, out _) || string.Equals(Current.RunHotkey, Current.PauseHotkey, StringComparison.OrdinalIgnoreCase)) Current.PauseHotkey = "CTRL+SHIFT+F10";
-        Current.PlaybackMode = PlaybackModes.Normalize(Current.PlaybackMode);
-        Current.GamePressDurationMilliseconds = AppSettings.NormalizeGamePressDuration(Current.GamePressDurationMilliseconds);
+        Normalize(Current);
+    }
+
+    internal static void Normalize(AppSettings settings)
+    {
+        settings.Language = string.Equals(settings.Language, "vi", StringComparison.OrdinalIgnoreCase) ? "vi" : "en";
+        var used = new HashSet<(uint, uint)>();
+        string Shortcut(string? preferred, string fallback)
+        {
+            foreach (var value in new[] { preferred, fallback, "CTRL+SHIFT+F9", "CTRL+SHIFT+F10", "CTRL+SHIFT+F8" })
+                if (HotkeyParser.TryParse(value, out var modifiers, out var key) && used.Add((modifiers, key)))
+                    return value!.Trim().ToUpperInvariant();
+            throw new InvalidOperationException("No default shortcut available.");
+        }
+        settings.RunHotkey = Shortcut(settings.RunHotkey, "CTRL+SHIFT+F9");
+        settings.PauseHotkey = Shortcut(settings.PauseHotkey, "CTRL+SHIFT+F10");
+        settings.RecordHotkey = Shortcut(settings.RecordHotkey, "CTRL+SHIFT+F8");
+        settings.PlaybackMode = PlaybackModes.Normalize(settings.PlaybackMode);
+        settings.GamePressDurationMilliseconds = AppSettings.NormalizeGamePressDuration(settings.GamePressDurationMilliseconds);
     }
 
     public void Save(AppSettings settings)
     {
-        settings.PlaybackMode = PlaybackModes.Normalize(settings.PlaybackMode);
-        settings.GamePressDurationMilliseconds = AppSettings.NormalizeGamePressDuration(settings.GamePressDurationMilliseconds);
-        if (!HotkeyParser.TryParse(settings.PauseHotkey, out _, out _) || string.Equals(settings.RunHotkey, settings.PauseHotkey, StringComparison.OrdinalIgnoreCase)) settings.PauseHotkey = "CTRL+SHIFT+F10";
+        Normalize(settings);
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        File.WriteAllText(_path, JsonSerializer.Serialize(settings, Options));
+        var temp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(settings, Options));
+            File.Move(temp, _path, true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
         Current = settings;
     }
 }

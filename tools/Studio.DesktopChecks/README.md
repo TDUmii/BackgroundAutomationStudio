@@ -52,6 +52,30 @@ Check the final marker and exit code together. A fallback frame can pass the pix
 DESKTOP_CHECKS_OK mode=live passed=14 elapsed_ms=...
 ```
 
+## Exercise the recorder hooks
+
+The recorder check is a separate, explicit live mode. Run it on an idle desktop. **This mode moves the physical mouse and performs one real drag.** It uses the same two temporary test windows, registers Shift+F17, Shift+F18 and Shift+F19 for the test and installs Studio's real recording hooks only during the test sessions. It uses an in-memory settings object without loading or changing your Studio profile.
+
+```powershell
+& $checks --live --recorder
+```
+
+The seven checks verify the following behaviors.
+
+1. Overlapping key transitions produce three timed holds in the order `W`, `W+D`, `W`. Their combined duration tracks the actual physical input interval.
+2. Three custom shortcuts reach the test hotkey receiver without adding modifiers or shortcut actions to the workflow. Changing settings mid-session leaves the active recording configuration unchanged.
+3. Text and time from the other test window are excluded. The active recording clock stays frozen until focus returns.
+4. Stopping while a key is held finalizes that hold. Starting a second session on the other fixture keeps the two recordings separate.
+5. The step limit, Cancel and Dispose all release the recorder's hook handles.
+6. One approach and one drag are recorded in reference coordinates at twice the live client size. The fixture is positioned under the original pointer so that restoration also stays inside its client. The return movement only runs when the fixture still owns focus and the pointer is still at the expected endpoint.
+7. Closing the selected fixture stops recording and preserves completed steps. No input is sent after this deliberate window closure.
+
+The verifier also checks that recorded steps can be serialized, parsed and serialized again without changing the script. Escape, Ctrl+Shift+F7 and Ctrl+C are available during the run. Passing `--recorder` alone is rejected.
+
+```text
+DESKTOP_CHECKS_OK mode=recorder passed=7 elapsed_ms=...
+```
+
 | Exit code | Meaning |
 | --- | --- |
 | `0` | All checks in the requested mode passed. |

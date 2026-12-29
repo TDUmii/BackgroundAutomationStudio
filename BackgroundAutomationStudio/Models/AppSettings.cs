@@ -8,6 +8,7 @@ public sealed class AppSettings
 
     public string Language { get; set; } = "en";
     public string RunHotkey { get; set; } = "CTRL+SHIFT+F9";
+    public string RecordHotkey { get; set; } = "CTRL+SHIFT+F8";
     public string PauseHotkey { get; set; } = "CTRL+SHIFT+F10";
     public string PlaybackMode { get; set; } = PlaybackModes.Automatic;
     public int GamePressDurationMilliseconds { get; set; } = DefaultGamePressDurationMilliseconds;
