@@ -10,49 +10,72 @@ public sealed class ProjectService
     public static JsonSerializerOptions JsonOptions { get; } = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        MaxDepth = 32,
+        IgnoreReadOnlyProperties = true,
         WriteIndented = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
     public async Task SaveAsync(AutomationProject project, string path, CancellationToken cancellationToken = default)
     {
-        var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        ProjectIntegrity.Validate(project, cancellationToken, forSaving: true);
+        // Freeze the observable collections before the first await. A later edit must never
+        // leak into this save, invalidate an active enumerator, or mix two workflow versions.
+        using var snapshot = new ProjectBuffer(cancellationToken);
+        JsonSerializer.Serialize(snapshot, project, JsonOptions);
+        cancellationToken.ThrowIfCancellationRequested();
+        path = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(directory);
         var temp = Path.Combine(directory, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+        var created = false;
         try
         {
-            await using (var stream = File.Create(temp))
-                await JsonSerializer.SerializeAsync(stream, project, JsonOptions, cancellationToken);
+            await using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                             64 * 1024, FileOptions.Asynchronous))
+            {
+                created = true;
+                await stream.WriteAsync(snapshot.GetBuffer().AsMemory(0, (int)snapshot.Length), cancellationToken).ConfigureAwait(false);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
             File.Move(temp, path, true);
         }
         finally
         {
-            if (File.Exists(temp)) File.Delete(temp);
+            if (created && File.Exists(temp)) File.Delete(temp);
         }
     }
 
     public async Task<AutomationProject> LoadAsync(string path, CancellationToken cancellationToken = default)
     {
-        await using var stream = File.OpenRead(path);
-        var project = await JsonSerializer.DeserializeAsync<AutomationProject>(stream, JsonOptions, cancellationToken)
-            ?? throw new InvalidDataException("The project file is empty or invalid.");
-        if (project.Version != 1) throw new InvalidDataException($"Project version {project.Version} is not supported by Version 1.");
-        project.Actions ??= [];
-        project.Functions ??= [];
-        var functionIds = new HashSet<Guid>();
-        for (var index = 0; index < project.Functions.Count; index++)
+        cancellationToken.ThrowIfCancellationRequested();
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (stream.Length > ProjectIntegrity.MaximumFileBytes) throw ProjectIntegrity.TooLarge();
+        var bytes = new byte[(int)stream.Length];
+        await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
+        return await Task.Run(() => ProjectIntegrity.Read(bytes, cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed class ProjectBuffer(CancellationToken token) : MemoryStream
+    {
+        private void CheckSize(int count)
         {
-            var function = project.Functions[index];
-            if (function.Id == Guid.Empty || !functionIds.Add(function.Id)) { function.Id = Guid.NewGuid(); functionIds.Add(function.Id); }
-            if (string.IsNullOrWhiteSpace(function.Name)) function.Name = $"Function {index + 1}";
-            function.Actions ??= [];
+            token.ThrowIfCancellationRequested();
+            if (Length + count > ProjectIntegrity.MaximumFileBytes) throw ProjectIntegrity.TooLarge();
         }
-        project.MarkerShape = MarkerShapes.Normalize(project.MarkerShape);
-        if (!System.Text.RegularExpressions.Regex.IsMatch(project.MarkerColor ?? string.Empty, "^#[0-9A-Fa-f]{6}$")) project.MarkerColor = "#74A7FF";
-        project.RepeatMode = RepeatModes.Normalize(project.RepeatMode);
-        project.RepeatCount = Math.Clamp(project.RepeatCount, 1, 1_000_000);
-        project.RepeatDurationMinutes = Math.Clamp(project.RepeatDurationMinutes, 1, 10080);
-        if (!TimeSpan.TryParse(project.StopAtTime, out var stopAt) || stopAt < TimeSpan.Zero || stopAt >= TimeSpan.FromDays(1)) project.StopAtTime = "23:00";
-        return project;
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            CheckSize(count);
+            base.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            CheckSize(buffer.Length);
+            base.Write(buffer);
+        }
     }
 }
