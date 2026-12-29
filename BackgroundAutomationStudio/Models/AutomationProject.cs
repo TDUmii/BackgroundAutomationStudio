@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text.Json.Serialization;
 
 namespace BackgroundAutomationStudio.Models;
 
@@ -69,6 +70,12 @@ public sealed record PlaybackRunOptions(
 
 public sealed class WindowTarget
 {
+    // Client pixels exclude title bars and resize borders. Legacy workflows keep absolute pixels.
+    public int ReferenceClientWidth { get; set; }
+    public int ReferenceClientHeight { get; set; }
+    public bool ScaleToClient { get; set; }
+    [JsonIgnore] public bool HasReferenceSize => ReferenceClientWidth > 0 && ReferenceClientHeight > 0;
+    [JsonIgnore] public string ReferenceDisplay => HasReferenceSize ? $"{ReferenceClientWidth} × {ReferenceClientHeight}" : "-";
     public string ProcessName { get; set; } = string.Empty;
     public int ProcessId { get; set; }
     public string WindowTitle { get; set; } = string.Empty;

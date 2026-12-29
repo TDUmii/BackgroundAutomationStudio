@@ -173,6 +173,8 @@ public abstract class ImageScanAction : AutomationAction
     public int RegionWidth { get => _regionWidth; set { if (SetProperty(ref _regionWidth, Math.Max(0, value))) OnPropertyChanged(nameof(Summary)); } }
     public int RegionHeight { get => _regionHeight; set { if (SetProperty(ref _regionHeight, Math.Max(0, value))) OnPropertyChanged(nameof(Summary)); } }
     [JsonIgnore] public bool HasTemplate => TemplatePng.Length > 0;
+    [JsonIgnore] public double TemplateScaleX { get; set; } = 1;
+    [JsonIgnore] public double TemplateScaleY { get; set; } = 1;
     [JsonIgnore] public bool UsesFullClient => RegionWidth == 0 || RegionHeight == 0;
 
     protected void CopyImageScanTo(ImageScanAction target)

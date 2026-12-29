@@ -26,8 +26,11 @@ public sealed class WindowManager : IWindowManager
         using var process = Process.GetProcessById((int)pid);
         if (!NativeMethods.GetWindowRect(hwnd, out var rect)) throw new Win32Exception("Unable to read the selected window bounds.");
         var title = ReadWindowText(hwnd);
+        NativeMethods.GetClientRect(hwnd, out var client);
         return new WindowTarget
         {
+            ReferenceClientWidth = Math.Max(0, client.Width),
+            ReferenceClientHeight = Math.Max(0, client.Height),
             ProcessName = process.ProcessName + ".exe",
             ProcessId = (int)pid,
             WindowTitle = title,
@@ -102,7 +105,8 @@ public sealed class WindowManager : IWindowManager
             return string.Equals(process.ProcessName + ".exe", target.ProcessName, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(ReadClassName(hwnd), target.WindowClassName, StringComparison.Ordinal)
                 && (string.Equals(ReadWindowText(hwnd), target.WindowTitle, StringComparison.OrdinalIgnoreCase)
-                    || ReadWindowText(hwnd).Contains(target.WindowTitleContains, StringComparison.OrdinalIgnoreCase));
+                    || (!string.IsNullOrWhiteSpace(target.WindowTitleContains) &&
+                        ReadWindowText(hwnd).Contains(target.WindowTitleContains, StringComparison.OrdinalIgnoreCase)));
         }
         catch { return false; }
     }
