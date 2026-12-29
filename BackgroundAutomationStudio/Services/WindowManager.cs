@@ -47,6 +47,13 @@ public sealed class WindowManager : IWindowManager
     public IntPtr Resolve(WindowTarget target)
     {
         var last = new IntPtr(target.LastKnownHwnd);
+        if (target.IsSteam)
+        {
+            // Never bind a loaded Steam profile to a window by caption or process name alone.
+            if (last == IntPtr.Zero || target.VerifySteamWindow is null) return IntPtr.Zero;
+            NativeMethods.GetWindowThreadProcessId(last, out var pid);
+            return pid != 0 && pid == target.ProcessId && target.VerifySteamWindow(last) ? last : IntPtr.Zero;
+        }
         if (last != IntPtr.Zero && NativeMethods.IsWindow(last) && Matches(last, target)) return last;
         IntPtr exact = IntPtr.Zero;
         IntPtr contains = IntPtr.Zero;

@@ -20,13 +20,20 @@ public sealed class CoordinateOverlayService : IDisposable
     public CoordinateOverlayService(IWindowManager windowManager)
     {
         _windowManager = windowManager;
-        _timer.Tick += (_, _) => RefreshPosition(); _timer.Start();
+        _timer.Tick += (_, _) => RefreshPosition();
     }
 
     public void Configure(bool enabled, WindowTarget? target, IReadOnlyList<AutomationAction> actions, bool showGrid, string markerColor, string markerShape)
     {
         _enabled = enabled; _target = target; _actions = actions; _showGrid = showGrid; _markerColor = markerColor; _markerShape = markerShape;
-        if (!_enabled) Hide(); else RefreshPosition();
+        if (!_enabled || _target == null)
+        {
+            _timer.Stop();
+            Hide();
+            return;
+        }
+        if (!_timer.IsEnabled) _timer.Start();
+        RefreshPosition();
     }
 
     private void RefreshPosition()
@@ -41,11 +48,20 @@ public sealed class CoordinateOverlayService : IDisposable
         var cursorClient = new POINT();
         var showCursorCoordinate = NativeMethods.GetCursorPos(out cursorClient) && NativeMethods.ScreenToClient(hwnd, ref cursorClient) &&
             cursorClient.X >= 0 && cursorClient.Y >= 0 && cursorClient.X < client.Width && cursorClient.Y < client.Height;
+        var coordinates = OverlayCoordinates(_target, client.Width, client.Height, cursorClient, showCursorCoordinate);
         _window ??= new ScreenCoordinateOverlayWindow();
         if (!_window.IsVisible) _window.Show();
         _window.AttachToTarget(hwnd);
-        _window.UpdateOverlay(_actions, client.Width, client.Height, _showGrid, _markerColor, _markerShape, cursorClient, showCursorCoordinate);
+        _window.UpdateOverlay(_actions, coordinates.Width, coordinates.Height, _showGrid, _markerColor, _markerShape,
+            coordinates.Point, showCursorCoordinate);
         _window.SetPhysicalBounds(origin.X, origin.Y, client.Width, client.Height);
+    }
+    internal static (int Width, int Height, POINT Point) OverlayCoordinates(WindowTarget target, int width, int height,
+        POINT cursor, bool visible)
+    {
+        if (!target.ScaleToClient || !target.HasReferenceSize) return (width, height, cursor);
+        return (target.ReferenceClientWidth, target.ReferenceClientHeight,
+            visible ? ClientGeometry.ToReference(cursor, target, width, height) : default);
     }
     private void Hide() { if (_window?.IsVisible == true) _window.Hide(); }
     public void Dispose() { _timer.Stop(); _window?.Close(); _window = null; }

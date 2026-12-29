@@ -1,0 +1,50 @@
+using System.Globalization;
+using System.Windows.Data;
+using BackgroundAutomationStudio.Models;
+
+namespace BackgroundAutomationStudio.Infrastructure;
+
+/// <summary>Formats visible rows without localizing project files, scripts or user-entered notes.</summary>
+public sealed class ActionPresentation : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values.Length == 0 || values[0] is not AutomationAction action) return string.Empty;
+        return parameter as string == "Name" ? ActionTypeLocalizationConverter.Translate(action.ActionType)
+            : Describe(action, values.ElementAtOrDefault(1) as string == "vi");
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+
+    internal static string Describe(AutomationAction action, bool vi)
+    {
+        string L(string english, string vietnamese) => vi ? vietnamese : english;
+        string Region(int x, int y, int width, int height) => width == 0 && height == 0
+            ? L("Full window", "Toàn cửa sổ") : $"{width} × {height}  {L("at", "tại")} {x},{y}";
+        string Click(bool right) => right ? L("Right click", "Nhấp phải") : L("Left click", "Nhấp trái");
+        string Wait(bool disappear) => disappear ? L("Disappears", "Biến mất") : L("Appears", "Xuất hiện");
+        var body = action switch
+        {
+            ImageScanAction image => string.Join("   ",
+                image is ClickImageAction click ? Click(click.RightClick) : Wait(image is WaitForImageAction { WaitForDisappear: true }),
+                $"{image.SimilarityPercent}%", Region(image.RegionX, image.RegionY, image.RegionWidth, image.RegionHeight)),
+            ColorScanAction color => string.Join("   ",
+                color is ClickColorAction click ? Click(click.RightClick) : Wait(color is WaitForColorAction { WaitForDisappear: true }),
+                $"{color.ColorHex}  ±{color.Tolerance}", Region(color.RegionX, color.RegionY, color.RegionWidth, color.RegionHeight)),
+            TypeTextAction { Text.Length: 0 } => L("Empty text", "Văn bản trống"),
+            TypeTextAction text => Preview(text.Text),
+            CallFunctionAction { FunctionName.Length: 0 } => L("Choose a function", "Chọn hàm"),
+            _ => action.Summary
+        };
+        return action.DelayBefore == 0 ? body : $"{L("After", "Sau")} {action.DelayBefore:N0} ms  ·  {body}";
+    }
+
+    private static string Preview(string text)
+    {
+        const int limit = 160;
+        var length = Math.Min(limit, text.Length);
+        if (length < text.Length && char.IsHighSurrogate(text[length - 1])) length--;
+        return text[..length].ReplaceLineEndings(" ↵ ") + (length < text.Length ? "…" : "");
+    }
+}

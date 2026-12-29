@@ -1,0 +1,219 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using BackgroundAutomationStudio.Models;
+using BackgroundAutomationStudio.Services;
+using BackgroundAutomationStudio.Services.Steam;
+
+namespace BackgroundAutomationStudio.Views;
+
+public partial class SteamLibraryWindow : Window
+{
+    private readonly ISteamGameService _steam;
+    private readonly WindowTarget? _previous;
+    private IReadOnlyList<SteamGame> _games = [];
+    private CancellationTokenSource? _pending;
+    private bool _closed;
+    public WindowTarget? Result { get; private set; }
+
+    public SteamLibraryWindow(ISteamGameService steam, WindowTarget? previous)
+    {
+        InitializeComponent();
+        WindowAppearance.EnableDarkTitleBar(this);
+        _steam = steam;
+        _previous = previous;
+        if (previous?.IsSteam == true)
+        {
+            LaunchOnRun.IsChecked = previous.LaunchOnRun;
+            Warmup.Text = previous.SteamWarmupSeconds.ToString(CultureInfo.InvariantCulture);
+        }
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height - 32);
+        UpdateButtons();
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        Search.Focus();
+        await LoadTitlesAsync();
+    }
+
+    private async void RefreshClick(object sender, RoutedEventArgs e) => await LoadTitlesAsync();
+
+    private async Task LoadTitlesAsync()
+    {
+        if (_pending != null) return;
+        using var pending = Begin(L("Reading installed Steam titles...", "Đang đọc thư viện Steam trên máy..."));
+        try
+        {
+            var games = await _steam.GetInstalledGamesAsync(pending.Token);
+            pending.Token.ThrowIfCancellationRequested();
+            ShowTitles(games);
+        }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
+        catch (Exception error) { if (!_closed) Message(error.Message, true); }
+        finally { End(); }
+    }
+
+    internal void ShowTitles(IReadOnlyList<SteamGame> games)
+    {
+        _games = games;
+        Filter();
+    }
+
+    private void SearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (Hint != null && Titles != null) Filter();
+    }
+
+    private void Filter()
+    {
+        var query = Search.Text.Trim();
+        Hint.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var selected = (Titles.SelectedItem as SteamGame)?.AppId ?? _previous?.SteamAppId;
+        var matches = _games.Where(game => Matches(game, query)).ToList();
+        Titles.ItemsSource = matches;
+        Titles.SelectedItem = matches.FirstOrDefault(item => item.AppId == selected) ?? matches.FirstOrDefault();
+        if (Titles.SelectedItem != null) Titles.ScrollIntoView(Titles.SelectedItem);
+        EmptyHint.Text = _games.Count == 0
+            ? L("No installed titles found. Open Steam and check your local library, then refresh.",
+                "Chưa tìm thấy ứng dụng đã cài. Hãy mở Steam, kiểm tra thư viện trên máy rồi làm mới.")
+            : L("No matching title. Try a name or numeric AppID.", "Không có kết quả. Hãy thử tên game hoặc mã AppID.");
+        EmptyHint.Visibility = matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Message(L($"{matches.Count} of {_games.Count} installed titles. Link only saves the selection. Open connects now.",
+            $"{matches.Count}/{_games.Count} ứng dụng đã cài. Chọn game để lưu vào dự án hoặc mở ngay để kết nối."));
+        UpdateButtons();
+    }
+
+    internal static bool Matches(SteamGame game, string query) =>
+        query.Length == 0 || game.AppId.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.Ordinal) ||
+        CultureInfo.CurrentCulture.CompareInfo.IndexOf(game.Name, query, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+
+    private void SearchKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Down || Titles.SelectedItem == null) return;
+        Titles.Focus();
+        (Titles.ItemContainerGenerator.ContainerFromItem(Titles.SelectedItem) as ListBoxItem)?.Focus();
+        e.Handled = true;
+    }
+
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) { e.Handled = true; CancelOrClose(); }
+        else if (e.Key == Key.Enter && _pending == null && (Search.IsKeyboardFocusWithin || Titles.IsKeyboardFocusWithin))
+        {
+            e.Handled = true;
+            if (Link.IsEnabled) LinkSelection();
+        }
+    }
+
+    private void TitleDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(Titles, source) is ListBoxItem && Link.IsEnabled)
+            LinkSelection();
+    }
+
+    private void SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateButtons();
+    private void OptionChanged(object sender, RoutedEventArgs e) => UpdateButtons();
+
+    private WindowTarget? Profile()
+    {
+        if (Titles.SelectedItem is not SteamGame game) return null;
+        if (!int.TryParse(Warmup.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) || seconds is < 0 or > 600)
+        {
+            Message(L("Use 0 to 600 whole seconds for the delay after a fresh launch.",
+                "Hãy nhập số giây chờ sau khi mở game, từ 0 đến 600."), true);
+            Warmup.Focus();
+            Warmup.SelectAll();
+            return null;
+        }
+        return SteamTargetSession.Select(game, _previous, LaunchOnRun.IsChecked == true, seconds);
+    }
+
+    private void LinkClick(object sender, RoutedEventArgs e) => LinkSelection();
+
+    private void LinkSelection()
+    {
+        if (_pending != null || Profile() is not { } profile) return;
+        if (_previous != null && _previous.SteamAppId == profile.SteamAppId &&
+            string.Equals(_previous.SteamTitle, profile.SteamTitle, StringComparison.OrdinalIgnoreCase) &&
+            Titles.SelectedItem is SteamGame selected &&
+            _previous.VerifySteamWindow?.Invoke(new IntPtr(_previous.LastKnownHwnd)) == true &&
+            _steam.OwnsWindow(selected, new IntPtr(_previous.LastKnownHwnd)))
+        {
+            _previous.LaunchOnRun = profile.LaunchOnRun;
+            _previous.SteamWarmupSeconds = profile.SteamWarmupSeconds;
+            Result = _previous;
+        }
+        else Result = profile;
+        DialogResult = true;
+    }
+
+    private async void OpenClick(object sender, RoutedEventArgs e)
+    {
+        if (_pending != null || Titles.SelectedItem is not SteamGame selected || Profile() is not { } profile) return;
+        using var pending = Begin(L("Waiting for the game window. Check Steam for prompts. Cancelling leaves the game open.",
+            "Đang chờ cửa sổ game. Hãy kiểm tra thông báo Steam. Dừng chờ sẽ giữ game đang mở."));
+        try
+        {
+            var result = await new SteamTargetSession(_steam).OpenAsync(profile, selected, pending.Token);
+            pending.Token.ThrowIfCancellationRequested();
+            Result = result.Target;
+            DialogResult = true;
+        }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested)
+        {
+            if (!_closed) Message(L("Stopped waiting. An open game stays open.", "Đã dừng chờ. Game đã mở vẫn chạy."));
+        }
+        catch (Exception error)
+        {
+            if (!_closed) Message(error is TimeoutException
+                ? L("No game window appeared. Check the Steam sign-in or launcher, then try again.",
+                    "Chưa thấy cửa sổ game. Hãy kiểm tra đăng nhập Steam hoặc trình khởi chạy rồi thử lại.")
+                : error.Message, true);
+        }
+        finally { End(); }
+    }
+
+    private CancellationTokenSource Begin(string message)
+    {
+        _pending = new();
+        Message(message);
+        UpdateButtons();
+        return _pending;
+    }
+
+    private void End()
+    {
+        _pending = null;
+        if (!_closed) UpdateButtons();
+    }
+
+    private void UpdateButtons()
+    {
+        if (Open == null || Titles == null) return;
+        var idle = _pending == null;
+        Search.IsEnabled = Reload.IsEnabled = Titles.IsEnabled = Options.IsEnabled = idle;
+        Link.IsEnabled = Open.IsEnabled = idle && Titles.SelectedItem is SteamGame;
+        Warmup.IsEnabled = LaunchOnRun.IsChecked == true;
+        Cancel.Content = LocalizationService.Get(idle ? "Cancel" : "CancelWait");
+    }
+
+    private void Message(string message, bool error = false)
+    {
+        Feedback.Text = message;
+        Feedback.Foreground = (Brush)FindResource(error ? "DangerBrush" : "TextSecondary");
+    }
+
+    private void CancelClick(object sender, RoutedEventArgs e) => CancelOrClose();
+    private void CancelOrClose()
+    {
+        if (_pending != null) _pending.Cancel();
+        else DialogResult = false;
+    }
+
+    private void OnClosed(object? sender, EventArgs e) { _closed = true; _pending?.Cancel(); }
+
+    private static string L(string en, string vi) => LocalizationService.Language == "vi" ? vi : en;
+}

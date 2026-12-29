@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using BackgroundAutomationStudio.Infrastructure;
 using BackgroundAutomationStudio.Models;
 using BackgroundAutomationStudio.Services;
+using BackgroundAutomationStudio.Services.Steam;
 
 namespace BackgroundAutomationStudio.ViewModels;
 
@@ -52,13 +53,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private long _editRevision;
     private AutomationAction? _currentRow;
 
-    public MainViewModel(IWindowManager windowManager, WindowPickerService windowPicker, RecorderService recorder, IAutomationRunner runner, ScriptParser scriptParser, ProjectService projectService, IDialogService dialogs, CoordinateOverlayService coordinateOverlay)
+    public MainViewModel(IWindowManager windowManager, WindowPickerService windowPicker, RecorderService recorder, IAutomationRunner runner, ScriptParser scriptParser, ProjectService projectService, IDialogService dialogs, CoordinateOverlayService coordinateOverlay,
+        ISteamGameService? steam = null, SettingsService? settings = null)
     {
         _windowManager = windowManager; _windowPicker = windowPicker; _recorder = recorder; _runner = runner; _scriptParser = scriptParser; _projectService = projectService; _dialogs = dialogs; _coordinateOverlay = coordinateOverlay;
+        _steam = steam ?? new SteamGameService(windowManager);
+        _session = new SteamTargetSession(_steam);
+        _settings = settings;
         _recordTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(250) };
-        _recordTimer.Tick += (_, _) => RecordingTime = _recorder.Elapsed.ToString(@"hh\:mm\:ss");
+        _recordTimer.Tick += (_, _) => RecordTick();
+        _recorder.ActionRecorded += (_, _) => _recordedCount++;
         _runner.CurrentActionChanged += RunnerOnCurrentActionChanged;
-        _runner.StatusChanged += (_, status) => _recordTimer.Dispatcher.Invoke(() => StatusText = status);
+        _runner.StatusChanged += RunnerStatusChanged;
         AttachCollection(_project.Actions);
 
         NewCommand = new AsyncRelayCommand(_ => NewAsync(), _ => IsIdle);
@@ -66,12 +72,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SaveCommand = new AsyncRelayCommand(_ => SaveAsync(false), _ => IsIdle);
         SaveAsCommand = new AsyncRelayCommand(_ => SaveAsync(true), _ => IsIdle);
         SelectWindowCommand = new AsyncRelayCommand(_ => SelectWindowAsync(), _ => IsIdle);
-        StartRecordCommand = new RelayCommand(_ => StartRecording(), _ => Project.Target is not null && CanEditWorkflow);
+        SteamCommand = new RelayCommand(_ => SelectSteam(), _ => IsIdle);
+        StartRecordCommand = new RelayCommand(_ => StartRecording(), _ => CanRecord);
         StopRecordCommand = new RelayCommand(_ => StopRecording(), _ => IsRecording);
         CancelRecordCommand = new RelayCommand(_ => CancelRecording(), _ => IsRecording);
-        RunCommand = new AsyncRelayCommand(_ => RunAsync(), _ => Project.Target is not null && Actions.Count > 0 && string.IsNullOrEmpty(ScriptErrors) && CanEditWorkflow);
-        PauseCommand = new RelayCommand(_ => TogglePause(), _ => IsRunning);
-        StopRunCommand = new RelayCommand(_ => _runner.Stop(), _ => IsRunning);
+        RunCommand = new AsyncRelayCommand(_ => PlayAsync(RunScope.Workflow), _ => CanPlay);
+        RunStepCommand = new AsyncRelayCommand(_ => PlayAsync(RunScope.Selected), _ => CanPlay && SelectedAction?.Enabled == true);
+        RunFromCommand = new AsyncRelayCommand(_ => PlayAsync(RunScope.FromSelection), _ => CanPlay && SelectedAction != null);
+        CheckCommand = new AsyncRelayCommand(_ => PlayAsync(RunScope.Check), _ => CanEditWorkflow && ScheduleError.Length == 0 && Actions.Count > 0);
+        ClearLogCommand = new RelayCommand(_ => { RunLog.Clear(); RunSummary = string.Empty; LastRunFailed = false; RaiseCommandStates(); }, _ => IsIdle && RunLog.Count > 0);
+        RestoreScriptCommand = new RelayCommand(_ =>
+        {
+            SyncScriptFromVisual();
+            StatusText = L("Last valid script restored.", "Đã khôi phục mã lệnh hợp lệ gần nhất.");
+        }, _ => IsIdle && !string.IsNullOrEmpty(ScriptErrors));
+        SampleCommand = new RelayCommand(_ => InsertExample(), _ => CanEditWorkflow && Actions.Count == 0);
+        PauseCommand = new RelayCommand(_ => TogglePause(), _ => IsRunning && _runner.IsRunning);
+        StopRunCommand = new RelayCommand(_ => StopRun(), _ => IsRunning);
         EditCommand = new RelayCommand(_ => EditSelected(), _ => SelectedAction is not null && CanEditWorkflow);
         DeleteCommand = new RelayCommand(_ => DeleteSelected(), _ => SelectedAction is not null && CanEditWorkflow);
         ClearAllCommand = new RelayCommand(_ => ClearAll(), _ => Actions.Count > 0 && CanEditWorkflow);
@@ -96,23 +113,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _workflowHistory.Reset(Project);
     }
 
+    public string EditorLanguage => LocalizationService.Language;
+    public bool HasSelectedFunction => SelectedFunction != null;
     public bool IsIdle => !IsRecording && !IsRunning && !IsPicking && !_isSaving;
     public bool CanEditWorkflow => IsIdle && string.IsNullOrEmpty(ScriptErrors);
     public AutomationProject Project { get => _project; private set { if (SetProperty(ref _project, value)) { OnPropertyChanged(nameof(Actions)); OnPropertyChanged(nameof(ProjectTitle)); OnPropertyChanged(nameof(TargetSummary)); } } }
     public ObservableCollection<AutomationAction> Actions => Project.Actions;
     public ObservableCollection<AutomationFunction> Functions => Project.Functions;
     public bool IsFunctionPanelOpen { get => _isFunctionPanelOpen; set => SetProperty(ref _isFunctionPanelOpen, value); }
-    public AutomationFunction? SelectedFunction { get => _selectedFunction; set { if (ReferenceEquals(_selectedFunction, value)) return; if (_selectedFunction is not null && _functionDraftDirty && !SaveFunction()) { OnPropertyChanged(); return; } if (!SetProperty(ref _selectedFunction, value)) return; _loadingFunctionDraft = true; FunctionNameDraft = value?.Name ?? string.Empty; FunctionScriptDraft = value is null ? string.Empty : _scriptParser.Serialize(value.Actions); _loadingFunctionDraft = false; _functionDraftDirty = false; FunctionErrors = string.Empty; RaiseCommandStates(); } }
+    public AutomationFunction? SelectedFunction { get => _selectedFunction; set { if (ReferenceEquals(_selectedFunction, value)) return; if (_selectedFunction is not null && _functionDraftDirty && !SaveFunction()) { OnPropertyChanged(); return; } if (!SetProperty(ref _selectedFunction, value)) return; OnPropertyChanged(nameof(HasSelectedFunction)); _loadingFunctionDraft = true; FunctionNameDraft = value?.Name ?? string.Empty; FunctionScriptDraft = value is null ? string.Empty : _scriptParser.Serialize(value.Actions); _loadingFunctionDraft = false; _functionDraftDirty = false; FunctionErrors = string.Empty; RaiseCommandStates(); } }
     public string FunctionNameDraft { get => _functionNameDraft; set { if (SetProperty(ref _functionNameDraft, value) && !_loadingFunctionDraft) { _functionDraftDirty = true; MarkModified(); } } }
     public string FunctionScriptDraft { get => _functionScriptDraft; set { if (SetProperty(ref _functionScriptDraft, value) && !_loadingFunctionDraft) { _functionDraftDirty = true; MarkModified(); } } }
     public string FunctionErrors { get => _functionErrors; private set => SetProperty(ref _functionErrors, value); }
     public AutomationAction? SelectedAction { get => _selectedAction; set { if (SetProperty(ref _selectedAction, value)) RaiseCommandStates(); } }
-    public string ProjectTitle => Project.Name + (IsModified ? " *" : string.Empty);
+    public string ProjectTitle => (Project.Name == "Untitled Project" ? L("Untitled project", "Dự án chưa đặt tên") : Project.Name) + (IsModified ? " *" : string.Empty);
     public string TargetSummary => Project.Target is null ? LocalizationService.Get("NoTarget") : $"{Project.Target.ProcessName} - {Project.Target.WindowTitle}";
-    public int RepeatCount { get => Project.RepeatCount; set { var safe = Math.Clamp(value, 1, 1_000_000); if (Project.RepeatCount == safe) return; Project.RepeatCount = safe; OnPropertyChanged(); MarkModified(); } }
-    public string RepeatMode { get => RepeatModes.Normalize(Project.RepeatMode); set { var safe = RepeatModes.Normalize(value); if (Project.RepeatMode == safe) return; Project.RepeatMode = safe; OnPropertyChanged(); MarkModified(); } }
-    public int RepeatDurationMinutes { get => Project.RepeatDurationMinutes; set { var safe = Math.Clamp(value, 1, 10080); if (Project.RepeatDurationMinutes == safe) return; Project.RepeatDurationMinutes = safe; OnPropertyChanged(); MarkModified(); } }
-    public string StopAtTime { get => Project.StopAtTime; set { var safe = value?.Trim() ?? string.Empty; if (Project.StopAtTime == safe) return; Project.StopAtTime = safe; OnPropertyChanged(); MarkModified(); } }
+    public int RepeatCount { get => Project.RepeatCount; set { var safe = Math.Clamp(value, 1, 1_000_000); if (Project.RepeatCount == safe) return; Project.RepeatCount = safe; OnPropertyChanged(); MarkModified(); ResetScheduleDraft(); } }
+    public string RepeatMode { get => RepeatModes.Normalize(Project.RepeatMode); set { var safe = RepeatModes.Normalize(value); if (Project.RepeatMode == safe) return; Project.RepeatMode = safe; OnPropertyChanged(); MarkModified(); ResetScheduleDraft(); } }
+    public int RepeatDurationMinutes { get => Project.RepeatDurationMinutes; set { var safe = Math.Clamp(value, 1, 10080); if (Project.RepeatDurationMinutes == safe) return; Project.RepeatDurationMinutes = safe; OnPropertyChanged(); MarkModified(); ResetScheduleDraft(); } }
+    public string StopAtTime { get => Project.StopAtTime; set { var safe = value?.Trim() ?? string.Empty; if (Project.StopAtTime == safe) return; Project.StopAtTime = safe; OnPropertyChanged(); MarkModified(); ResetScheduleDraft(); } }
     public string ScriptText
     {
         get => _scriptText;
@@ -193,20 +212,33 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void ToggleRunFromHotkey()
     {
-        if (IsRunning) { _runner.Stop(); return; }
+        if (IsRunning) { StopRun(); return; }
+        if (IsRecording) { StopRecording(); return; }
+        if (IsPicking) { _pickCancellation?.Cancel(); return; }
+        if (ScheduleError.Length > 0) { StatusText = ScheduleError; return; }
+        if (!_stopAvailable) { StatusText = LocalizationService.Get("HotkeyUnavailable"); return; }
         if (RunCommand.CanExecute(null)) RunCommand.Execute(null);
         else StatusText = LocalizationService.Language == "vi" ? "Không thể chạy - hãy chọn cửa sổ đích và thêm ít nhất một thao tác" : "Cannot run - select a target window and add at least one action";
     }
 
     public void TogglePauseFromHotkey()
     {
-        if (IsRunning) { TogglePause(); return; }
+        if (PauseCommand.CanExecute(null)) { TogglePause(); return; }
         StatusText = LocalizationService.Language == "vi" ? "Không có quy trình đang chạy để tạm dừng" : "No running workflow to pause";
     }
 
     public void RefreshLanguage()
     {
-        OnPropertyChanged(nameof(TargetSummary)); OnPropertyChanged(nameof(PauseButtonText));
+        OnPropertyChanged(nameof(EditorLanguage));
+        if (ScriptErrors.Length > 0)
+            ScriptErrors = string.Join(Environment.NewLine, _scriptParser.Parse(ScriptText).Errors);
+        if (FunctionErrors.Length > 0 && _functionDraftDirty)
+        {
+            var parsed = _scriptParser.Parse(FunctionScriptDraft);
+            if (!parsed.IsValid) FunctionErrors = string.Join(Environment.NewLine, parsed.Errors);
+        }
+        NotifyTarget(); NotifyMode(); NotifyScheduleDraft(); OnPropertyChanged(nameof(PauseButtonText));
+        OnPropertyChanged(nameof(ProjectTitle)); OnPropertyChanged(nameof(RecordingLabel));
         StatusText = LocalizationService.Get("Ready");
     }
 
@@ -214,6 +246,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private bool ApplyPendingEdits()
     {
+        if (ScheduleError.Length > 0) { StatusText = ScheduleError; return false; }
         if (!string.IsNullOrEmpty(ScriptErrors))
         {
             StatusText = L("Fix the script errors before saving or running.", "Hãy sửa lỗi mã lệnh trước khi lưu hoặc chạy.");
@@ -229,7 +262,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var result = _scriptParser.Parse(value);
         ScriptErrors = string.Join(Environment.NewLine, result.Errors);
-        if (!result.IsValid) { RaiseCommandStates(); return; }
+        if (!result.IsValid)
+        {
+            StatusText = L("Fix the script errors to enable playback.", "Sửa lỗi mã lệnh để có thể chạy.");
+            RaiseCommandStates();
+            return;
+        }
         _syncingScript = true;
         try
         {
@@ -258,12 +296,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _projectPath = path;
         SelectedAction = null;
         _currentRow = null;
+        _steamConnected = false;
+        LastRunFailed = false;
+        RunLog.Clear();
+        RunSummary = string.Empty;
         _actionClipboard = null;
         SyncScriptFromVisual();
         _workflowHistory.Reset(Project);
         NotifyScheduleChanged();
-        OnPropertyChanged(nameof(HasTarget));
-        OnPropertyChanged(nameof(TargetSummary));
+        NotifyTarget();
         IsModified = false;
         RaiseCommandStates();
     }
@@ -278,7 +319,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             var loaded = await _projectService.LoadAsync(path);
-            if (loaded.Target is not null) _windowManager.Resolve(loaded.Target);
+            if (loaded.Target is { IsSteam: false }) _windowManager.Resolve(loaded.Target);
             LoadEditor(loaded, path);
             StatusText = L("Opened ", "Đã mở ") + Path.GetFileName(path);
         }
@@ -323,48 +364,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_isSaving) return false;
         if (!IsModified) return true;
-        var result = MessageBox.Show(
+        var result = MessageBox.Show(Application.Current.MainWindow,
             L($"Save changes to {Project.Name} before continuing?", $"Lưu thay đổi của {Project.Name} trước khi tiếp tục?"),
             L("Unsaved changes", "Thay đổi chưa lưu"), MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
         return result == MessageBoxResult.No || (result == MessageBoxResult.Yes && await SaveAsync(false));
-    }
-
-    private async Task SelectWindowAsync()
-    {
-        IsPicking = true; StatusText = LocalizationService.Language == "vi" ? "Nhấp vào một cửa sổ ứng dụng đang hiển thị để chọn..." : "Click any visible application window to select it...";
-        try
-        {
-            var owner = Application.Current.MainWindow; var hwnd = new WindowInteropHelper(owner).Handle; owner.Opacity = .25;
-            var target = await _windowPicker.PickWindowAsync(hwnd); owner.Opacity = 1; if (target is null) return;
-            if (Project.Target is { RecordedWidth: > 0 } existing && string.Equals(existing.ProcessName, target.ProcessName, StringComparison.OrdinalIgnoreCase) && string.Equals(existing.WindowClassName, target.WindowClassName, StringComparison.Ordinal))
-            { target.RecordedX = existing.RecordedX; target.RecordedY = existing.RecordedY; target.RecordedWidth = existing.RecordedWidth; target.RecordedHeight = existing.RecordedHeight; _windowManager.RestoreLayout(target, new IntPtr(target.LastKnownHwnd)); }
-            Project.Target = target; OnPropertyChanged(nameof(Project)); OnPropertyChanged(nameof(TargetSummary)); OnPropertyChanged(nameof(HasTarget)); MarkModified(); SyncCoordinateOverlay(); StatusText = LocalizationService.Language == "vi" ? "Đã chọn cửa sổ đích và ghi nhận bố cục" : "Target selected and layout captured";
-        }
-        catch (Exception ex) { Application.Current.MainWindow.Opacity = 1; _dialogs.Error("Window selection failed", ex.Message); StatusText = "Window selection cancelled"; }
-        finally { IsPicking = false; }
-    }
-
-    private void StartRecording()
-    {
-        if (Project.Target is null || !ApplyPendingEdits()) return;
-        _recordChoice = Actions.Count == 0 ? RecordChoice.Replace : _dialogs.ChooseRecordMode(); if (_recordChoice == RecordChoice.Cancel) return;
-        var hwnd = _windowManager.Resolve(Project.Target); if (hwnd == IntPtr.Zero) { _dialogs.Error("Target not found", "Open the target application or select its window again."); return; }
-        try
-        {
-            if (Actions.Count == 0 && _recordChoice == RecordChoice.Replace)
-            {
-                var current = _windowManager.GetTarget(hwnd);
-                Project.Target.RecordedX = current.RecordedX; Project.Target.RecordedY = current.RecordedY;
-                Project.Target.RecordedWidth = current.RecordedWidth; Project.Target.RecordedHeight = current.RecordedHeight;
-                OnPropertyChanged(nameof(Project)); MarkModified();
-            }
-            _windowManager.RestoreLayout(Project.Target, hwnd); _windowManager.Activate(hwnd); _recorder.Start(hwnd);
-            IsRecording = true; RecordingTime = "00:00:00"; _recordTimer.Start();
-            StatusText = _recorder.WillRecordPointerPath
-                ? (LocalizationService.Language == "vi" ? "Đang ghi cả đường đi chuột - chỉ nhận thao tác trong cửa sổ đích có focus" : "Recording pointer path - only focused target actions are captured")
-                : (LocalizationService.Language == "vi" ? "Đang ghi - thao tác trên cửa sổ khác sẽ bị bỏ qua" : "Recording - actions on other windows are ignored");
-        }
-        catch (Exception ex) { _dialogs.Error("Could not start recording", ex.Message); }
     }
 
     private void StopRecording()
@@ -383,16 +386,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     private void CancelRecording() { _recorder.Cancel(); _recordTimer.Stop(); IsRecording = false; RecordingTime = "00:00:00"; StatusText = LocalizationService.Language == "vi" ? "Đã hủy ghi - quy trình trước đó được giữ nguyên" : "Recording cancelled - previous workflow preserved"; }
-    private async Task RunAsync()
-    {
-        if (Project.Target is null || !ApplyPendingEdits()) return;
-        IsRunning = true;
-        IsPaused = false;
-        try { await _runner.RunAsync(Project.Target, WorkflowFunctionExpander.Expand(Actions, Functions), CreateRunOptions()); }
-        catch (Exception ex) { _dialogs.Error(LocalizationService.Language == "vi" ? "Đã dừng quy trình" : "Workflow stopped", ex.Message); StatusText = LocalizationService.Language == "vi" ? "Quy trình thất bại" : "Workflow failed"; }
-        finally { IsRunning = false; IsPaused = false; }
-    }
-
     private PlaybackRunOptions CreateRunOptions()
     {
         var mode = RepeatModes.Normalize(RepeatMode);
@@ -403,7 +396,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             throw new InvalidOperationException(LocalizationService.Language == "vi" ? "Giờ dừng không hợp lệ. Hãy nhập theo dạng HH:mm, ví dụ 23:30." : "Invalid stop time. Use HH:mm, for example 23:30.");
         return new(mode, RepeatCount, TimeSpan.Zero, PlaybackRunOptions.GetNextStopAt(clock, DateTimeOffset.Now));
     }
-    private void TogglePause() { if (IsPaused) { _runner.Resume(); IsPaused = false; } else { _runner.Pause(); IsPaused = true; } }
+    private void TogglePause()
+    {
+        if (!_runner.IsRunning) return;
+        if (IsPaused) { _runner.Resume(); IsPaused = false; }
+        else { _runner.Pause(); IsPaused = true; }
+        Report(IsPaused ? L("Paused", "Đang tạm dừng") : L("Resumed", "Đã tiếp tục"));
+    }
 
     private void AddAction(string type, bool? above)
     {
@@ -590,13 +589,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private static string L(string en, string vi) => LocalizationService.Language == "vi" ? vi : en;
     private void CaptureWorkflowHistory() { if (!_suspendWorkflowHistory && _workflowHistory.Capture(Project)) RaiseCommandStates(); }
-    private void RunnerOnCurrentActionChanged(object? sender, AutomationAction? current) => _recordTimer.Dispatcher.Invoke(() =>
-    {
-        if (_currentRow != null) _currentRow.IsCurrent = false;
-        _currentRow = current;
-        if (current != null) current.IsCurrent = true;
-    });
-    private void NotifyScheduleChanged() { OnPropertyChanged(nameof(RepeatMode)); OnPropertyChanged(nameof(RepeatCount)); OnPropertyChanged(nameof(RepeatDurationMinutes)); OnPropertyChanged(nameof(StopAtTime)); OnPropertyChanged(nameof(ShowCoordinateMap)); OnPropertyChanged(nameof(ShowCoordinateGrid)); OnPropertyChanged(nameof(MarkerColor)); OnPropertyChanged(nameof(MarkerShape)); OnPropertyChanged(nameof(Functions)); SyncCoordinateOverlay(); }
+    private void NotifyScheduleChanged() { ResetScheduleDraft(); OnPropertyChanged(nameof(RepeatMode)); OnPropertyChanged(nameof(RepeatCount)); OnPropertyChanged(nameof(RepeatDurationMinutes)); OnPropertyChanged(nameof(StopAtTime)); OnPropertyChanged(nameof(ShowCoordinateMap)); OnPropertyChanged(nameof(ShowCoordinateGrid)); OnPropertyChanged(nameof(MarkerColor)); OnPropertyChanged(nameof(MarkerShape)); OnPropertyChanged(nameof(Functions)); SyncCoordinateOverlay(); }
     private void SyncCoordinateOverlay()
     {
         if (!ShowCoordinateMap || IsRecording || IsRunning)
@@ -613,6 +606,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(IsIdle));
         OnPropertyChanged(nameof(CanEditWorkflow));
-        foreach (var command in new ICommand[] { NewCommand, OpenCommand, SaveCommand, SaveAsCommand, SelectWindowCommand, StartRecordCommand, StopRecordCommand, CancelRecordCommand, RunCommand, PauseCommand, StopRunCommand, EditCommand, DeleteCommand, ClearAllCommand, UndoCommand, RedoCommand, DuplicateCommand, CopyCommand, CutCommand, PasteCommand, ToggleEnabledCommand, MoveUpCommand, MoveDownCommand, InsertAboveCommand, InsertBelowCommand, AddActionCommand, ManageFunctionsCommand, NewFunctionCommand, SaveFunctionCommand, DeleteFunctionCommand, CloseFunctionPanelCommand }) if (command is RelayCommand relay) relay.RaiseCanExecuteChanged(); else if (command is AsyncRelayCommand asyncRelay) asyncRelay.RaiseCanExecuteChanged(); }
-    public void Dispose() { _recordTimer.Stop(); _coordinateOverlay.Dispose(); _recorder.Dispose(); _runner.Stop(); if (_runner is IDisposable disposable) disposable.Dispose(); _windowPicker.Dispose(); }
+        OnPropertyChanged(nameof(CanRecord));
+        OnPropertyChanged(nameof(CanPlay));
+        foreach (var command in new ICommand[] { SteamCommand, CheckCommand, RunStepCommand, RunFromCommand, ClearLogCommand, RestoreScriptCommand, SampleCommand, NewCommand, OpenCommand, SaveCommand, SaveAsCommand, SelectWindowCommand, StartRecordCommand, StopRecordCommand, CancelRecordCommand, RunCommand, PauseCommand, StopRunCommand, EditCommand, DeleteCommand, ClearAllCommand, UndoCommand, RedoCommand, DuplicateCommand, CopyCommand, CutCommand, PasteCommand, ToggleEnabledCommand, MoveUpCommand, MoveDownCommand, InsertAboveCommand, InsertBelowCommand, AddActionCommand, ManageFunctionsCommand, NewFunctionCommand, SaveFunctionCommand, DeleteFunctionCommand, CloseFunctionPanelCommand }) if (command is RelayCommand relay) relay.RaiseCanExecuteChanged(); else if (command is AsyncRelayCommand asyncRelay) asyncRelay.RaiseCanExecuteChanged(); }
+    public void Dispose() { _pickCancellation?.Cancel(); StopRun(); _recordTimer.Stop(); _coordinateOverlay.Dispose(); _recorder.Dispose(); _runner.Stop(); if (_runner is IDisposable disposable) disposable.Dispose(); _windowPicker.Dispose(); }
 }

@@ -1,0 +1,157 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using BackgroundAutomationStudio;
+using BackgroundAutomationStudio.Models;
+using BackgroundAutomationStudio.Services;
+using BackgroundAutomationStudio.Services.Steam;
+using BackgroundAutomationStudio.ViewModels;
+using BackgroundAutomationStudio.Views;
+
+namespace Studio.UiReview;
+
+internal static class Program
+{
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        var root = Path.GetFullPath(args.FirstOrDefault() ?? "artifacts/ui-review");
+        Directory.CreateDirectory(root);
+        var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.InitializeComponent();
+        var log = new List<string>();
+        File.WriteAllText(Path.Combine(root, "bindings.log"), string.Empty);
+        using var listener = new TraceFile(Path.Combine(root, "bindings.log"));
+        var bindings = PresentationTraceSources.DataBindingSource;
+        bindings.Listeners.Add(listener);
+        bindings.Switch.Level = SourceLevels.Warning;
+        try
+        {
+            foreach (var language in new[] { "en", "vi" })
+            {
+                LocalizationService.Apply(language);
+                var settings = new SettingsService(Path.Combine(root, "test-settings.json"));
+                settings.Current.Language = language;
+                settings.Current.PlaybackMode = PlaybackModes.GameForeground;
+                var windows = new WindowManager();
+                foreach (var (state, width, height) in new[]
+                    { ("empty", 1280, 820), ("loaded", 1280, 820), ("compact", 940, 600),
+                      ("script", 1060, 700), ("history", 1120, 720), ("functions", 1120, 720), ("invalid", 1120, 720) })
+                {
+                    using var picker = new WindowPickerService(windows);
+                    using var vm = new MainViewModel(windows, picker, new(windows), new BackgroundAutomationRunner(windows),
+                        new(), new(), new DialogService(picker, windows), new(windows), settings: settings);
+                    if (state != "empty")
+                    {
+                        vm.SetTarget(new WindowTarget
+                        {
+                            ProcessName = "Sandbox.exe", WindowTitle = "Sandbox - Training arena", SteamAppId = 12345,
+                            SteamTitle = "Sandbox - Training arena", LaunchOnRun = true, VerifySteamWindow = _ => true,
+                            RecordedWidth = 1296, RecordedHeight = 759, ReferenceClientWidth = 1280, ReferenceClientHeight = 720,
+                            WindowClassName = "TestWindow", ScaleToClient = true
+                        });
+                        vm.ScriptText = """
+                            # NOTE Wait until the training gate is open
+                            WAIT_COLOR #FF8850 12 30 5000 150 APPEAR 460 533 150 14
+                            HOLD SHIFT+D 700
+                            # NOTE Make the jump
+                            HOLD W+D 180
+                            WAIT 300
+                            CLICK 640 360
+                            # DISABLED KEY ENTER
+                            DRAG 450 380 590 460 350
+                            """;
+                        if (language == "vi")
+                            vm.ScriptText = vm.ScriptText.Replace("Wait until the training gate is open", "Chờ cổng khu tập mở")
+                                .Replace("Make the jump", "Nhảy qua vật cản");
+                        vm.SelectedAction = vm.Actions.ElementAtOrDefault(1);
+                        if (vm.ScriptErrors.Length > 0) throw new InvalidOperationException(vm.ScriptErrors);
+                    }
+                    if (state == "functions") vm.ManageFunctionsCommand.Execute(null);
+                    if (state == "history")
+                    {
+                        vm.RunLog.Add(new RunEntry("18:04:25", "1 / 3", language == "vi" ? "Đã hết thời gian chờ màu." : "Color match timed out.", true));
+                        vm.RunLog.Add(new RunEntry("18:04:20", "1 / 3", LocalizationService.Get("WaitForColor")));
+                        vm.RunLog.Add(new RunEntry("18:04:19", "1 / 2", LocalizationService.Get("KeyHold")));
+                    }
+                    if (state == "invalid") { vm.RepeatMode = RepeatModes.UntilTime; vm.ScheduleValue = "26:33"; }
+                    if (state == "script") vm.ScriptText += "\nHOLD W+ 120";
+                    var shell = new MainWindow(vm, settings);
+                    if (state == "script") shell.ScriptTab.IsSelected = true;
+                    if (state == "history") shell.LogTab.IsSelected = true;
+                    Render(shell, root, $"{language}-{state}", width, height, log);
+                }
+                var steam = new SteamLibraryWindow(new SteamGameService(windows), null);
+                steam.ShowTitles([
+                    new(12345, "Sandbox - Training arena", @"C:\Synthetic\Arena"),
+                    new(23456, "Neon Racing - Local Edition", @"C:\Synthetic\Race"),
+                    new(34567, "Tiny trains", @"C:\Synthetic\Trains"),
+                    new(98765, "Hành trình trên đảo", @"C:\Synthetic\Islands")
+                ]);
+                Render(steam, root, $"{language}-steam", 700, 624, log);
+                Render(new RecordChoiceWindow(), root, $"{language}-record", 474, 210, log);
+                Render(new SettingsWindow(settings.Current), root, $"{language}-settings", 724, 746, log);
+            }
+            File.WriteAllLines(Path.Combine(root, "layout.log"), log);
+            foreach (var item in log) Console.WriteLine(item);
+            listener.Flush();
+            var trace = Path.Combine(root, "bindings.log");
+            if (File.Exists(trace) && new FileInfo(trace).Length > 0)
+            {
+                Console.Error.WriteLine("WPF binding warnings detected. See " + trace);
+                return 1;
+            }
+            Console.WriteLine($"UI_REVIEW_OK snapshots={log.Count} inputs=0");
+            return 0;
+        }
+        finally { bindings.Listeners.Remove(listener); }
+    }
+
+    private static void Render(Window window, string root, string name, int width, int height, List<string> log)
+    {
+        var visual = (FrameworkElement)window.Content;
+        visual.DataContext = window.DataContext;
+        visual.Width = width - visual.Margin.Left - visual.Margin.Right;
+        visual.Height = height - visual.Margin.Top - visual.Margin.Bottom;
+        var size = new Size(width, height);
+        visual.Measure(size);
+        visual.Arrange(new Rect(size));
+        visual.UpdateLayout();
+        if (visual.ActualWidth > width + 1 || visual.ActualHeight > height + 1 ||
+            visual.ActualWidth <= 0 || visual.ActualHeight <= 0)
+            throw new InvalidOperationException($"Unexpected root layout for {name}.");
+        if (window is RecordChoiceWindow && visual is Border { Child: FrameworkElement panel })
+        {
+            panel.Measure(new Size(visual.Width - 48, double.PositiveInfinity));
+            if (panel.DesiredSize.Height > visual.Height - 48)
+                throw new InvalidOperationException($"Recording choices clipped in {name}.");
+            visual.Measure(size);
+            visual.Arrange(new Rect(size));
+            visual.UpdateLayout();
+        }
+        // Do not run the application dispatcher. The review never starts the app or registers hooks.
+        var background = new DrawingVisual();
+        using (var context = background.RenderOpen())
+        {
+            context.DrawRectangle(window.Background ?? Brushes.Black, null, new Rect(size));
+            context.DrawRectangle(new VisualBrush(visual) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left,
+                AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(size) }, null, new Rect(size));
+        }
+        var frame = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        frame.Render(background);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(frame));
+        using var output = File.Create(Path.Combine(root, name + ".png"));
+        png.Save(output);
+        log.Add($"{name} {width}x{height} | arranged {visual.ActualWidth:N0}x{visual.ActualHeight:N0} | {output.Length:N0} bytes");
+    }
+
+    private sealed class TraceFile(string path) : TextWriterTraceListener(path)
+    {
+        public override void WriteLine(string? message) { base.WriteLine(message); Flush(); }
+    }
+}

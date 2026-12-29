@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text.Json.Serialization;
+using BackgroundAutomationStudio.Infrastructure;
 
 namespace BackgroundAutomationStudio.Models;
 
@@ -20,10 +21,11 @@ public sealed class AutomationProject
     public ObservableCollection<AutomationFunction> Functions { get; set; } = [];
 }
 
-public sealed class AutomationFunction
+public sealed class AutomationFunction : ObservableObject
 {
+    private string _name = "New function";
     public Guid Id { get; set; } = Guid.NewGuid();
-    public string Name { get; set; } = "New function";
+    public string Name { get => _name; set => SetProperty(ref _name, value); }
     public ObservableCollection<AutomationAction> Actions { get; set; } = [];
     public AutomationFunction Clone() => new() { Id = Id, Name = Name, Actions = new(Actions.Select(action => action.Clone())) };
 }
@@ -70,6 +72,15 @@ public sealed record PlaybackRunOptions(
 
 public sealed class WindowTarget
 {
+    public uint? SteamAppId { get; set; }
+    public string? SteamTitle { get; set; }
+    public bool LaunchOnRun { get; set; }
+    public int SteamWarmupSeconds { get; set; } = 5;
+
+    // A file can describe an AppID. Only a fresh local Steam lookup can establish a binding.
+    [JsonIgnore] internal Func<IntPtr, bool>? VerifySteamWindow { get; set; }
+    [JsonIgnore] public bool IsSteam => SteamAppId.HasValue;
+
     // Client pixels exclude title bars and resize borders. Legacy workflows keep absolute pixels.
     public int ReferenceClientWidth { get; set; }
     public int ReferenceClientHeight { get; set; }
@@ -87,6 +98,6 @@ public sealed class WindowTarget
     public int RecordedHeight { get; set; }
     public long LastKnownHwnd { get; set; }
 
-    public string HwndDisplay => LastKnownHwnd == 0 ? "Not resolved" : $"0x{LastKnownHwnd:X16}";
-    public string LayoutDisplay => RecordedWidth <= 0 ? "Not captured" : $"X {RecordedX} - Y {RecordedY} - {RecordedWidth} x {RecordedHeight}";
+    [JsonIgnore] public string HwndDisplay => LastKnownHwnd == 0 ? "Not resolved" : $"0x{LastKnownHwnd:X16}";
+    [JsonIgnore] public string LayoutDisplay => RecordedWidth <= 0 ? "Not captured" : $"X {RecordedX} - Y {RecordedY} - {RecordedWidth} x {RecordedHeight}";
 }

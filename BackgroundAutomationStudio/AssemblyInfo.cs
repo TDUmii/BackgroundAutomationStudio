@@ -2,6 +2,8 @@ using System.Windows;
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("BackgroundAutomationStudio.Tests")]
+[assembly: InternalsVisibleTo("Studio.UiReview")]
+[assembly: InternalsVisibleTo("Studio.CaptureSoak")]
 
 [assembly:ThemeInfo(
     ResourceDictionaryLocation.None,            //where theme specific resource dictionaries are located

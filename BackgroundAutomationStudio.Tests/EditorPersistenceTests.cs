@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using BackgroundAutomationStudio.Models;
 using BackgroundAutomationStudio.Native;
 using BackgroundAutomationStudio.Services;
+using BackgroundAutomationStudio.Services.Steam;
 using BackgroundAutomationStudio.ViewModels;
 
 namespace BackgroundAutomationStudio.Tests;
@@ -130,7 +131,7 @@ public sealed class EditorPersistenceTests
 /// <summary>Runs real view-model commands on an isolated dispatcher without registering hooks or touching the desktop.</summary>
 internal static class EditorTest
 {
-    internal static Task Run(Func<MainViewModel, Dialogs, Runner, Task> check)
+    internal static Task Run(Func<MainViewModel, Dialogs, Runner, Task> check, ISteamGameService? steam = null)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
@@ -146,7 +147,7 @@ internal static class EditorTest
                     var dialogs = new Dialogs { Path = Path.Combine(root.FullName, "sample.json") };
                     var runner = new Runner();
                     using (var vm = new MainViewModel(windows, new(windows), new(windows), runner,
-                        new ScriptParser(), new ProjectService(), dialogs, new(windows)))
+                        new ScriptParser(), new ProjectService(), dialogs, new(windows), steam))
                         await check(vm, dialogs, runner);
                     done.TrySetResult();
                 }
@@ -170,6 +171,7 @@ internal static class EditorTest
         public List<string> Errors { get; } = [];
         public string? OpenProject() => Path;
         public string? SaveProject(string suggestedName) => Path;
+        public WindowTarget? SelectSteamGame(ISteamGameService steam, WindowTarget? previous) => null;
         public RecordChoice ChooseRecordMode() => RecordChoice.Append;
         public AutomationAction? EditAction(AutomationAction action, WindowTarget? target,
             IEnumerable<AutomationFunction>? functions = null, bool isNew = false) => action.Clone();
@@ -183,6 +185,8 @@ internal static class EditorTest
     {
         public List<IReadOnlyList<AutomationAction>> Runs { get; } = [];
         public IReadOnlyList<AutomationAction> LastActions => Runs.LastOrDefault() ?? [];
+        public List<PlaybackRunOptions> Schedules { get; } = [];
+        public int? FailStep { get; set; }
         public bool IsRunning => false;
         public bool IsPaused => false;
         public event EventHandler<AutomationAction?>? CurrentActionChanged;
@@ -190,7 +194,16 @@ internal static class EditorTest
         public Task RunAsync(WindowTarget target, IReadOnlyList<AutomationAction> actions, PlaybackRunOptions options, CancellationToken cancellationToken = default)
         {
             Runs.Add(actions);
-            CurrentActionChanged?.Invoke(this, actions.FirstOrDefault());
+            Schedules.Add(options);
+            for (var index = 0; index < actions.Count; index++)
+            {
+                CurrentActionChanged?.Invoke(this, actions[index]);
+                if (FailStep == index + 1)
+                {
+                    CurrentActionChanged?.Invoke(this, null);
+                    throw new InvalidOperationException("Fixture action failed");
+                }
+            }
             StatusChanged?.Invoke(this, "test");
             CurrentActionChanged?.Invoke(this, null);
             return Task.CompletedTask;

@@ -13,7 +13,7 @@ public sealed record SteamAttachResult(SteamGame Game, WindowTarget Target, bool
 /// Only the installation catalog supplies paths. A project can request an installed AppID,
 /// never a command line, executable path, or arbitrary protocol URL.
 /// </summary>
-public sealed class SteamGameService
+public sealed class SteamGameService : ISteamGameService
 {
     private const int StableSamples = 4;
     private readonly Func<CancellationToken, IReadOnlyList<SteamGame>> _discover;
@@ -118,7 +118,7 @@ public sealed class SteamGameService
 
     private sealed class StableWindow
     {
-        private (long Handle, int Pid, string Class, int Width, int Height)? _previous;
+        private (long Handle, int Pid, string Class, int Width, int Height, int ClientWidth, int ClientHeight)? _previous;
         private int _samples;
 
         public bool Observe(WindowTarget? target)
@@ -130,7 +130,8 @@ public sealed class SteamGameService
                 return false;
             }
             // Loading captions and frame counters change even on the same game window.
-            var identity = (target.LastKnownHwnd, target.ProcessId, target.WindowClassName, target.RecordedWidth, target.RecordedHeight);
+            var identity = (target.LastKnownHwnd, target.ProcessId, target.WindowClassName, target.RecordedWidth, target.RecordedHeight,
+                target.ReferenceClientWidth, target.ReferenceClientHeight);
             _samples = _previous == identity ? _samples + 1 : 1;
             _previous = identity;
             return _samples >= StableSamples;

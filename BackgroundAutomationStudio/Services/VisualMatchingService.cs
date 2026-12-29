@@ -27,6 +27,25 @@ public sealed class VisualMatchingService : IVisualMatchingService
 {
     private static readonly double[] Scales = [1.0, 0.9, 1.1, 0.8, 1.2];
 
+    internal static void ValidateTemplateFit(int templateWidth, int templateHeight, double scaleX, double scaleY,
+        int searchWidth, int searchHeight)
+    {
+        foreach (var scale in Scales)
+            if (Math.Max(1, Math.Round(templateWidth * scaleX * scale)) <= searchWidth &&
+                Math.Max(1, Math.Round(templateHeight * scaleY * scale)) <= searchHeight) return;
+        throw TemplateTooLarge();
+    }
+
+    internal static void ValidateColorArea(int minimumPixels, int searchWidth, int searchHeight)
+    {
+        if ((long)searchWidth * searchHeight < minimumPixels)
+            throw new InvalidOperationException(L("The minimum color area exceeds the search region. Lower the pixel count or enlarge the region.",
+                "Số điểm màu tối thiểu lớn hơn diện tích vùng quét. Hãy giảm số điểm hoặc mở rộng vùng quét."));
+    }
+
+    private static InvalidOperationException TemplateTooLarge() => new(L("The image template does not fit the search region.",
+        "Ảnh mẫu lớn hơn vùng quét. Hãy mở rộng vùng quét hoặc chọn ảnh nhỏ hơn."));
+
     public VisualMatchResult Find(IntPtr hwnd, byte[] templatePng, int regionX, int regionY, int regionWidth, int regionHeight, double threshold) =>
         Find(hwnd, templatePng, regionX, regionY, regionWidth, regionHeight, threshold, CancellationToken.None);
 
@@ -63,6 +82,7 @@ public sealed class VisualMatchingService : IVisualMatchingService
         if (!ColorScanAction.TryParseColor(colorHex, out var red, out var green, out var blue))
             throw new InvalidOperationException(L("Color must use #RRGGBB.", "Màu phải có dạng #RRGGBB."));
         var region = Region(frame.Width, frame.Height, regionX, regionY, regionWidth, regionHeight);
+        ValidateColorArea(minimumPixels, region.Width, region.Height);
         using var search = new Mat(frame, region);
         var t = Math.Clamp(tolerance, 0, 255);
         using var mask = search.InRange(new Scalar(blue - t, green - t, red - t), new Scalar(blue + t, green + t, red + t));
@@ -165,9 +185,7 @@ public sealed class VisualMatchingService : IVisualMatchingService
             if (result.Similarity > best.Similarity) best = result;
             if (best.Similarity == 1) break;
         }
-        if (sizes.Count == 0)
-            throw new InvalidOperationException(L("The image template does not fit the search region.",
-                "Ảnh mẫu lớn hơn vùng quét. Hãy mở rộng vùng quét hoặc chọn ảnh nhỏ hơn."));
+        if (sizes.Count == 0) throw TemplateTooLarge();
         return best;
     }
 

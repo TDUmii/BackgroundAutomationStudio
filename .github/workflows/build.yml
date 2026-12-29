@@ -34,3 +34,9 @@ jobs:
 
       - name: Check the desktop verifier without desktop input
         run: dotnet run --project .\tools\Studio.DesktopChecks\Studio.DesktopChecks.csproj -c Release -- --headless
+
+      - name: Verify synthetic capture frames and cancellation
+        run: dotnet run --project .\tools\Studio.CaptureSoak\Studio.CaptureSoak.csproj -c Release -- --headless --iterations 120 --seed 42
+
+      - name: Render English and Vietnamese windows without registering input hooks
+        run: dotnet run --project .\tools\Studio.UiReview\Studio.UiReview.csproj -c Release -- .\artifacts\ui-review

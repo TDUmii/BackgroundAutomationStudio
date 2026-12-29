@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -18,6 +20,8 @@ public partial class MainWindow : Window
     private readonly SettingsService _settings;
     private readonly GlobalHotkeyService _runHotkey = new(0xB451);
     private readonly GlobalHotkeyService _pauseHotkey = new(0xB452);
+    private readonly GlobalHotkeyService _recordHotkey = new(0xB453);
+    private AutomationAction? _dragSource;
     private Point _dragStart; private bool _allowClose; private bool _closePromptInProgress;
     private IInputElement? _functionPanelOpener;
     private Border? _blockPalette;
@@ -27,6 +31,8 @@ public partial class MainWindow : Window
     {
         _settings = settings;
         InitializeComponent();
+        Width = Math.Max(MinWidth, Math.Min(Width, SystemParameters.WorkArea.Width));
+        Height = Math.Max(MinHeight, Math.Min(Height, SystemParameters.WorkArea.Height));
         DataContext = viewModel;
         FunctionPanel.IsVisibleChanged += FunctionPanel_IsVisibleChanged;
         AddColorActionsToMenu(viewModel);
@@ -37,10 +43,31 @@ public partial class MainWindow : Window
         PinButton.ToolTip = LocalizationService.Get(Topmost ? "UnpinWindow" : "PinWindow");
         AutomationProperties.SetName(PinButton, LocalizationService.Get(Topmost ? "UnpinWindow" : "PinWindow"));
         UpdateHotkeyLabel();
-        UpdatePlaybackModeIndicator();
-        _runHotkey.Pressed += (_, _) => Dispatcher.Invoke(viewModel.ToggleRunFromHotkey);
-        _pauseHotkey.Pressed += (_, _) => Dispatcher.Invoke(viewModel.TogglePauseFromHotkey);
+        _runHotkey.Pressed += (_, _) =>
+        {
+            if (viewModel.IsRunning || viewModel.IsRecording || CanStartFromShortcut())
+                viewModel.ToggleRunFromHotkey();
+        };
+        _pauseHotkey.Pressed += (_, _) =>
+        {
+            if (viewModel.IsRunning) viewModel.TogglePauseFromHotkey();
+        };
+        _recordHotkey.Pressed += (_, _) =>
+        {
+            if (viewModel.IsRecording || CanStartFromShortcut()) viewModel.ToggleRecordingFromHotkey();
+        };
     }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowEnabled(IntPtr hwnd);
+
+    // ShowDialog and native message boxes disable the owner outside WPF's IsEnabled property.
+    private bool CanStartFromShortcut() => !_allowClose && !_closePromptInProgress && IsEnabled &&
+        IsWindowEnabled(new WindowInteropHelper(this).Handle) &&
+        !OwnedWindows.Cast<Window>().Any(window => window.IsVisible && window.ShowActivated);
+
+    private void ViewLog_Click(object sender, RoutedEventArgs e) => LogTab.IsSelected = true;
 
     private void BuildBlockPalette(MainViewModel viewModel)
     {
@@ -86,7 +113,7 @@ public partial class MainWindow : Window
         palette.Child = scroller;
         _blockPalette = palette;
         host.Children.Add(palette);
-        WorkflowList.Margin = _blockPaletteVisible ? new Thickness(palette.Width + 14, 0, 0, 0) : new Thickness(0);
+        EmptyWorkflow.Margin = WorkflowList.Margin = _blockPaletteVisible ? new Thickness(palette.Width + 14, 0, 0, 0) : new Thickness(0);
     }
 
     private void ActionBlocksButton_Click(object sender, RoutedEventArgs e)
@@ -94,7 +121,7 @@ public partial class MainWindow : Window
         if (_blockPalette is null) return;
         _blockPaletteVisible = !_blockPaletteVisible;
         _blockPalette.Visibility = _blockPaletteVisible ? Visibility.Visible : Visibility.Collapsed;
-        WorkflowList.Margin = _blockPaletteVisible ? new Thickness(_blockPalette.Width + 14, 0, 0, 0) : new Thickness(0);
+        EmptyWorkflow.Margin = WorkflowList.Margin = _blockPaletteVisible ? new Thickness(_blockPalette.Width + 14, 0, 0, 0) : new Thickness(0);
         UpdateBlockPaletteButton();
     }
 
@@ -184,9 +211,15 @@ public partial class MainWindow : Window
 
     private void PinButton_Click(object sender, RoutedEventArgs e)
     {
-        Topmost = !Topmost;
-        _settings.Current.AlwaysOnTop = Topmost;
-        _settings.Save(_settings.Current);
+        _settings.Current.AlwaysOnTop = !Topmost;
+        try { _settings.Save(_settings.Current); }
+        catch (Exception error)
+        {
+            _settings.Current.AlwaysOnTop = Topmost;
+            SettingsError(error);
+            return;
+        }
+        Topmost = _settings.Current.AlwaysOnTop;
         PinButton.Tag = Topmost;
         PinButton.ToolTip = LocalizationService.Get(Topmost ? "UnpinWindow" : "PinWindow");
         AutomationProperties.SetName(PinButton, LocalizationService.Get(Topmost ? "UnpinWindow" : "PinWindow"));
@@ -215,13 +248,16 @@ public partial class MainWindow : Window
 
     private void ShowSettings()
     {
+        if (DataContext is not MainViewModel { IsIdle: true }) return;
         var dialog = new SettingsWindow(_settings.Current) { Owner = this };
         _runHotkey.Unregister();
         _pauseHotkey.Unregister();
+        _recordHotkey.Unregister();
         try
         {
             if (dialog.ShowDialog() != true || dialog.Result is null) return;
-            _settings.Save(dialog.Result);
+            try { _settings.Save(dialog.Result); }
+            catch (Exception error) { SettingsError(error); return; }
             LocalizationService.Apply(dialog.Result.Language);
             if (DataContext is MainViewModel vm)
             {
@@ -230,7 +266,6 @@ public partial class MainWindow : Window
             }
             UpdateBlockPaletteButton();
             UpdateHotkeyLabel();
-            UpdatePlaybackModeIndicator();
             UpdateTitleBarTooltips();
         }
         finally
@@ -239,22 +274,37 @@ public partial class MainWindow : Window
         }
     }
 
+    private void SettingsError(Exception error) =>
+        MessageBox.Show(this, error.Message, LocalizationService.Get("SettingsTitle"), MessageBoxButton.OK, MessageBoxImage.Error);
+
     private void RegisterHotkey(bool silent)
     {
-        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-        var runRegistered = _runHotkey.Register(hwnd, _settings.Current.RunHotkey);
-        var pauseRegistered = _pauseHotkey.Register(hwnd, _settings.Current.PauseHotkey);
-        if (runRegistered && pauseRegistered) return;
-        if (!silent) MessageBox.Show(LocalizationService.Language == "vi" ? "Một phím tắt đang được ứng dụng khác sử dụng. Hãy chọn tổ hợp khác." : "One shortcut is already used by another application. Choose a different shortcut.", LocalizationService.Get("SettingsTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+        var hwnd = new WindowInteropHelper(this).Handle;
+        var run = _runHotkey.Register(hwnd, _settings.Current.RunHotkey);
+        var pause = _pauseHotkey.Register(hwnd, _settings.Current.PauseHotkey);
+        var record = _recordHotkey.Register(hwnd, _settings.Current.RecordHotkey);
+        if (DataContext is MainViewModel vm) vm.SetShortcutAvailability(run, pause, record);
+        UpdateHotkeyLabel(run, pause, record);
+        if (!silent && (!run || !pause || !record))
+            MessageBox.Show(this, HotkeyButton.ToolTip.ToString(), LocalizationService.Get("HotkeyUnavailable"),
+                MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
-    private void UpdateHotkeyLabel() => HotkeyText.Text = $"{LocalizationService.Get("RunStopShort")}: {_settings.Current.RunHotkey}  ·  {LocalizationService.Get("PauseShort")}: {_settings.Current.PauseHotkey}";
-    private void UpdatePlaybackModeIndicator()
+    private void UpdateHotkeyLabel(bool run = true, bool pause = true, bool record = true)
     {
-        var mode = PlaybackModes.Normalize(_settings.Current.PlaybackMode);
-        PlaybackModeText.Text = $"{LocalizationService.Get("EngineActive")} {PlaybackModes.GetIndex(mode)} · {LocalizationService.Get(PlaybackModes.GetResourceKey(mode))}";
-        PlaybackModeText.ToolTip = LocalizationService.Get("PlaybackModeHelp");
+        var settings = _settings.Current;
+        static string Line(string label, string key, bool registered) =>
+            $"{LocalizationService.Get(label)}   {key}" + (registered ? "" : $"  ({LocalizationService.Get("HotkeyUnavailable")})");
+        var ready = run && pause && record;
+        HotkeyText.Text = ready ? Line("RunStopShort", settings.RunHotkey, run) : LocalizationService.Get("HotkeyUnavailable");
+        HotkeyText.Foreground = ready ? (Brush)FindResource("TextPrimary") : new SolidColorBrush(Color.FromRgb(255, 184, 190));
+        HotkeyButton.ToolTip = string.Join(Environment.NewLine, Line("RunStopShort", settings.RunHotkey, run),
+            Line("PauseShort", settings.PauseHotkey, pause), Line("RecordHotkey", settings.RecordHotkey, record));
+        RunButton.ToolTip = run ? HotkeyButton.ToolTip : LocalizationService.Get("HotkeyUnavailable");
+        RecordButton.ToolTip = Line("RecordHotkey", settings.RecordHotkey, record);
+        AutomationProperties.SetName(HotkeyButton, HotkeyButton.ToolTip.ToString());
     }
+
     private void UpdateTitleBarTooltips()
     {
         PinButton.ToolTip = LocalizationService.Get(Topmost ? "UnpinWindow" : "PinWindow");
@@ -262,17 +312,53 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(PinButton, LocalizationService.Get(Topmost ? "UnpinWindow" : "PinWindow"));
         AutomationProperties.SetName(MaximizeButton, LocalizationService.Get(WindowState == WindowState.Maximized ? "RestoreWindow" : "MaximizeWindow"));
     }
-    private void WorkflowList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) => _dragStart = e.GetPosition(null);
-    private void WorkflowList_MouseMove(object sender, MouseEventArgs e) { var point = e.GetPosition(null); if (e.LeftButton != MouseButtonState.Pressed || Math.Abs(point.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(point.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return; var item = FindAncestor<ListBoxItem>((DependencyObject)e.OriginalSource); if (item?.DataContext is AutomationAction action) DragDrop.DoDragDrop(item, action, DragDropEffects.Move); }
+    private void WorkflowList_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<ListBoxItem>((DependencyObject)e.OriginalSource) is { } item)
+        {
+            item.IsSelected = true;
+            item.Focus();
+        }
+    }
+
+    private void WorkflowList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var source = (DependencyObject)e.OriginalSource;
+        _dragSource = FindAncestor<ButtonBase>(source) == null
+            ? FindAncestor<ListBoxItem>(source)?.DataContext as AutomationAction : null;
+        _dragStart = e.GetPosition(null);
+    }
+
+    private void WorkflowList_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed) { _dragSource = null; return; }
+        if (_dragSource == null || DataContext is not MainViewModel { CanEditWorkflow: true }) return;
+        var point = e.GetPosition(null);
+        if (Math.Abs(point.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(point.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        var action = _dragSource;
+        _dragSource = null;
+        DragDrop.DoDragDrop(WorkflowList, action, DragDropEffects.Move);
+    }
+
     private void WorkflowList_Drop(object sender, DragEventArgs e)
     {
-        if (DataContext is not MainViewModel vm) return;
+        if (DataContext is not MainViewModel { CanEditWorkflow: true } vm) return;
         var targetItem = FindAncestor<ListBoxItem>((DependencyObject)e.OriginalSource);
         var targetIndex = targetItem?.DataContext is AutomationAction target ? vm.Actions.IndexOf(target) : vm.Actions.Count;
-        if (e.Data.GetData(typeof(AutomationAction)) is AutomationAction source) vm.MoveAction(vm.Actions.IndexOf(source), Math.Clamp(targetIndex, 0, Math.Max(0, vm.Actions.Count - 1)));
-        else if (e.Data.GetData(DataFormats.StringFormat) is string data && data.StartsWith("ActionType:", StringComparison.Ordinal)) vm.AddActionAt(data[11..], targetIndex);
+        if (e.Data.GetData(typeof(AutomationAction)) is AutomationAction source)
+            vm.MoveAction(vm.Actions.IndexOf(source), Math.Clamp(targetIndex, 0, Math.Max(0, vm.Actions.Count - 1)));
+        else if (e.Data.GetData(DataFormats.StringFormat) is string data && data.StartsWith("ActionType:", StringComparison.Ordinal))
+            vm.AddActionAt(data[11..], targetIndex);
     }
-    private void WorkflowList_MouseDoubleClick(object sender, MouseButtonEventArgs e) { if (DataContext is MainViewModel vm && vm.EditCommand.CanExecute(null)) vm.EditCommand.Execute(null); }
+
+    private void WorkflowList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<ListBoxItem>((DependencyObject)e.OriginalSource) == null ||
+            FindAncestor<ButtonBase>((DependencyObject)e.OriginalSource) != null) return;
+        if (DataContext is MainViewModel vm && vm.EditCommand.CanExecute(null)) vm.EditCommand.Execute(null);
+    }
+
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (DataContext is not MainViewModel vm) return;
@@ -313,37 +399,26 @@ public partial class MainWindow : Window
     private async void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (_allowClose || DataContext is not MainViewModel vm) return;
-        if (_closePromptInProgress)
-        {
-            e.Cancel = true;
-            return;
-        }
-        if (!vm.IsModified)
-        {
-            _allowClose = true;
-            DisposeHotkeys();
-            return;
-        }
-
         e.Cancel = true;
+        if (_closePromptInProgress) return;
         _closePromptInProgress = true;
         try
         {
+            await vm.StopBeforeCloseAsync();
             if (!await vm.TryCloseAsync()) return;
             _allowClose = true;
             DisposeHotkeys();
-            Close();
+            // Closing may run synchronously when nothing needs saving. Defer the second close.
+            _ = Dispatcher.BeginInvoke(new Action(Close));
         }
-        finally
-        {
-            _closePromptInProgress = false;
-        }
+        finally { _closePromptInProgress = false; }
     }
 
     private void DisposeHotkeys()
     {
         _runHotkey.Dispose();
         _pauseHotkey.Dispose();
+        _recordHotkey.Dispose();
     }
     private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject { while (current is not null) { if (current is T found) return found; current = VisualTreeHelper.GetParent(current); } return null; }
 }

@@ -47,6 +47,10 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
 
         var hwnd = _windowManager.Resolve(target);
         var window = PlaybackWindow.Bind(hwnd);
+        if (target.IsSteam && (target.ProcessId != window.ProcessId || target.LastKnownHwnd != hwnd.ToInt64() ||
+                               target.VerifySteamWindow?.Invoke(hwnd) != true))
+            throw new InvalidOperationException(L("The Steam target changed. Reconnect before running.",
+                "Cửa sổ game Steam đã thay đổi. Hãy kết nối lại trước khi chạy."));
         var repeatMode = RepeatModes.Normalize(options.Mode);
         var repeatCount = Math.Clamp(options.RepeatCount, 1, 1_000_000);
         var playbackMode = PlaybackModes.Normalize(_playbackModeProvider());
@@ -80,6 +84,20 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             try
             {
                 await PrepareTargetAsync(window, gameForeground, gameBackground, activationShield, token);
+                if (enabled.Any(step => step is PointerAction or DragAction or ImageScanAction or ColorScanAction))
+                {
+                    // Restoration or a foreground activation can resize a game. Check the
+                    // resulting client before sending even the first key in a mixed workflow.
+                    await WaitUntilReady(token);
+                    var size = ClientGeometry.ReadSize(hwnd);
+                    if (enabled.Length > 1000 || enabled.Any(step => step is ImageScanAction))
+                        await Task.Run(() => WorkflowPreflight.Validate(enabled, target, size, token), token);
+                    else WorkflowPreflight.Validate(enabled, target, size, token);
+                    window.EnsureAvailable();
+                    if (ClientGeometry.ReadSize(hwnd) != size)
+                        throw new InvalidOperationException(L("The game resized during validation. Wait for it to settle and try again.",
+                            "Game đã đổi kích thước khi kiểm tra. Hãy chờ cửa sổ ổn định rồi chạy lại."));
+                }
                 var lastYield = Stopwatch.GetTimestamp();
                 AutomationAction? lastGamePress = null;
                 long releasedAt = 0;

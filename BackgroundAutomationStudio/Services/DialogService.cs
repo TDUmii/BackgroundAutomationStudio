@@ -3,6 +3,7 @@ using System.IO;
 using Microsoft.Win32;
 using BackgroundAutomationStudio.Models;
 using BackgroundAutomationStudio.Views;
+using BackgroundAutomationStudio.Services.Steam;
 
 namespace BackgroundAutomationStudio.Services;
 
@@ -10,6 +11,7 @@ public interface IDialogService
 {
     string? OpenProject();
     string? SaveProject(string suggestedName);
+    WindowTarget? SelectSteamGame(ISteamGameService steam, WindowTarget? previous);
     RecordChoice ChooseRecordMode();
     AutomationAction? EditAction(AutomationAction action, WindowTarget? target, IEnumerable<AutomationFunction>? functions = null, bool isNew = false);
     IReadOnlyList<AutomationFunction>? ManageFunctions(IEnumerable<AutomationFunction> functions, IEnumerable<AutomationAction> workflowActions);
@@ -21,24 +23,29 @@ public enum RecordChoice { Cancel, Replace, Append }
 
 public sealed class DialogService(WindowPickerService picker, IWindowManager windowManager) : IDialogService
 {
+    public WindowTarget? SelectSteamGame(ISteamGameService steam, WindowTarget? previous)
+    {
+        var dialog = new SteamLibraryWindow(steam, previous) { Owner = Application.Current.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Result : null;
+    }
+
     public string? OpenProject()
     {
-        var dialog = new OpenFileDialog { Title = LocalizationService.Get("OpenProjectDialog"), Filter = "Automation project (*.json)|*.json|All files (*.*)|*.*" };
-        return dialog.ShowDialog() == true ? dialog.FileName : null;
+        var dialog = new OpenFileDialog { Title = LocalizationService.Get("OpenProjectDialog"), Filter = LocalizationService.Get("ProjectFilter") + "|" + LocalizationService.Get("AllFilesFilter") };
+        return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
     }
 
     public string? SaveProject(string suggestedName)
     {
-        var dialog = new SaveFileDialog { Title = LocalizationService.Get("SaveProjectDialog"), Filter = "Automation project (*.json)|*.json", DefaultExt = ".json", AddExtension = true, FileName = Sanitize(suggestedName) };
-        return dialog.ShowDialog() == true ? dialog.FileName : null;
+        var dialog = new SaveFileDialog { Title = LocalizationService.Get("SaveProjectDialog"), Filter = LocalizationService.Get("ProjectFilter"), DefaultExt = ".json", AddExtension = true, FileName = Sanitize(suggestedName) };
+        return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
     }
 
-    public RecordChoice ChooseRecordMode() => MessageBox.Show("The workflow already contains actions.\n\nYes: replace it with this recording\nNo: append this recording\nCancel: keep the workflow unchanged", "Record workflow", MessageBoxButton.YesNoCancel, MessageBoxImage.Question) switch
+    public RecordChoice ChooseRecordMode()
     {
-        MessageBoxResult.Yes => RecordChoice.Replace,
-        MessageBoxResult.No => RecordChoice.Append,
-        _ => RecordChoice.Cancel
-    };
+        var dialog = new RecordChoiceWindow { Owner = Application.Current.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Result : RecordChoice.Cancel;
+    }
 
     public AutomationAction? EditAction(AutomationAction action, WindowTarget? target, IEnumerable<AutomationFunction>? functions = null, bool isNew = false)
     {
@@ -68,8 +75,8 @@ public sealed class DialogService(WindowPickerService picker, IWindowManager win
         return dialog.ShowDialog() == true ? dialog.Result : null;
     }
 
-    public void Info(string title, string message) => MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Information);
-    public void Error(string title, string message) => MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Error);
+    public void Info(string title, string message) => MessageBox.Show(Application.Current.MainWindow, message, title, MessageBoxButton.OK, MessageBoxImage.Information);
+    public void Error(string title, string message) => MessageBox.Show(Application.Current.MainWindow, message, title, MessageBoxButton.OK, MessageBoxImage.Error);
 
     private static string Sanitize(string name)
     {

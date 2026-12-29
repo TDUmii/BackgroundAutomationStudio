@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Automation;
 using System.Windows.Input;
-using System.Windows.Threading;
 using BackgroundAutomationStudio.Models;
 using BackgroundAutomationStudio.Services;
 
@@ -18,6 +17,8 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         WindowAppearance.EnableDarkTitleBar(this);
         _original = settings;
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height - 36);
+        RecordHotkeyBox.Text = settings.RecordHotkey;
         HotkeyBox.Text = settings.RunHotkey;
         PauseHotkeyBox.Text = settings.PauseHotkey;
         GamePressDurationBox.Text = AppSettings.NormalizeGamePressDuration(settings.GamePressDurationMilliseconds).ToString();
@@ -35,17 +36,6 @@ public partial class SettingsWindow : Window
     }
 
     private void LanguageChoice_Checked(object sender, RoutedEventArgs e) => UpdateLanguageHelp();
-
-    private void SettingsWindow_Loaded(object sender, RoutedEventArgs e) => BringSelectedModeIntoView();
-
-    private void BringSelectedModeIntoView()
-    {
-        var selected = new[] { AutomaticRadio, GameForegroundRadio, GameBackgroundRadio, UiAutomationRadio, Win32Radio }.FirstOrDefault(choice => choice.IsChecked == true);
-        if (selected is not null)
-        {
-            Dispatcher.BeginInvoke(new Action(selected.BringIntoView), DispatcherPriority.ContextIdle);
-        }
-    }
 
     private void SettingsWindow_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
@@ -77,7 +67,7 @@ public partial class SettingsWindow : Window
         if (!string.IsNullOrEmpty(text) && sender is TextBox box)
         {
             box.Text = text;
-            if (box == PauseHotkeyBox) PauseHotkeyError.Visibility = Visibility.Collapsed; else HotkeyError.Visibility = Visibility.Collapsed;
+            PauseHotkeyError.Visibility = HotkeyError.Visibility = RecordHotkeyError.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -95,7 +85,17 @@ public partial class SettingsWindow : Window
             PauseHotkeyError.Visibility = Visibility.Visible;
             return;
         }
-        if (string.Equals(HotkeyBox.Text, PauseHotkeyBox.Text, StringComparison.OrdinalIgnoreCase))
+        if (!HotkeyParser.TryParse(RecordHotkeyBox.Text, out _, out _) ||
+            HotkeyParser.SameShortcut(RecordHotkeyBox.Text, HotkeyBox.Text) ||
+            HotkeyParser.SameShortcut(RecordHotkeyBox.Text, PauseHotkeyBox.Text))
+        {
+            RecordHotkeyError.Text = VietnameseRadio.IsChecked == true
+                ? "Chọn một phím tắt riêng để ghi." : "Pick a distinct recording shortcut.";
+            RecordHotkeyError.Visibility = Visibility.Visible;
+            RecordHotkeyBox.Focus();
+            return;
+        }
+        if (HotkeyParser.SameShortcut(HotkeyBox.Text, PauseHotkeyBox.Text))
         {
             PauseHotkeyError.Text = VietnameseRadio.IsChecked == true ? "Hai chức năng cần hai phím tắt khác nhau." : "Run/Stop and Pause/Resume need different shortcuts.";
             PauseHotkeyError.Visibility = Visibility.Visible;
@@ -117,6 +117,7 @@ public partial class SettingsWindow : Window
         Result = new AppSettings
         {
             Language = VietnameseRadio.IsChecked == true ? "vi" : "en",
+            RecordHotkey = RecordHotkeyBox.Text,
             RunHotkey = HotkeyBox.Text,
             PauseHotkey = PauseHotkeyBox.Text,
             AlwaysOnTop = _original.AlwaysOnTop,

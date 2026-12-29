@@ -22,15 +22,44 @@ internal static class ProjectIntegrity
             var reader = new Utf8JsonReader(json, new JsonReaderOptions { MaxDepth = ProjectService.JsonOptions.MaxDepth });
             var containers = 0;
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var fields = new HashSet<string>?[ProjectService.JsonOptions.MaxDepth + 1];
+            fields[1] = names;
+            var validateRegionValue = false;
             var ticks = 0;
             while (reader.Read())
             {
                 if ((++ticks & 4095) == 0) token.ThrowIfCancellationRequested();
                 if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray or JsonTokenType.Null &&
                     ++containers > MaximumActions + 2 * MaximumFunctions + 16) throw TooManySteps();
-                if (reader is { TokenType: JsonTokenType.PropertyName, CurrentDepth: 1 } &&
-                    (names.Count > 128 || reader.ValueSpan.Length > 512 || !names.Add(reader.GetString()!)))
-                    throw Invalid("Invalid or duplicate project fields.", "Dự án có trường không hợp lệ hoặc bị trùng.");
+                if (validateRegionValue)
+                {
+                    if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out var dimension) || dimension < 0)
+                        throw Invalid("Search coordinates and sizes must be nonnegative integers.",
+                            "Vị trí và kích thước vùng quét phải là số nguyên không âm.");
+                    validateRegionValue = false;
+                }
+                if (reader.TokenType == JsonTokenType.StartObject)
+                {
+                    // The serializer accepts case-insensitive keys and uses the last value.
+                    // Don't silently change a target, permission to launch, or an action.
+                    var depth = reader.CurrentDepth + 1;
+                    if (depth >= fields.Length) throw Invalid("Project nesting is too deep.", "Dự án lồng quá nhiều cấp.");
+                    (fields[depth] ??= new(StringComparer.OrdinalIgnoreCase)).Clear();
+                }
+                else if (reader.TokenType == JsonTokenType.PropertyName)
+                {
+                    var keys = fields[reader.CurrentDepth]!;
+                    if (keys.Count >= 128 || reader.ValueSpan.Length > 512)
+                        throw Invalid("Too many or oversized project fields.", "Dự án có quá nhiều trường hoặc tên trường quá dài.");
+                    var name = reader.GetString()!;
+                    if (!keys.Add(name))
+                        throw Invalid("Invalid or duplicate project fields.", "Dự án có trường không hợp lệ hoặc bị trùng.");
+                    // Model setters clamp numeric edits for the UI. A negative rectangle in a
+                    // project must never be clamped to the full-window sentinel (0, 0).
+                    validateRegionValue = name.StartsWith("region", StringComparison.OrdinalIgnoreCase) &&
+                        (name.Equals("regionX", StringComparison.OrdinalIgnoreCase) || name.Equals("regionY", StringComparison.OrdinalIgnoreCase) ||
+                         name.Equals("regionWidth", StringComparison.OrdinalIgnoreCase) || name.Equals("regionHeight", StringComparison.OrdinalIgnoreCase));
+                }
             }
             if (!names.Contains("version") && !names.Contains("actions") && !names.Contains("functions"))
                 throw Invalid("This file is not a Studio project.", "Tệp này không phải dự án của Studio.");
@@ -58,6 +87,16 @@ internal static class ProjectIntegrity
         token.ThrowIfCancellationRequested();
         if (project.Version != 1) throw Invalid($"Project version {project.Version} is not supported.",
             $"Chưa hỗ trợ phiên bản dự án {project.Version}.");
+        if (project.Target is { } target)
+        {
+            if (target.SteamAppId == 0 || target.SteamTitle is { Length: > 512 } || target.SteamTitle?.Any(char.IsControl) == true)
+                throw Invalid("Invalid Steam title or AppID.", "Tên hoặc AppID của Steam không hợp lệ.");
+            if (target.SteamWarmupSeconds is < 0 or > 600)
+                throw Invalid("Steam startup delay must be 0 to 600 seconds.", "Thời gian chờ khởi động Steam phải từ 0 đến 600 giây.");
+            if (target.ScaleToClient && (!target.HasReferenceSize || target.ReferenceClientWidth > 65535 ||
+                                        target.ReferenceClientHeight > 65535))
+                throw Invalid("Invalid reference client size.", "Kích thước vùng nội dung gốc không hợp lệ.");
+        }
         if (project.Actions == null || project.Functions == null || project.Functions.Count > MaximumFunctions)
             throw Invalid("Missing workflow or too many functions.", "Thiếu quy trình hoặc dự án có quá nhiều hàm.");
         if (forSaving)
@@ -103,6 +142,17 @@ internal static class ProjectIntegrity
         if (string.IsNullOrWhiteSpace(project.Name)) project.Name = "Untitled Project";
         if (project.Target is { } target)
         {
+            if (target.IsSteam)
+            {
+                target.LastKnownHwnd = 0;
+                target.ProcessId = 0;
+                target.SteamTitle = target.SteamTitle?.Trim();
+            }
+            else
+            {
+                target.SteamTitle = null;
+                target.LaunchOnRun = false;
+            }
             target.ProcessName ??= string.Empty;
             target.WindowTitle ??= string.Empty;
             target.WindowClassName ??= string.Empty;

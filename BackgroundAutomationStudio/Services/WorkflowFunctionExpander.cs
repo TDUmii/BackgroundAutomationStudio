@@ -2,6 +2,8 @@ using BackgroundAutomationStudio.Models;
 
 namespace BackgroundAutomationStudio.Services;
 
+public sealed record WorkflowPlan(IReadOnlyList<AutomationAction> Steps, IReadOnlyList<AutomationAction> SourceRows);
+
 public static class WorkflowFunctionExpander
 {
     // Limit traversal as well as output. A DAG of CALLs can do exponential work while
@@ -10,6 +12,21 @@ public static class WorkflowFunctionExpander
 
     public static IReadOnlyList<AutomationAction> Expand(IEnumerable<AutomationAction> actions, IEnumerable<AutomationFunction> functions) =>
         ExpandWithCatalog(actions, new WorkflowFunctionCatalog(functions));
+
+    public static WorkflowPlan Plan(IEnumerable<AutomationAction> actions, IEnumerable<AutomationFunction> functions)
+    {
+        var catalog = new WorkflowFunctionCatalog(functions);
+        var steps = new List<AutomationAction>();
+        var rows = new List<AutomationAction>();
+        var remaining = MaximumVisitedSteps;
+        var stack = new HashSet<Guid>();
+        foreach (var row in actions)
+        {
+            ExpandInto([row], catalog, steps, stack, ref remaining);
+            while (rows.Count < steps.Count) rows.Add(row);
+        }
+        return new WorkflowPlan(steps, rows);
+    }
 
     internal static IReadOnlyList<AutomationAction> ExpandWithCatalog(IEnumerable<AutomationAction> actions, WorkflowFunctionCatalog catalog)
     {
