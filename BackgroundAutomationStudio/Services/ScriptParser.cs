@@ -1,73 +1,60 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 using BackgroundAutomationStudio.Models;
 
 namespace BackgroundAutomationStudio.Services;
 
-public sealed partial class ScriptParser
+public sealed class ScriptParser
 {
-    [GeneratedRegex("^TYPE\\s+\"((?:\\\\.|[^\"\\\\])*)\"$", RegexOptions.IgnoreCase)]
-    private static partial Regex TypeRegex();
-    [GeneratedRegex("^CALL\\s+\"((?:\\\\.|[^\"\\\\])*)\"$", RegexOptions.IgnoreCase)]
-    private static partial Regex CallRegex();
-    [GeneratedRegex("^WAIT_IMAGE\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(APPEAR|DISAPPEAR)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+\"((?:\\\\.|[^\"\\\\])*)\"\\s+([A-Za-z0-9+/=]+)$", RegexOptions.IgnoreCase)]
-    private static partial Regex WaitImageRegex();
-    [GeneratedRegex("^CLICK_IMAGE\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(LEFT|RIGHT)\\s+(-?\\d+)\\s+(-?\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+\"((?:\\\\.|[^\"\\\\])*)\"\\s+([A-Za-z0-9+/=]+)$", RegexOptions.IgnoreCase)]
-    private static partial Regex ClickImageRegex();
+    public ScriptParseResult Parse(string? script) => Parse(script, LocalizationService.Language);
 
-    public ScriptParseResult Parse(string? script)
+    internal ScriptParseResult Parse(string? script, string language)
     {
+        var vi = string.Equals(language, "vi", StringComparison.OrdinalIgnoreCase);
         var result = new ScriptParseResult();
-        var lines = (script ?? string.Empty).Replace("\r\n", "\n").Split('\n');
         var pendingNote = string.Empty;
         var pendingDelay = 0;
         var delayLine = 0;
-        for (var i = 0; i < lines.Length; i++)
+        var delayColumn = 0;
+        var line = 0;
+        Span<Field> fields = stackalloc Field[12]; // Largest grammar is CLICK_COLOR. Reuse per statement.
+        foreach (var source in script.AsSpan().EnumerateLines())
         {
-            var raw = lines[i].Trim();
-            if (raw.StartsWith("# NOTE ", StringComparison.OrdinalIgnoreCase)) { pendingNote = raw[7..].Trim(); continue; }
-            if (raw.StartsWith("# DELAY ", StringComparison.OrdinalIgnoreCase) || raw.Equals("# DELAY", StringComparison.OrdinalIgnoreCase))
+            line++;
+            var trimmed = source.TrimStart();
+            var first = source.Length - trimmed.Length;
+            var raw = trimmed.TrimEnd();
+            if (raw.IsEmpty) continue;
+            if (raw.StartsWith("# NOTE ", StringComparison.OrdinalIgnoreCase))
             {
-                if (delayLine != 0) result.Errors.Add(new(i + 1, "Only one delay is allowed before a step"));
-                else if (!int.TryParse(raw[7..].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out pendingDelay))
-                    result.Errors.Add(new(i + 1, "Step delay must be a non-negative number of milliseconds"));
-                else delayLine = i + 1;
+                pendingNote = raw[7..].Trim().ToString();
                 continue;
             }
-            if (string.IsNullOrWhiteSpace(raw) || raw.StartsWith('#') && !raw.StartsWith("# DISABLED ", StringComparison.OrdinalIgnoreCase)) continue;
-            var enabled = true;
-            if (raw.StartsWith("# DISABLED ", StringComparison.OrdinalIgnoreCase))
+            if (raw.StartsWith("# DELAY ", StringComparison.OrdinalIgnoreCase) || raw.Equals("# DELAY", StringComparison.OrdinalIgnoreCase))
             {
-                enabled = false;
-                raw = raw[11..].TrimStart();
+                var duration = raw[7..].TrimStart();
+                if (delayLine != 0)
+                    result.Errors.Add(ScriptDiagnosticText.Create(line, first + 1, ScriptIssue.DuplicateDelay, vi));
+                else if (!int.TryParse(duration, NumberStyles.None, CultureInfo.InvariantCulture, out pendingDelay))
+                    result.Errors.Add(ScriptDiagnosticText.Create(line, first + raw.Length - duration.Length + 1, ScriptIssue.InvalidDelay, vi));
+                else { delayLine = line; delayColumn = first + 1; }
+                continue;
             }
 
-            var firstSpace = raw.IndexOfAny([' ', '\t']);
-            var command = (firstSpace < 0 ? raw : raw[..firstSpace]).ToUpperInvariant();
-            var args = firstSpace < 0 ? string.Empty : raw[(firstSpace + 1)..].Trim();
-            AutomationAction? action = command switch
+            var disabled = raw.StartsWith("# DISABLED ", StringComparison.OrdinalIgnoreCase);
+            if (raw[0] == '#' && !disabled) continue;
+            if (disabled)
             {
-                "CLICK" => ParsePoint<ClickAction>(args, i + 1, result),
-                "RIGHT_CLICK" => ParsePoint<RightClickAction>(args, i + 1, result),
-                "DOUBLE_CLICK" => ParsePoint<DoubleClickAction>(args, i + 1, result),
-                "WAIT" => ParseWait(args, i + 1, result),
-                "WAIT_IMAGE" => ParseWaitImage(raw, i + 1, result),
-                "CLICK_IMAGE" => ParseClickImage(raw, i + 1, result),
-                "WAIT_COLOR" => ParseWaitColor(args, i + 1, result),
-                "CLICK_COLOR" => ParseClickColor(args, i + 1, result),
-                "KEY" => ParseKey(args, i + 1, result),
-                "HOLD" => ParseHold(args, i + 1, result),
-                "DRAG" => ParseDrag(args, i + 1, result),
-                "SCROLL" => ParseScroll(args, i + 1, result),
-                "MOVE" => ParsePoint<MovePointerAction>(args, i + 1, result),
-                "CALL" => ParseCall(raw, i + 1, result),
-                "TYPE" => ParseType(raw, i + 1, result),
-                _ => AddUnknown(command, i + 1, result)
-            };
+                var content = raw[11..].TrimStart();
+                first += raw.Length - content.Length;
+                raw = content;
+            }
+
+            var statement = new Statement(raw, first, line, vi, result, fields);
+            var action = statement.Read();
             if (action is not null)
             {
-                action.Enabled = enabled;
+                action.Enabled = !disabled;
                 action.Note = pendingNote;
                 action.DelayBefore = pendingDelay;
                 result.Actions.Add(action);
@@ -75,7 +62,7 @@ public sealed partial class ScriptParser
             pendingNote = string.Empty;
             delayLine = pendingDelay = 0;
         }
-        if (delayLine != 0) result.Errors.Add(new(delayLine, "A step must follow the delay"));
+        if (delayLine != 0) result.Errors.Add(ScriptDiagnosticText.Create(delayLine, delayColumn, ScriptIssue.MissingStep, vi));
         return result;
     }
 
@@ -104,199 +91,378 @@ public sealed partial class ScriptParser
                 ClickImageAction a => $"CLICK_IMAGE {a.SimilarityPercent} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.RightClick ? "RIGHT" : "LEFT")} {a.OffsetX} {a.OffsetY} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight} \"{Escape(a.TemplateName)}\" {Convert.ToBase64String(a.TemplatePng)}",
                 WaitForColorAction a => $"WAIT_COLOR {a.ColorHex} {a.Tolerance} {a.MinimumPixels} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.WaitForDisappear ? "DISAPPEAR" : "APPEAR")} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight}",
                 ClickColorAction a => $"CLICK_COLOR {a.ColorHex} {a.Tolerance} {a.MinimumPixels} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.RightClick ? "RIGHT" : "LEFT")} {a.OffsetX} {a.OffsetY} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight}",
-                _ => throw new InvalidOperationException($"Unsupported action {action.GetType().Name}.")
+                _ => throw new InvalidOperationException(LocalizationService.Language == "vi"
+                    ? $"Chưa hỗ trợ thao tác {action.GetType().Name}." : $"Unsupported action {action.GetType().Name}.")
             };
             lines.Add(action.Enabled ? line : $"# DISABLED {line}");
         }
         return string.Join(Environment.NewLine, lines);
     }
 
-    private static AutomationAction? ParsePoint<T>(string args, int line, ScriptParseResult result) where T : PointerAction, new()
+    private static string Escape(string text) => text.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
+
+    /// <summary>Token positions refer to the original source, not normalized whitespace or decoded strings.</summary>
+    private readonly record struct Field(int Start, int Length);
+
+    private ref struct Statement
     {
-        var parts = args.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length != 2) { result.Errors.Add(new(line, "Expected X and Y coordinates")); return null; }
-        if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var x)) { result.Errors.Add(new(line, "X must be a number")); return null; }
-        if (!int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var y)) { result.Errors.Add(new(line, "Y must be a number")); return null; }
-        if (x < 0 || y < 0)
+        private readonly ReadOnlySpan<char> text;
+        private readonly int indent;
+        private readonly int line;
+        private readonly bool vietnamese;
+        private readonly ScriptParseResult result;
+        private readonly Span<Field> _fields;
+        private int _cursor;
+
+        internal Statement(ReadOnlySpan<char> source, int first, int lineNumber, bool vi, ScriptParseResult output, Span<Field> fields)
         {
-            var label = typeof(T) == typeof(MovePointerAction) ? "Move" : "Pointer";
-            result.Errors.Add(new(line, $"{label} coordinates cannot be negative"));
+            text = source;
+            indent = first;
+            line = lineNumber;
+            vietnamese = vi;
+            result = output;
+            _fields = fields;
+        }
+
+        private ReadOnlySpan<char> FieldText(int index) => text.Slice(_fields[index].Start, _fields[index].Length);
+
+        private AutomationAction? Fail(ScriptIssue issue, int position, ReadOnlySpan<char> identifier = default)
+        {
+            result.Errors.Add(ScriptDiagnosticText.Create(line, indent + position + 1, issue, vietnamese, identifier));
             return null;
         }
-        return new T { ClientX = x, ClientY = y };
-    }
 
-    private static AutomationAction? ParseWait(string args, int line, ScriptParseResult result)
-    {
-        if (!int.TryParse(args, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)) { result.Errors.Add(new(line, "Milliseconds must be a number")); return null; }
-        if (value < 0) { result.Errors.Add(new(line, "Milliseconds cannot be negative")); return null; }
-        return new WaitAction { Milliseconds = value };
-    }
+        private AutomationAction? InvalidField(ScriptIssue issue, int field) => Fail(issue, _fields[field].Start);
 
-    private static AutomationAction? ParseWaitImage(string raw, int line, ScriptParseResult result)
-    {
-        var match = WaitImageRegex().Match(raw);
-        if (!match.Success) { result.Errors.Add(new(line, "Expected similarity, timeout, poll interval, APPEAR or DISAPPEAR, region X/Y/width/height, template name, and PNG data")); return null; }
-        if (!TryParseImageCommon(match, 1, line, result, out var values, out var name, out var png)) return null;
-        return new WaitForImageAction
+        private void SkipSpace()
         {
-            SimilarityPercent = values[0], TimeoutMilliseconds = values[1], PollIntervalMilliseconds = values[2],
-            WaitForDisappear = match.Groups[4].Value.Equals("DISAPPEAR", StringComparison.OrdinalIgnoreCase),
-            RegionX = values[3], RegionY = values[4], RegionWidth = values[5], RegionHeight = values[6], TemplateName = name, TemplatePng = png
-        };
-    }
-
-    private static AutomationAction? ParseClickImage(string raw, int line, ScriptParseResult result)
-    {
-        var match = ClickImageRegex().Match(raw);
-        if (!match.Success) { result.Errors.Add(new(line, "Expected similarity, timeout, poll interval, LEFT or RIGHT, offsets, region X/Y/width/height, template name, and PNG data")); return null; }
-        var indexes = new[] { 1, 2, 3, 7, 8, 9, 10 };
-        var values = new int[7];
-        for (var index = 0; index < indexes.Length; index++)
-            if (!int.TryParse(match.Groups[indexes[index]].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out values[index])) { result.Errors.Add(new(line, "Image scan values must be whole numbers")); return null; }
-        if (!ValidateImageValues(values, line, result)) return null;
-        if (!int.TryParse(match.Groups[5].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var offsetX) || !int.TryParse(match.Groups[6].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var offsetY)) { result.Errors.Add(new(line, "Image click offsets must be whole numbers")); return null; }
-        try
-        {
-            var png = Convert.FromBase64String(match.Groups[12].Value);
-            if (png.Length == 0) throw new FormatException();
-            return new ClickImageAction { SimilarityPercent = values[0], TimeoutMilliseconds = values[1], PollIntervalMilliseconds = values[2], RightClick = match.Groups[4].Value.Equals("RIGHT", StringComparison.OrdinalIgnoreCase), OffsetX = offsetX, OffsetY = offsetY, RegionX = values[3], RegionY = values[4], RegionWidth = values[5], RegionHeight = values[6], TemplateName = Unescape(match.Groups[11].Value), TemplatePng = png };
+            while (_cursor < text.Length && char.IsWhiteSpace(text[_cursor])) _cursor++;
         }
-        catch (FormatException) { result.Errors.Add(new(line, "Image template data must be valid Base64")); return null; }
-    }
 
-    private static bool TryParseImageCommon(Match match, int startGroup, int line, ScriptParseResult result, out int[] values, out string name, out byte[] png)
-    {
-        var indexes = new[] { startGroup, startGroup + 1, startGroup + 2, startGroup + 4, startGroup + 5, startGroup + 6, startGroup + 7 };
-        values = new int[7]; name = string.Empty; png = [];
-        for (var index = 0; index < indexes.Length; index++)
-            if (!int.TryParse(match.Groups[indexes[index]].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out values[index])) { result.Errors.Add(new(line, "Image scan values must be whole numbers")); return false; }
-        if (!ValidateImageValues(values, line, result)) return false;
-        try { name = Unescape(match.Groups[startGroup + 8].Value); png = Convert.FromBase64String(match.Groups[startGroup + 9].Value); if (png.Length == 0) throw new FormatException(); return true; }
-        catch (FormatException) { result.Errors.Add(new(line, "Image template data must be valid Base64")); return false; }
-    }
-
-    private static bool ValidateImageValues(int[] values, int line, ScriptParseResult result)
-    {
-        if (values[0] is < 1 or > 100) { result.Errors.Add(new(line, "Similarity must be from 1 to 100")); return false; }
-        if (values[1] < 0 || values[2] is < 50 or > 10000 || values.Skip(3).Any(value => value < 0)) { result.Errors.Add(new(line, "Image scan timeout and region values are invalid")); return false; }
-        if (values[5] == 0 ^ values[6] == 0) { result.Errors.Add(new(line, "Image scan region width and height must both be zero or both be positive")); return false; }
-        return true;
-    }
-
-    private static AutomationAction? ParseWaitColor(string args, int line, ScriptParseResult result)
-    {
-        var parts = args.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length != 10) { result.Errors.Add(new(line, "Expected HEX color, tolerance, minimum pixels, timeout, poll interval, APPEAR or DISAPPEAR, and region X/Y/width/height")); return null; }
-        if (!TryParseColorCommon(parts, line, result, out var values)) return null;
-        var mode = parts[5].ToUpperInvariant();
-        if (mode is not ("APPEAR" or "DISAPPEAR")) { result.Errors.Add(new(line, "Color wait mode must be APPEAR or DISAPPEAR")); return null; }
-        return new WaitForColorAction { ColorHex = parts[0], Tolerance = values[0], MinimumPixels = values[1], TimeoutMilliseconds = values[2], PollIntervalMilliseconds = values[3], WaitForDisappear = mode == "DISAPPEAR", RegionX = values[4], RegionY = values[5], RegionWidth = values[6], RegionHeight = values[7] };
-    }
-
-    private static AutomationAction? ParseClickColor(string args, int line, ScriptParseResult result)
-    {
-        var parts = args.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length != 12) { result.Errors.Add(new(line, "Expected HEX color, tolerance, minimum pixels, timeout, poll interval, LEFT or RIGHT, offsets, and region X/Y/width/height")); return null; }
-        var commonParts = new[] { parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[8], parts[9], parts[10], parts[11] };
-        if (!TryParseColorCommon(commonParts, line, result, out var values)) return null;
-        var button = parts[5].ToUpperInvariant();
-        if (button is not ("LEFT" or "RIGHT")) { result.Errors.Add(new(line, "Color click button must be LEFT or RIGHT")); return null; }
-        if (!int.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out var offsetX) || !int.TryParse(parts[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out var offsetY)) { result.Errors.Add(new(line, "Color click offsets must be whole numbers")); return null; }
-        return new ClickColorAction { ColorHex = parts[0], Tolerance = values[0], MinimumPixels = values[1], TimeoutMilliseconds = values[2], PollIntervalMilliseconds = values[3], RightClick = button == "RIGHT", OffsetX = offsetX, OffsetY = offsetY, RegionX = values[4], RegionY = values[5], RegionWidth = values[6], RegionHeight = values[7] };
-    }
-
-    private static bool TryParseColorCommon(string[] parts, int line, ScriptParseResult result, out int[] values)
-    {
-        values = new int[8];
-        if (!ColorScanAction.TryParseColor(parts[0], out _, out _, out _)) { result.Errors.Add(new(line, "Color must use #RRGGBB format")); return false; }
-        var indexes = new[] { 1, 2, 3, 4, 6, 7, 8, 9 };
-        for (var index = 0; index < indexes.Length; index++)
-            if (!int.TryParse(parts[indexes[index]], NumberStyles.Integer, CultureInfo.InvariantCulture, out values[index])) { result.Errors.Add(new(line, "Color scan values must be whole numbers")); return false; }
-        if (values[0] is < 0 or > 255 || values[1] <= 0 || values[2] < 0 || values[3] is < 50 or > 10000 || values.Skip(4).Any(value => value < 0)) { result.Errors.Add(new(line, "Color scan tolerance, timing, minimum pixels, or region is invalid")); return false; }
-        if (values[6] == 0 ^ values[7] == 0) { result.Errors.Add(new(line, "Color scan region width and height must both be zero or both be positive")); return false; }
-        return true;
-    }
-
-    private static AutomationAction? ParseKey(string args, int line, ScriptParseResult result)
-    {
-        var key = KeyNames.NormalizeChord(args);
-        if (string.IsNullOrWhiteSpace(key)) { result.Errors.Add(new(line, "Key name is required")); return null; }
-        if (!KeyNames.IsSupported(key)) { result.Errors.Add(new(line, $"Unsupported key \"{key}\"")); return null; }
-        return new KeyPressAction { KeyName = key };
-    }
-
-    private static AutomationAction? ParseHold(string args, int line, ScriptParseResult result)
-    {
-        var split = args.LastIndexOfAny([' ', '\t']);
-        if (split <= 0) { result.Errors.Add(new(line, "Expected a key name and hold duration in milliseconds")); return null; }
-        var key = KeyNames.NormalizeChord(args[..split]);
-        if (!KeyNames.IsSupported(key)) { result.Errors.Add(new(line, $"Unsupported key \"{key}\"")); return null; }
-        if (!int.TryParse(args[(split + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var milliseconds) || milliseconds <= 0) { result.Errors.Add(new(line, "Hold duration must be a positive number")); return null; }
-        return new KeyHoldAction { KeyName = key, Milliseconds = milliseconds };
-    }
-
-    private static AutomationAction? ParseDrag(string args, int line, ScriptParseResult result)
-    {
-        var parts = args.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length != 5) { result.Errors.Add(new(line, "Expected start X/Y, end X/Y, and duration")); return null; }
-        var values = new int[5];
-        for (var index = 0; index < values.Length; index++)
-            if (!int.TryParse(parts[index], NumberStyles.Integer, CultureInfo.InvariantCulture, out values[index])) { result.Errors.Add(new(line, "Drag values must be numbers")); return null; }
-        if (values.Take(4).Any(value => value < 0)) { result.Errors.Add(new(line, "Drag coordinates cannot be negative")); return null; }
-        if (values[4] <= 0) { result.Errors.Add(new(line, "Drag duration must be positive")); return null; }
-        return new DragAction { StartX = values[0], StartY = values[1], EndX = values[2], EndY = values[3], Milliseconds = values[4] };
-    }
-
-    private static AutomationAction? ParseScroll(string args, int line, ScriptParseResult result)
-    {
-        var parts = args.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length != 3) { result.Errors.Add(new(line, "Expected X, Y, and wheel delta")); return null; }
-        var values = new int[3];
-        for (var index = 0; index < values.Length; index++)
-            if (!int.TryParse(parts[index], NumberStyles.Integer, CultureInfo.InvariantCulture, out values[index])) { result.Errors.Add(new(line, "Scroll values must be numbers")); return null; }
-        if (values[0] < 0 || values[1] < 0) { result.Errors.Add(new(line, "Scroll coordinates cannot be negative")); return null; }
-        if (values[2] == 0 || values[2] < -12000 || values[2] > 12000) { result.Errors.Add(new(line, "Wheel delta must be between -12000 and 12000, excluding zero")); return null; }
-        return new ScrollAction { ClientX = values[0], ClientY = values[1], Delta = values[2] };
-    }
-
-    private static AutomationAction? ParseType(string raw, int line, ScriptParseResult result)
-    {
-        var match = TypeRegex().Match(raw);
-        if (!match.Success) { result.Errors.Add(new(line, "Text must be enclosed in double quotes")); return null; }
-        try { return new TypeTextAction { Text = Unescape(match.Groups[1].Value) }; }
-        catch (FormatException ex) { result.Errors.Add(new(line, ex.Message)); return null; }
-    }
-
-    private static AutomationAction? ParseCall(string raw, int line, ScriptParseResult result)
-    {
-        var match = CallRegex().Match(raw);
-        if (!match.Success) { result.Errors.Add(new(line, "Function name must be enclosed in double quotes")); return null; }
-        try
+        private Field Word()
         {
-            var name = Unescape(match.Groups[1].Value).Trim();
-            if (string.IsNullOrWhiteSpace(name)) { result.Errors.Add(new(line, "Function name is required")); return null; }
-            return new CallFunctionAction { FunctionName = name };
+            var start = _cursor;
+            while (_cursor < text.Length && !char.IsWhiteSpace(text[_cursor])) _cursor++;
+            var field = new Field(start, _cursor - start);
+            SkipSpace();
+            return field;
         }
-        catch (FormatException ex) { result.Errors.Add(new(line, ex.Message)); return null; }
-    }
 
-    private static AutomationAction? AddUnknown(string command, int line, ScriptParseResult result)
-    {
-        result.Errors.Add(new(line, $"Unknown command \"{command}\""));
-        return null;
-    }
-
-    private static string Escape(string text) => text.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
-    private static string Unescape(string text)
-    {
-        var output = new StringBuilder();
-        for (var i = 0; i < text.Length; i++)
+        private bool Fields(int count, ScriptIssue issue, bool allowTail = false)
         {
-            if (text[i] != '\\') { output.Append(text[i]); continue; }
-            if (++i >= text.Length) throw new FormatException("Text ends with an incomplete escape sequence");
-            output.Append(text[i] switch { '\\' => '\\', '"' => '"', 'n' => '\n', 'r' => '\r', 't' => '\t', _ => throw new FormatException($"Unsupported escape sequence \\{text[i]}") });
+            for (var i = 0; i < count; i++)
+            {
+                _fields[i] = Word();
+                if (_fields[i].Length != 0) continue;
+                Fail(issue, _cursor);
+                return false;
+            }
+            if (allowTail || _cursor == text.Length) return true;
+            Fail(issue, _cursor);
+            return false;
         }
-        return output.ToString();
+
+        private static bool Number(ReadOnlySpan<char> source, out int value) =>
+            int.TryParse(source, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+
+        internal AutomationAction? Read()
+        {
+            var token = Word();
+            var name = text.Slice(token.Start, token.Length);
+            if (name.Length > 32) return Fail(ScriptIssue.UnknownCommand, 0);
+            var command = name.ToString().ToUpperInvariant();
+            return command switch
+            {
+                "CLICK" => Point<ClickAction>(),
+                "RIGHT_CLICK" => Point<RightClickAction>(),
+                "DOUBLE_CLICK" => Point<DoubleClickAction>(),
+                "MOVE" => Point<MovePointerAction>(),
+                "WAIT" => Wait(),
+                "KEY" => Key(hold: false),
+                "HOLD" => Key(hold: true),
+                "DRAG" => Drag(),
+                "SCROLL" => Scroll(),
+                "CALL" => QuotedAction(call: true),
+                "TYPE" => QuotedAction(call: false),
+                "WAIT_IMAGE" => Image(click: false),
+                "CLICK_IMAGE" => Image(click: true),
+                "WAIT_COLOR" => Color(click: false),
+                "CLICK_COLOR" => Color(click: true),
+                _ => Fail(ScriptIssue.UnknownCommand, 0, name)
+            };
+        }
+
+        private AutomationAction? Point<T>() where T : PointerAction, new()
+        {
+            if (!Fields(2, ScriptIssue.PointArguments)) return null;
+            if (!Number(FieldText(0), out var x)) return InvalidField(ScriptIssue.XCoordinate, 0);
+            if (!Number(FieldText(1), out var y)) return InvalidField(ScriptIssue.YCoordinate, 1);
+            if (x < 0 || y < 0)
+                return InvalidField(typeof(T) == typeof(MovePointerAction) ? ScriptIssue.NegativeMove : ScriptIssue.NegativePointer, x < 0 ? 0 : 1);
+            return new T { ClientX = x, ClientY = y };
+        }
+
+        private AutomationAction? Wait()
+        {
+            if (!Number(text.Slice(_cursor), out var ms)) return Fail(ScriptIssue.WaitNumber, _cursor);
+            return ms < 0 ? Fail(ScriptIssue.NegativeWait, _cursor) : new WaitAction { Milliseconds = ms };
+        }
+
+        private AutomationAction? Key(bool hold)
+        {
+            var args = text.Slice(_cursor);
+            var split = hold ? args.LastIndexOfAny(' ', '\t') : args.Length;
+            if (hold && split <= 0) return Fail(ScriptIssue.HoldArguments, text.Length);
+            var chord = args[..split].TrimEnd();
+            if (chord.IsEmpty) return Fail(ScriptIssue.KeyRequired, _cursor);
+            var names = new StringBuilder();
+            var offset = 0;
+            while (offset <= chord.Length)
+            {
+                var rest = chord[offset..];
+                var separator = rest.IndexOf('+');
+                var part = separator < 0 ? rest : rest[..separator];
+                var key = part.Trim();
+                var start = _cursor + offset + part.Length - part.TrimStart().Length;
+                if (key.IsEmpty || key.Length > 32)
+                    return Fail(ScriptIssue.UnsupportedKey, start, chord);
+                if (names.Length > 0) names.Append('+');
+                names.Append(key);
+                if (!KeyNames.IsSupported(names.ToString())) return Fail(ScriptIssue.UnsupportedKey, start, chord);
+                if (separator < 0) break;
+                offset += separator + 1;
+            }
+            var normalized = names.ToString().ToUpperInvariant();
+            if (!hold) return new KeyPressAction { KeyName = normalized };
+            if (!Number(args[(split + 1)..], out var ms) || ms <= 0) return Fail(ScriptIssue.HoldDuration, _cursor + split + 1);
+            return new KeyHoldAction { KeyName = normalized, Milliseconds = ms };
+        }
+
+        private AutomationAction? Drag()
+        {
+            if (!Fields(5, ScriptIssue.DragArguments)) return null;
+            Span<int> values = stackalloc int[5];
+            for (var i = 0; i < values.Length; i++)
+            {
+                if (!Number(FieldText(i), out values[i])) return InvalidField(ScriptIssue.DragNumbers, i);
+                if (i < 4 && values[i] < 0) return InvalidField(ScriptIssue.DragCoordinates, i);
+            }
+            if (values[4] <= 0) return InvalidField(ScriptIssue.DragDuration, 4);
+            return new DragAction { StartX = values[0], StartY = values[1], EndX = values[2], EndY = values[3], Milliseconds = values[4] };
+        }
+
+        private AutomationAction? Scroll()
+        {
+            if (!Fields(3, ScriptIssue.ScrollArguments)) return null;
+            Span<int> values = stackalloc int[3];
+            for (var i = 0; i < values.Length; i++)
+            {
+                if (!Number(FieldText(i), out values[i])) return InvalidField(ScriptIssue.ScrollNumbers, i);
+                if (i < 2 && values[i] < 0) return InvalidField(ScriptIssue.ScrollCoordinates, i);
+            }
+            if (values[2] is 0 or < -12000 or > 12000) return InvalidField(ScriptIssue.WheelDelta, 2);
+            return new ScrollAction { ClientX = values[0], ClientY = values[1], Delta = values[2] };
+        }
+
+        private AutomationAction? QuotedAction(bool call)
+        {
+            var problem = call ? ScriptIssue.FunctionQuotes : ScriptIssue.TextQuotes;
+            var start = _cursor;
+            if (!ReadQuoted(problem, false, out var value)) return null;
+            SkipSpace();
+            if (_cursor != text.Length) return Fail(problem, _cursor);
+            if (!call) return new TypeTextAction { Text = value };
+            if (string.IsNullOrWhiteSpace(value)) return Fail(ScriptIssue.FunctionRequired, start + 1);
+            return new CallFunctionAction { FunctionName = value.Trim() };
+        }
+
+        private bool ReadQuoted(ScriptIssue syntax, bool image, out string value)
+        {
+            value = string.Empty;
+            if (_cursor == text.Length || text[_cursor] != '"') { Fail(syntax, _cursor); return false; }
+            _cursor++;
+            var start = _cursor;
+            StringBuilder? builder = null;
+            while (_cursor < text.Length)
+            {
+                var ch = text[_cursor++];
+                if (ch == '"')
+                {
+                    var count = _cursor - 1 - start;
+                    value = builder is null ? text.Slice(start, count).ToString() : builder.Append(text.Slice(start, count)).ToString();
+                    return true;
+                }
+                if (ch != '\\') continue;
+                var slash = _cursor - 1;
+                if (_cursor == text.Length)
+                {
+                    Fail(image ? ScriptIssue.ImageNameEscape : ScriptIssue.IncompleteEscape, slash);
+                    return false;
+                }
+                char? escaped = text[_cursor++] switch
+                {
+                    '\\' => '\\', '"' => '"', 'n' => '\n', 'r' => '\r', 't' => '\t', _ => null
+                };
+                if (!escaped.HasValue)
+                {
+                    Fail(image ? ScriptIssue.ImageNameEscape : ScriptIssue.UnknownEscape, slash);
+                    return false;
+                }
+                (builder ??= new StringBuilder()).Append(text.Slice(start, slash - start)).Append(escaped.Value);
+                start = _cursor;
+            }
+            Fail(syntax, _cursor);
+            return false;
+        }
+
+        private AutomationAction? Image(bool click)
+        {
+            var syntax = click ? ScriptIssue.ClickImageArguments : ScriptIssue.WaitImageArguments;
+            var regionStart = click ? 6 : 4;
+            if (!Fields(regionStart + 4, syntax, allowTail: true)) return null;
+            if (!Number(FieldText(0), out var similarity)) return InvalidField(ScriptIssue.ImageNumbers, 0);
+            if (similarity is < 1 or > 100) return InvalidField(ScriptIssue.Similarity, 0);
+            if (!Timing(1, ScriptIssue.ImageNumbers, out var timeout, out var poll)) return null;
+            if (!Mode(3, click, syntax, out var alternate)) return null;
+            var offsetX = 0;
+            var offsetY = 0;
+            if (click && !Offsets(4, ScriptIssue.ImageOffset, out offsetX, out offsetY)) return null;
+            if (!Region(regionStart, true, out var area)) return null;
+            if (!ReadQuoted(syntax, true, out var name)) return null;
+            if (_cursor < text.Length && !char.IsWhiteSpace(text[_cursor])) return Fail(syntax, _cursor);
+            SkipSpace();
+            if (!ImageData(out var bytes)) return null;
+
+            ImageScanAction action = click
+                ? new ClickImageAction { RightClick = alternate, OffsetX = offsetX, OffsetY = offsetY }
+                : new WaitForImageAction { WaitForDisappear = alternate };
+            action.SimilarityPercent = similarity;
+            action.TimeoutMilliseconds = timeout;
+            action.PollIntervalMilliseconds = poll;
+            (action.RegionX, action.RegionY, action.RegionWidth, action.RegionHeight) = area;
+            action.TemplateName = name;
+            action.TemplatePng = bytes;
+            return action;
+        }
+
+        private bool ImageData(out byte[] png)
+        {
+            png = [];
+            var payload = text.Slice(_cursor);
+            const int limit = FramePickerSession.MaxTemplateBytes;
+            if (payload.Length > (limit + 2) / 3 * 4)
+            {
+                Fail(ScriptIssue.ImageTooLarge, _cursor);
+                return false;
+            }
+            var padding = 0;
+            for (var i = 0; i < payload.Length; i++)
+            {
+                var c = payload[i];
+                if (c == '=' && i >= payload.Length - 2) { padding++; continue; }
+                if (padding != 0 || !char.IsAsciiLetterOrDigit(c) && c is not ('+' or '/'))
+                {
+                    Fail(ScriptIssue.ImageBase64, _cursor + i);
+                    return false;
+                }
+            }
+            if (payload.Length == 0 || payload.Length % 4 != 0)
+            {
+                Fail(ScriptIssue.ImageBase64, _cursor + payload.Length);
+                return false;
+            }
+            var length = payload.Length / 4 * 3 - padding;
+            if (length > limit) { Fail(ScriptIssue.ImageTooLarge, _cursor); return false; }
+            png = new byte[length];
+            if (Convert.TryFromBase64Chars(payload, png, out var written) && written == length) return true;
+            Fail(ScriptIssue.ImageBase64, _cursor);
+            return false;
+        }
+
+        private AutomationAction? Color(bool click)
+        {
+            var regionStart = click ? 8 : 6;
+            if (!Fields(regionStart + 4, click ? ScriptIssue.ClickColorArguments : ScriptIssue.WaitColorArguments)) return null;
+            if (FieldText(0).Length is not (6 or 7) || !ColorScanAction.TryParseColor(FieldText(0).ToString(), out _, out _, out _))
+                return InvalidField(ScriptIssue.ColorFormat, 0);
+            if (!Number(FieldText(1), out var tolerance)) return InvalidField(ScriptIssue.ColorNumbers, 1);
+            if (tolerance is < 0 or > 255) return InvalidField(ScriptIssue.ToleranceBounds, 1);
+            if (!Number(FieldText(2), out var minimum)) return InvalidField(ScriptIssue.ColorNumbers, 2);
+            if (minimum is < 1 or > 1_000_000) return InvalidField(ScriptIssue.AreaBounds, 2);
+            if (!Timing(3, ScriptIssue.ColorNumbers, out var timeout, out var poll)) return null;
+            if (!Mode(5, click, click ? ScriptIssue.ColorButton : ScriptIssue.ColorMode, out var alternate)) return null;
+            var offsetX = 0;
+            var offsetY = 0;
+            if (click && !Offsets(6, ScriptIssue.ColorOffset, out offsetX, out offsetY)) return null;
+            if (!Region(regionStart, false, out var area)) return null;
+
+            ColorScanAction action = click
+                ? new ClickColorAction { RightClick = alternate, OffsetX = offsetX, OffsetY = offsetY }
+                : new WaitForColorAction { WaitForDisappear = alternate };
+            action.ColorHex = FieldText(0).ToString();
+            action.Tolerance = tolerance;
+            action.MinimumPixels = minimum;
+            action.TimeoutMilliseconds = timeout;
+            action.PollIntervalMilliseconds = poll;
+            (action.RegionX, action.RegionY, action.RegionWidth, action.RegionHeight) = area;
+            return action;
+        }
+
+        private bool Mode(int index, bool click, ScriptIssue issue, out bool alternate)
+        {
+            var mode = FieldText(index);
+            alternate = mode.Equals(click ? "RIGHT" : "DISAPPEAR", StringComparison.OrdinalIgnoreCase);
+            if (alternate || mode.Equals(click ? "LEFT" : "APPEAR", StringComparison.OrdinalIgnoreCase)) return true;
+            InvalidField(issue, index);
+            return false;
+        }
+
+        private bool Timing(int index, ScriptIssue issue, out int timeout, out int poll)
+        {
+            poll = 0;
+            if (!Number(FieldText(index), out timeout)) InvalidField(issue, index);
+            else if (timeout is < 0 or > 3_600_000) InvalidField(ScriptIssue.TimeoutBounds, index);
+            else if (!Number(FieldText(index + 1), out poll)) InvalidField(issue, index + 1);
+            else if (poll is < 50 or > 10_000) InvalidField(ScriptIssue.PollBounds, index + 1);
+            else return true;
+            return false;
+        }
+
+        private bool Offsets(int index, ScriptIssue issue, out int x, out int y)
+        {
+            y = 0;
+            if (!Number(FieldText(index), out x)) InvalidField(issue, index);
+            else if (x is < -10_000 or > 10_000) InvalidField(ScriptIssue.OffsetBounds, index);
+            else if (!Number(FieldText(index + 1), out y)) InvalidField(issue, index + 1);
+            else if (y is < -10_000 or > 10_000) InvalidField(ScriptIssue.OffsetBounds, index + 1);
+            else return true;
+            return false;
+        }
+
+        private bool Region(int index, bool image, out (int X, int Y, int Width, int Height) area)
+        {
+            area = default;
+            Span<int> values = stackalloc int[4];
+            for (var i = 0; i < values.Length; i++)
+            {
+                if (!Number(FieldText(index + i), out values[i]))
+                {
+                    InvalidField(image ? ScriptIssue.ImageNumbers : ScriptIssue.ColorNumbers, index + i);
+                    return false;
+                }
+                if (values[i] < 0)
+                {
+                    InvalidField(image ? ScriptIssue.ImageTiming : ScriptIssue.ColorBounds, index + i);
+                    return false;
+                }
+            }
+            if (values[2] == 0 ^ values[3] == 0)
+            {
+                InvalidField(image ? ScriptIssue.ImageRegion : ScriptIssue.ColorRegion, index + (values[2] == 0 ? 2 : 3));
+                return false;
+            }
+            area = (values[0], values[1], values[2], values[3]);
+            return true;
+        }
     }
 }

@@ -28,7 +28,7 @@ public sealed class ScriptParserTests
     [InlineData("TYPE hello", "Line 1: Text must be enclosed in double quotes")]
     public void Parse_InvalidScript_ReturnsLineSpecificError(string script, string expected)
     {
-        var result = _parser.Parse(script);
+        var result = _parser.Parse(script, "en");
         Assert.False(result.IsValid);
         Assert.Equal(expected, result.Errors.Single().ToString());
     }
@@ -102,7 +102,7 @@ public sealed class ScriptParserTests
     [InlineData("DRAG -1 0 10 10 100", "Line 1: Drag coordinates cannot be negative")]
     public void Parse_InvalidGameMacroAction_ReturnsSpecificError(string script, string expected)
     {
-        var result = _parser.Parse(script);
+        var result = _parser.Parse(script, "en");
         Assert.False(result.IsValid);
         Assert.Equal(expected, result.Errors.Single().ToString());
     }
@@ -124,7 +124,7 @@ public sealed class ScriptParserTests
     [InlineData("SCROLL -1 2 120", "Line 1: Scroll coordinates cannot be negative")]
     public void Parse_InvalidScroll_ReturnsSpecificError(string script, string expected)
     {
-        var result = _parser.Parse(script);
+        var result = _parser.Parse(script, "en");
         Assert.False(result.IsValid);
         Assert.Equal(expected, result.Errors.Single().ToString());
     }
@@ -152,7 +152,7 @@ public sealed class ScriptParserTests
     [InlineData("CALL panel", "Line 1: Function name must be enclosed in double quotes")]
     public void Parse_InvalidWorkspaceCommands_ReturnsSpecificError(string script, string expected)
     {
-        var result = _parser.Parse(script);
+        var result = _parser.Parse(script, "en");
         Assert.False(result.IsValid);
         Assert.Equal(expected, result.Errors.Single().ToString());
     }

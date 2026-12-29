@@ -3,6 +3,10 @@ using BackgroundAutomationStudio.Services;
 
 namespace BackgroundAutomationStudio.Tests;
 
+[CollectionDefinition("Shared Studio language", DisableParallelization = true)]
+public sealed class StudioLanguageCollection { }
+
+[Collection("Shared Studio language")]
 public sealed class ActionModelTests
 {
     [Fact]
@@ -82,6 +86,7 @@ public sealed class ActionModelTests
     [InlineData("vi")]
     public void PlaybackMode_LabelsUseOnlySingleAsciiHyphenSeparators(string language)
     {
+        var previous = LocalizationService.Language;
         LocalizationService.Apply(language);
         try
         {
@@ -95,8 +100,25 @@ public sealed class ActionModelTests
         }
         finally
         {
-            LocalizationService.Apply("en");
+            LocalizationService.Apply(previous);
         }
+    }
+
+    [Fact]
+    public void PublicParser_UsesTheCurrentUiLanguageForEachNewParse()
+    {
+        var previous = LocalizationService.Language;
+        try
+        {
+            var parser = new ScriptParser();
+            LocalizationService.Apply("vi");
+            var vi = Assert.Single(parser.Parse("  KEY MISSING").Errors);
+            LocalizationService.Apply("en");
+            var en = Assert.Single(parser.Parse("  KEY MISSING").Errors);
+            Assert.StartsWith("Dòng 1, cột 7: Không hỗ trợ phím", vi.ToString());
+            Assert.Equal("Line 1: Unsupported key \"MISSING\"", en.ToString());
+        }
+        finally { LocalizationService.Apply(previous); }
     }
 
     [Fact]
