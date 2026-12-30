@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Background Automation Studio</title>
+<style>
+:root{color-scheme:light;--ink:#152940;--body:#40566b;--accent:#1257b0;--line:#d3dce6;--paper:#f3f6fa;--white:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 "Segoe UI",Arial,sans-serif}
+button,a{font:inherit;color:inherit;touch-action:manipulation}
+button{border:0;background:transparent;cursor:pointer;padding:0}
+button:focus-visible,a:focus-visible{outline:3px solid #b5490d;outline-offset:3px;border-radius:5px}
+button:disabled{cursor:default;opacity:.45}
+.wrap{max-width:1540px;margin:auto;padding:0 clamp(18px,4vw,64px)}
+header{background:#101e30;color:white}
+header .wrap{display:flex;gap:14px;align-items:center;min-height:69px;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:12px;font-size:16px;font-weight:650;letter-spacing:.1px}
+.brand svg{width:30px;height:30px;flex:none}
+header small{font-size:13px;color:#c5d5eb;white-space:nowrap}
+nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0 18px;margin:8px 0 28px;border-bottom:1px solid var(--line)}
+nav button{display:flex;align-items:center;gap:6px;padding:10px 0 9px;font-size:14px;line-height:1.3;font-weight:600;text-align:left;border-bottom:3px solid transparent;color:#4c6179}
+nav span{font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;color:#526988}
+nav button[aria-current]{border-color:var(--accent);color:var(--accent)}
+nav button:hover,.line-button:hover{color:#004caa}
+article{display:grid;grid-template-columns:minmax(325px,.83fr) minmax(0,1.55fr);gap:clamp(28px,4vw,64px);align-items:start}
+.meta{color:var(--accent);font-size:12px;font-weight:700;display:flex;align-items:center;gap:10px;letter-spacing:1.4px}
+.meta:before{content:"";width:22px;height:2px;background:var(--accent)}
+h1{font-weight:650;letter-spacing:-.035em;font-size:clamp(31px,2.85vw,46px);line-height:1.17;margin:12px 0 14px;text-wrap:balance}
+p{margin:0;color:var(--body)}#intro{font-size:16px;max-width:51ch}b{color:var(--ink);font-weight:650}
+#topics{margin-top:19px;border-top:1px solid var(--line)}
+.topic{display:grid;grid-template-columns:27px 1fr 18px;align-items:center;text-align:left;gap:10px;width:100%;padding:12px 0;font-weight:650;color:#38536e;font-size:16px}
+.topic .n{display:grid;place-items:center;font-weight:650;font-size:13px;width:25px;height:25px;background:#e2e9f1;border-radius:50%}
+.topic .sign{font-size:18px;text-align:center;font-weight:400}
+.topic[aria-expanded=true],.topic:hover{color:var(--accent)}
+.topic[aria-expanded=true] .n{background:var(--accent);color:#fff}
+.slot{border-bottom:1px solid var(--line)}
+.slot p{padding:0 8px 15px 37px;font-size:15px}
+#tip{border-left:3px solid #ce9749;padding:0 0 0 14px;margin:20px 0 4px;font-size:14px;max-width:58ch;color:#3e5366}
+figure{margin:0;min-width:0}
+.stage{background-color:#152438;background-image:radial-gradient(#2d4058 1px,transparent 1px);background-size:16px 16px;display:grid;place-items:center;min-height:clamp(330px,53vh,626px);padding:clamp(12px,2.1vw,32px);border-radius:14px;position:relative}
+.shot{position:relative;max-width:100%;display:block;border-radius:5px;box-shadow:0 0 0 1px #63748a7a,0 12px 34px #06111f52;cursor:zoom-in}
+.shot img{width:100%;height:auto;display:block;border-radius:5px}
+.shot:focus-visible{outline-color:white}
+.mark{display:block;position:absolute;border:2px solid #ffd274;border-radius:6px;box-shadow:0 0 0 2px #0f1828b3,0 0 0 5px #ffce5e22;pointer-events:none}
+.mark:before{content:attr(data-n);width:23px;height:23px;background:#ffda84;font-weight:750;color:#182332;border-radius:50%;display:grid;place-items:center;position:absolute;top:-12px;left:-10px;box-shadow:0 0 0 2px #101e30;font-size:13px}
+.mark[hidden]{display:none}
+figcaption,.actions,.legend{display:flex;align-items:center;gap:16px}
+figcaption{justify-content:space-between;flex-wrap:wrap;padding:10px 1px 0;font-size:13px;color:#425e79;row-gap:6px}
+.line-button{display:inline-flex;align-items:center;gap:5px;font-weight:600;min-height:31px;white-space:nowrap}
+.line-button svg{width:15px;height:15px}
+.actions{gap:13px}
+#caption{flex:1 1 170px}
+footer{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:20px 0 28px;border-top:1px solid var(--line);margin-top:30px}
+.legend{font-size:13px;color:#465e77;gap:15px;flex-wrap:wrap}
+.legend div{white-space:nowrap}
+kbd{padding:2px 6px;border:1px solid #c7d2e1;border-bottom-width:2px;background:white;color:#19334c;border-radius:5px;font:600 12px/1.4 "Segoe UI",sans-serif;margin-right:4px}
+.next,.prev{padding:10px 15px;border-radius:7px;font-weight:600;font-size:15px;white-space:nowrap}
+.next{background:#175ab5;color:white}
+.next:hover{background:#0e4b9d}
+.prev{background:#fff;border:1px solid var(--line)}
+.prev:not(:disabled):hover{border-color:#7795bd}
+dialog{max-width:97vw;max-height:96vh;border:0;background:#102036;padding:0;border-radius:12px;color:#fff}
+dialog::backdrop{background:#081421de}dialog img{display:block;width:100%;height:auto;max-width:none}
+.magnified{position:relative;display:block}
+.magnified .mark{border-width:3px}
+#language{font-size:14px;font-weight:600;color:#f5f9ff;border:1px solid #617790;border-radius:6px;padding:6px 14px;white-space:nowrap}
+#language:hover{background:#223853}
+#language:focus-visible,dialog button:focus-visible{outline-color:#ffd584}
+#language .globe{display:inline-block;vertical-align:-3px;margin-right:7px}
+#version{font-size:12px;font-weight:500;color:#c0d2ed;white-space:nowrap}
+#jump{display:none;align-items:center;gap:14px;padding:16px 0;color:#44566a;font-weight:600}
+select{min-width:0;flex:1;min-height:44px;padding:7px 10px;font:inherit;border:1px solid #afbdcf;border-radius:6px;background:white;color:var(--ink)}
+select:focus-visible{outline:3px solid #b5490d;outline-offset:2px}
+#dialog{width:max-content;max-width:min(96vw,1760px);max-height:96dvh;overflow:hidden}
+#dialog .bar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;gap:16px}
+#dialog button{padding:6px 12px;border-radius:5px;background:#fff;color:#182e48;font-weight:600;white-space:nowrap}
+#pan{overflow:auto;max-height:calc(96dvh - 62px);outline-offset:-3px;overscroll-behavior:contain}
+#pan:focus-visible{outline:3px solid #85c1ff}
+.magnified{margin:auto}
+#title:focus{outline:none}
+noscript{display:block;margin:20px}
+@media(max-width:1130px){
+  nav{display:none}
+  #jump{display:flex}
+  article{grid-template-columns:minmax(310px,.92fr) minmax(0,1.34fr);gap:26px}
+  .wrap{padding-inline:26px}
+  .legend{gap:8px 13px}
+  .stage{min-height:355px}
+}
+@media(max-width:850px){
+  article{grid-template-columns:minmax(0,1fr);gap:20px}
+  .copy{display:contents}
+  .lead{order:0}figure{order:1}.choices{order:2}
+  #intro{max-width:72ch}
+  #topics{margin-top:0}
+  #tip{max-width:74ch}
+  footer{flex-direction:column-reverse;align-items:stretch;margin-top:22px}
+  footer .actions,.legend{justify-content:space-between}
+  .stage{min-height:0}
+  header .wrap{min-height:57px}
+  figcaption{padding-top:5px}
+  .brand{font-size:15px}
+  .wrap{padding-inline:18px}
+}
+@media(max-width:540px){
+  .brand{font-size:13px;line-height:1.25;gap:8px}
+  .brand svg{width:25px;height:25px}
+  header .wrap{gap:8px}
+  #language{padding:8px 10px;font-size:13px}
+  #language .globe,#version,#jump label{display:none}
+  #jump{padding:12px 0}
+  .wrap{padding-inline:16px}
+  #intro{font-size:15px}
+  h1{font-size:29px;margin:6px 0 10px}
+  .stage{border-radius:10px}
+  .mark:before{width:18px;height:18px;font-size:11px;top:-9px;left:-7px}
+  .mark{border-width:1.6px}
+  .legend{display:grid;gap:9px}
+  .line-button{min-height:40px}
+  figcaption{gap:0 8px}
+  .topic{min-height:48px}
+  .next,.prev{padding:10px 12px;font-size:14px}
+}
+@media(forced-colors:active){.mark{border:3px solid Highlight}.topic[aria-expanded=true]{outline:2px solid Highlight}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="brand">
+    <svg viewBox="0 0 30 30" aria-hidden="true">
+      <path d="M5 7H23M7 8V18H18" stroke="#b2d3ff" stroke-width="2.5" fill="none"/>
+      <rect x="1" y="2" width="10" height="9" rx="2" fill="#aacdff"/>
+      <rect x="18" y="2" width="10" height="9" rx="2" fill="#699fff"/>
+      <path d="M12 13L16 28L20 23L25 29L28 26L23 20L29 18Z" fill="#79b1ff" stroke="#101e30" stroke-width="1.2"/>
+    </svg>
+    <span>Background Automation Studio</span><span id="version"></span>
+  </div>
+  <button id="language" type="button"><svg class="globe" width="16" height="16" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="11" cy="11" r="10"/><ellipse cx="11" cy="11" rx="4.4" ry="10"/><path d="M1 11H21"/></svg><span id="other"></span></button>
+</div></header>
+<noscript>Hãy mở tệp bằng trình duyệt hỗ trợ JavaScript. Open this file in a browser with JavaScript enabled.</noscript>
+<div class="wrap">
+  <nav id="nav"></nav>
+  <div id="jump"><label for="select" id="selectLabel"></label><select id="select"></select></div>
+  <main><article>
+    <div class="copy">
+      <div class="lead">
+        <div class="meta" id="meta"></div>
+        <h1 id="title" tabindex="-1"></h1>
+        <p id="intro"></p>
+      </div>
+      <div class="choices"><div id="topics"></div><p id="tip"></p></div>
+    </div>
+    <figure>
+      <div class="stage">
+        <button class="shot" id="shot" aria-haspopup="dialog" aria-describedby="caption">
+          <img id="screen" alt=""><span class="mark" id="mark" aria-hidden="true"></span>
+        </button>
+      </div>
+      <figcaption>
+        <span id="caption" aria-live="polite"></span>
+        <div class="actions"><button class="line-button" id="highlight" aria-pressed="true"></button>
+          <button class="line-button" id="zoom" aria-haspopup="dialog">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <circle cx="8" cy="8" r="6"/><path d="M12 12L18 18M8 5V11M5 8H11"/>
+            </svg><span id="zoomLabel"></span>
+          </button>
+        </div>
+      </figcaption>
+    </figure>
+  </article></main>
+  <footer>
+    <div class="legend" id="legend">
+      <strong id="defaults"></strong>
+      <div><kbd>Ctrl + Shift + F8</kbd> <span id="record"></span></div>
+      <div><kbd>Ctrl + Shift + F9</kbd> <span id="run"></span></div>
+      <div><kbd>Ctrl + Shift + F10</kbd> <span id="pause"></span></div>
+    </div>
+    <div class="actions"><button class="prev" id="prev"></button><button class="next" id="next"></button></div>
+  </footer>
+</div>
+<dialog id="dialog" aria-labelledby="largeTitle">
+  <div class="bar"><strong id="largeTitle"></strong><button id="close"></button></div>
+  <div id="pan" tabindex="0"><span id="magBox" class="magnified"><img id="large" alt=""><span class="mark" id="largeMark" aria-hidden="true"></span></span></div>
+</dialog>
+<script>
+'use strict';
+const {version,topics,frames}=__GUIDE_DATA__;
+const $=id=>document.getElementById(id);
+const number=n=>String(n).padStart(2,'0');
+const [requestedLang,requestedId]=location.hash.slice(1).split('/');
+let lang=requestedLang==='en'?'en':'vi';
+let current=Math.max(0,topics.findIndex(t=>t.id===requestedId));
+let step=0, visible=true;
+const local=(vi,en)=>lang==='vi'?vi:en;
+const frame=()=>frames[lang+'-'+topics[current].id];
+const copy=()=>topics[current][lang];
+
+function buildMenu(){
+  document.documentElement.lang=lang;
+  $('version').textContent='v'+version;
+  $('other').textContent=local('English','Tiếng Việt');
+  $('other').lang=local('en','vi');
+  $('selectLabel').textContent=local('Chủ đề','Topic');
+  $('select').setAttribute('aria-label',local('Chọn chủ đề','Choose a topic'));
+  $('nav').setAttribute('aria-label',local('Chủ đề hướng dẫn','Guide topics'));
+  $('nav').replaceChildren();
+  $('select').replaceChildren();
+  topics.forEach((entry,i)=>{
+    const b=document.createElement('button');
+    const n=document.createElement('span');
+    n.textContent=number(i+1);
+    b.append(n,entry[lang].label);
+    b.onclick=()=>show(i,true);
+    $('nav').append(b);
+    $('select').append(new Option(number(i+1)+'  ·  '+entry[lang].label,String(i)));
+  });
+  $('zoomLabel').textContent=local('Phóng to','Zoom in');
+  $('close').textContent=local('Đóng ×','Close ×');
+  $('pan').setAttribute('aria-label',local('Ảnh phóng to, dùng phím mũi tên để di chuyển','Enlarged screenshot, use arrow keys to pan'));
+  $('prev').textContent=local('← Quay lại','← Previous');
+  $('legend').setAttribute('aria-label',local('Phím tắt mặc định của Studio','Default Studio shortcuts'));
+  $('defaults').textContent=local('Mặc định','Defaults');
+  $('record').textContent=local('Ghi / Dừng ghi','Record / Stop');
+  $('run').textContent=local('Chạy / Dừng','Run / Stop');
+  $('pause').textContent=local('Tạm dừng / Tiếp tục','Pause / Resume');
+}
+
+function highlight(on){
+  visible=on;
+  $('mark').hidden=!on;
+  $('highlight').setAttribute('aria-pressed',String(on));
+  $('highlight').textContent=on?local('Ẩn đánh dấu','Hide marker'):local('Hiện đánh dấu','Show marker');
+}
+
+function choose(i){
+  step=i;
+  const shot=frame();
+  [...$('topics').children].forEach((slot,n)=>{
+    const active=n===i;
+    slot.firstElementChild.setAttribute('aria-expanded',String(active));
+    slot.querySelector('.sign').textContent=active?'−':'+';
+    slot.lastElementChild.hidden=!active;
+  });
+  if(i<0){
+    highlight(false);
+    $('caption').textContent=copy().label+local('  ·  Toàn cảnh','  ·  Overview');
+    return;
+  }
+  const [x,y,w,h]=shot.boxes[i];
+  $('mark').dataset.n=i+1;
+  Object.assign($('mark').style,{left:x/shot.width*100+'%',top:y/shot.height*100+'%',width:w/shot.width*100+'%',height:h/shot.height*100+'%'});
+  $('caption').textContent=(i+1)+' / '+copy().steps.length+'  ·  '+copy().steps[i].title;
+  highlight(true);
+}
+
+function show(index,focus,selected=0){
+  current=index;
+  const s=copy(),img=frame();
+  [...$('nav').children].forEach((node,i)=>{
+    if(i===current)node.setAttribute('aria-current','page');
+    else node.removeAttribute('aria-current');
+  });
+  $('select').value=String(index);
+  document.title=s.title+' · Studio '+version;
+  $('meta').textContent=local('HƯỚNG DẪN  ','GUIDE  ')+number(index+1)+' / '+number(topics.length);
+  $('title').textContent=s.title;
+  $('intro').textContent=s.intro;
+  $('tip').textContent=s.tip;
+  $('screen').alt=s.alt;
+  $('screen').width=img.width;
+  $('screen').height=img.height;
+  $('screen').src=img.image;
+  $('shot').style.width='min('+img.width+'px, '+Math.round(68*img.width/img.height)+'vh, 100%)';
+  $('shot').setAttribute('aria-label',local('Phóng to. ','Zoom in. ')+s.alt);
+  $('topics').replaceChildren();
+  s.steps.forEach((part,i)=>{
+    const slot=document.createElement('div');
+    slot.className='slot';
+    const b=document.createElement('button');
+    b.className='topic';
+    const n=document.createElement('span');
+    n.className='n';
+    n.textContent=i+1;
+    const label=document.createElement('span');
+    label.textContent=part.title;
+    const sign=document.createElement('span');
+    sign.className='sign';
+    sign.setAttribute('aria-hidden','true');
+    const detail=document.createElement('p');
+    detail.id='detail-'+i;
+    detail.textContent=part.text;
+    b.setAttribute('aria-controls',detail.id);
+    b.append(n,label,sign);
+    b.onclick=()=>choose(step===i&&visible?-1:i);
+    slot.append(b,detail);
+    $('topics').append(slot);
+  });
+  choose(selected);
+  $('prev').disabled=index===0;
+  $('next').textContent=index===topics.length-1?local('Về đầu ↑','Back to start ↑'):local('Tiếp theo →','Next →');
+  const hash='#'+lang+'/'+topics[current].id;
+  if(location.hash!==hash){
+    try{history.replaceState(null,'',hash)}catch{ /* Some local-file viewers disable history changes. */ }
+  }
+  if(focus){
+    $('title').focus({preventScroll:true});
+    window.scrollTo(0,0);
+  }
+}
+
+function zoom(){
+  const s=frame(),img=$('large'),spot=$('largeMark'),box=$('magBox'),pan=$('pan');
+  $('largeTitle').textContent=copy().label;
+  img.src=s.image;
+  img.alt=copy().alt;
+  img.width=s.width;
+  img.height=s.height;
+  box.style.width=Math.round(s.width*1.35)+'px';
+  spot.style.cssText=$('mark').style.cssText;
+  spot.dataset.n=step+1;
+  spot.hidden=!visible||step<0;
+  $('dialog').showModal();
+  $('close').focus({preventScroll:true});
+  const active=spot.hidden?null:s.boxes[step];
+  const cx=active?(active[0]+active[2]/2)/s.width:0.5;
+  const cy=active?(active[1]+active[3]/2)/s.height:0.5;
+  pan.scrollTo(box.clientWidth*cx-pan.clientWidth/2,box.clientHeight*cy-pan.clientHeight/2);
+}
+
+$('language').onclick=()=>{
+  const wasVisible=visible;
+  lang=local('en','vi');
+  buildMenu();
+  show(current,false,step);
+  if(!wasVisible)highlight(false);
+};
+$('select').onchange=()=>show(Number($('select').value),true);
+$('highlight').onclick=()=>step<0?choose(0):highlight(!visible);
+$('shot').onclick=$('zoom').onclick=zoom;
+$('close').onclick=()=>$('dialog').close();
+$('prev').onclick=()=>show(Math.max(0,current-1),true);
+$('next').onclick=()=>show((current+1)%topics.length,true);
+window.addEventListener('hashchange',()=>{
+  const [locale,id]=location.hash.slice(1).split('/');
+  const page=topics.findIndex(entry=>entry.id===id);
+  if(!['vi','en'].includes(locale)||page<0)return;
+  lang=locale;
+  buildMenu();
+  show(page,true);
+});
+document.addEventListener('keydown',event=>{
+  if($('dialog').open||event.target.closest('select')||event.altKey||event.metaKey||event.ctrlKey||event.shiftKey)return;
+  if(event.key==='ArrowLeft'&&current>0){event.preventDefault();show(current-1,true)}
+  if(event.key==='ArrowRight'&&current<topics.length-1){event.preventDefault();show(current+1,true)}
+});
+buildMenu();
+show(current,false);
+</script>
+</body>
+</html>

@@ -1,0 +1,542 @@
+[
+  {
+    "id": "empty",
+    "vi": {
+      "label": "Bắt đầu",
+      "title": "Thử quy trình đầu tiên",
+      "intro": "Mở Studio và chọn một cách bắt đầu. Phòng tập giúp bạn làm quen với sáu bước mẫu mà không cần cài game hay đăng nhập Steam.",
+      "alt": "Màn hình đầu tiên với nút đổi ngôn ngữ, phòng tập Cảng Đêm và hai ví dụ.",
+      "steps": [
+        {
+          "title": "Chọn tiếng Việt",
+          "text": "Nếu Studio đang dùng tiếng Anh, bấm Tiếng Việt trên thanh công cụ. Nút luôn hiện ngôn ngữ bạn có thể chuyển sang."
+        },
+        {
+          "title": "Mở phòng tập",
+          "text": "Bấm Mở phòng tập để tạo bài tập riêng. Studio chỉ chạy khi bạn bấm Chạy quy trình. Trong dự án đang sửa, bạn cũng có thể mở phòng từ menu Tệp."
+        },
+        {
+          "title": "Xem hai mẫu có sẵn",
+          "text": "Di chuyển và nhảy cho bạn xem cách giữ phím. PICO PARK Classic mở một bản sao quy trình dành cho game cụ thể. Xem các bước trước khi chạy."
+        }
+      ],
+      "tip": "Nhấn F1 trong Studio để xem hướng dẫn nhanh. Trong tệp này, bấm một mục đánh số để tìm đúng vị trí trên ảnh."
+    },
+    "en": {
+      "label": "Get started",
+      "title": "Try your first workflow",
+      "intro": "Start with six editable steps in a private practice room. You can try the whole sequence without installing a game or signing in to Steam.",
+      "alt": "The Studio home screen with a language switch, a button for Night Harbor and two starter workflows.",
+      "steps": [
+        {
+          "title": "Choose your language",
+          "text": "If Studio is in Vietnamese, select English in the toolbar. The button shows the language you can switch to."
+        },
+        {
+          "title": "Open the practice room",
+          "text": "Open practice room creates a separate exercise. It waits until you press Run workflow. You can also open the room from the File menu while working on a project."
+        },
+        {
+          "title": "Explore the examples",
+          "text": "Move and jump shows how held keys work. PICO PARK Classic opens a copy of a game-specific workflow. Review the steps before running either example."
+        }
+      ],
+      "tip": "Press F1 in Studio for quick help. In this guide, choose a numbered instruction to highlight its location on the screenshot."
+    }
+  },
+  {
+    "id": "harbor",
+    "vi": {
+      "label": "Cảng Đêm",
+      "title": "Đưa cabin tới đèn hiệu",
+      "intro": "Trong Studio, giữ chế độ 3 và đặt số lượt chạy là 1. Bấm Kiểm tra để xem lỗi trước, sau đó bấm Chạy quy trình và quan sát cửa sổ tập.",
+      "alt": "Bài tập gồm cabin, biển báo, lõi năng lượng, các điểm trên đường kéo và một đèn hiệu.",
+      "steps": [
+        {
+          "title": "Đợi tín hiệu xanh",
+          "text": "Bước đầu đặt lại bài tập. Studio đợi tín hiệu xanh dương, giữ phím phải cho cabin di chuyển rồi nhả khi biển báo chuyển xanh lá."
+        },
+        {
+          "title": "Kéo qua hai khúc ngoặt",
+          "text": "Lõi năng lượng cần đi qua 1, 2 rồi 3. Một bước kéo chứa hai điểm trung gian để đi đúng đường."
+        },
+        {
+          "title": "Xác nhận đèn đích",
+          "text": "Khi đường kéo đúng, đèn chuyển cam. Studio nhấp vào đèn rồi đợi màu xanh lá để xác nhận hoàn tất."
+        }
+      ],
+      "tip": "Bạn có thể che cửa sổ tập bằng cửa sổ khác. Hãy giữ phòng tập mở và tránh thu nhỏ để Studio đọc được hình ảnh."
+    },
+    "en": {
+      "label": "Night Harbor",
+      "title": "Light the harbor beacon",
+      "intro": "Keep mode 3 selected and set the run count to 1. In Studio, choose Check workflow, then Run workflow. Watch the training window.",
+      "alt": "Practice scene with a cable car, signal, energy cell, numbered path and a beacon.",
+      "steps": [
+        {
+          "title": "Wait for the green signal",
+          "text": "The first step resets the room. Studio waits for a blue signal, holds Right to move the car and releases it when the sign turns green."
+        },
+        {
+          "title": "Trace both bends",
+          "text": "The cell must pass points 1, 2 and 3 in order. A single drag uses two intermediate points to trace that route."
+        },
+        {
+          "title": "Confirm the finish",
+          "text": "A correct drag turns the beacon amber. Studio clicks it and waits for the green finish light before declaring success."
+        }
+      ],
+      "tip": "You can cover the practice window with another window. Keep it open and avoid minimizing it so Studio can read the frames."
+    }
+  },
+  {
+    "id": "steam",
+    "vi": {
+      "label": "Chọn game",
+      "title": "Chọn đúng game Steam",
+      "intro": "Trong Cửa sổ đích, bấm Steam để xem các game đã cài. Kiểm tra tên và App ID trước khi liên kết, nhất là khi có nhiều bản cùng tên.",
+      "alt": "Thư viện Steam mẫu có bộ lọc, dòng game đang chọn và hai lựa chọn để tiếp tục.",
+      "steps": [
+        {
+          "title": "Tìm bằng tên hoặc App ID",
+          "text": "Bấm Ctrl+F rồi nhập tên game, kể cả tiếng Việt không dấu, hoặc App ID. Nếu không có kết quả, xóa bộ lọc. Dùng Làm mới sau khi cài game."
+        },
+        {
+          "title": "Giữ game đóng",
+          "text": "Bấm “Chỉ chọn game” để liên kết game với dự án. Muốn tự mở game sau đó, hãy bỏ chọn “Mở game khi chạy nếu đang đóng”. Nhớ lưu dự án."
+        },
+        {
+          "title": "Mở game ngay",
+          "text": "“Mở và kết nối” khởi động game qua Steam nếu cần. Studio chờ rồi kiểm tra lại cửa sổ. Bước này chưa phát quy trình. Thời gian chờ khởi động nhận từ 0 đến 600 giây."
+        }
+      ],
+      "tip": "Các tên game và App ID trong danh sách là dữ liệu minh họa. Nếu Studio báo trùng bản cài, hãy kiểm tra thư viện trong Steam rồi làm mới."
+    },
+    "en": {
+      "label": "Steam library",
+      "title": "Choose the right installation",
+      "intro": "Select Steam in Target window to list installed games. Compare the title and App ID before linking, especially when several games have similar names.",
+      "alt": "A sample Steam library with a search field, a selected game and separate link and launch buttons.",
+      "steps": [
+        {
+          "title": "Search by title or App ID",
+          "text": "Press Ctrl+F and enter a title or a numeric App ID. Clear the filter to recover from a miss. Refresh the list after installing a new game."
+        },
+        {
+          "title": "Keep the game closed",
+          "text": "“Link only” attaches the game to this project without opening it. To start it yourself later, clear “Launch on Run if closed” and save the project."
+        },
+        {
+          "title": "Open the game now",
+          "text": "Open & connect asks Steam to start the game if necessary. Studio waits and verifies its window. This does not play the workflow. The startup delay can be 0 to 600 seconds."
+        }
+      ],
+      "tip": "Game names and App IDs shown here are sample data. For duplicate installations, check the library in Steam before refreshing."
+    }
+  },
+  {
+    "id": "connected",
+    "vi": {
+      "label": "Ghi thao tác",
+      "title": "Ghi một đoạn ngắn",
+      "intro": "Chọn một màn chơi cục bộ cho phép tự động hóa. Thử một phím hoặc một lần nhấp trước khi ghi cả chuỗi.",
+      "alt": "Dự án mẫu đã kết nối, có tên cửa sổ, lựa chọn chế độ và nút Ghi.",
+      "steps": [
+        {
+          "title": "Kiểm tra cửa sổ đích",
+          "text": "Xem tên game và chương trình đã kết nối. Nếu game vừa khởi động lại, bấm Kết nối lại game. Bỏ ghim để chọn game khác."
+        },
+        {
+          "title": "Chọn cách điều khiển",
+          "text": "Chế độ 3 cho phép bạn tiếp tục dùng chuột, nhưng một số game không nhận thao tác nền. Chế độ 2 đưa game lên trước và dùng chuột, bàn phím thật. Đổi cửa sổ sẽ ngắt thao tác đang giữ."
+        },
+        {
+          "title": "Bắt đầu và dừng ghi",
+          "text": "Bấm Ghi hoặc dùng phím tắt ghi của bạn. Thực hiện một thao tác ngắn rồi dừng. Đọc lại các bước và kiểm tra vị trí trước khi chạy."
+        }
+      ],
+      "tip": "Mặc định Ctrl+Shift+F8 bật hoặc dừng ghi. Ctrl+Shift+F9 chạy hoặc dừng quy trình. Xem F1 → Phím tắt để biết cấu hình đang dùng."
+    },
+    "en": {
+      "label": "Recording",
+      "title": "Record a short sequence",
+      "intro": "Choose a local screen where automation is permitted. Try one key or click before recording a full sequence.",
+      "alt": "A linked training project with its connected game, input mode and Record button.",
+      "steps": [
+        {
+          "title": "Check the target",
+          "text": "Review the game and connected program. If the game has restarted, choose Reconnect game. Clear the game lock before selecting a different game."
+        },
+        {
+          "title": "Choose an input mode",
+          "text": "Mode 3 leaves your pointer free, but some games ignore background actions. Mode 2 brings the game forward and uses your real keyboard and pointer. Switching windows interrupts held input."
+        },
+        {
+          "title": "Start and stop recording",
+          "text": "Choose Record or use your recording shortcut. Make one short gesture and stop. Review the resulting steps and verify the coordinates before playing them."
+        }
+      ],
+      "tip": "By default Ctrl+Shift+F8 starts or stops recording and Ctrl+Shift+F9 runs or stops playback. Open F1 → Shortcuts to see your own settings."
+    }
+  },
+  {
+    "id": "example",
+    "vi": {
+      "label": "Mẫu Steam",
+      "title": "Xem quy trình hai người chơi",
+      "intro": "Trong menu Tệp, chọn Ví dụ Steam · PICO PARK Classic. Studio mở bản sao 54 bước cho màn cục bộ 1-1. Game vẫn đóng cho tới khi bạn chủ động mở hoặc chạy.",
+      "alt": "Quy trình mẫu được ghim với game 461040 và có hướng dẫn khắc phục khi chọn sai chế độ.",
+      "steps": [
+        {
+          "title": "Xác nhận game và chế độ",
+          "text": "Ví dụ dùng PICO PARK:Classic Edition, App ID 461040. Mục ghim cho biết dự án cần chế độ 2. Hãy dùng phím mặc định và vùng chơi 1280 × 720."
+        },
+        {
+          "title": "Đọc lý do chưa chạy được",
+          "text": "Nếu chế độ hiện tại chưa phù hợp, Studio hiện nút “Chọn chế độ 2”. Khi đổi, game sẽ dùng chuột và bàn phím thật lúc chạy. Hãy xác định phím dừng trước."
+        },
+        {
+          "title": "Xem ba bước đầu",
+          "text": "Đây là các bước đợi tín hiệu màn hình tiêu đề. Bắt đầu khi game đang đóng hoặc ở màn hình tiêu đề ban đầu. Nếu không khớp, kiểm tra kích thước và màu trước khi thử lại."
+        }
+      ],
+      "tip": "Mẫu có thể làm thay đổi kỷ lục cục bộ. Lưu một bản riêng trước khi sửa. Thời điểm, bố cục, ngôn ngữ và phím tùy chỉnh đều có thể ảnh hưởng kết quả."
+    },
+    "en": {
+      "label": "Steam example",
+      "title": "Inspect a two-player route",
+      "intro": "Choose File → Steam example · PICO PARK Classic. Studio loads an editable copy with 54 steps for local stage 1-1. Loading the example does not start the game.",
+      "alt": "A project locked to Steam App ID 461040, with a recovery button for an input mode mismatch.",
+      "steps": [
+        {
+          "title": "Verify the game and mode",
+          "text": "The example targets PICO PARK:Classic Edition, App ID 461040. The lock identifies mode 2. Use the default key bindings and a 1280 × 720 game client."
+        },
+        {
+          "title": "Review the blocked run",
+          "text": "When the selected mode differs, use the mode 2 button to correct it. Foreground play uses the real keyboard and pointer. Confirm your stop shortcut first."
+        },
+        {
+          "title": "Inspect the first three steps",
+          "text": "These color checks wait for the initial title screen. Start with the game closed or on that screen. If they fail, inspect the size and sampled colors before retrying."
+        }
+      ],
+      "tip": "Playing can change the local best time. Save a separate copy before editing. Timing, layout, language and custom keys can affect the result."
+    }
+  },
+  {
+    "id": "choose",
+    "vi": {
+      "label": "Thêm bước",
+      "title": "Tìm đúng thao tác",
+      "intro": "Bấm Thêm thao tác hoặc Ctrl+K. Tìm theo việc bạn muốn làm, sau đó mở biểu mẫu để điền giá trị. Việc mở danh sách không gửi thao tác tới game.",
+      "alt": "Hộp tìm thao tác với ô tìm kiếm, bộ lọc nhóm và danh sách có ví dụ.",
+      "steps": [
+        {
+          "title": "Gõ từ khóa",
+          "text": "Thử “giu phim”, “hold key” hoặc “WAIT_COLOR”. Nếu không có kết quả, bấm nút xóa bộ lọc rồi tìm lại."
+        },
+        {
+          "title": "Thu hẹp theo nhóm",
+          "text": "Chọn một nhóm để tìm nhanh các thao tác chuột, phím, nhận diện hoặc thời gian. Đổi về Tất cả để tìm trên toàn bộ danh sách."
+        },
+        {
+          "title": "Mở bước để sửa",
+          "text": "Chọn Giữ phím hoặc dùng phím lên, xuống và Enter. Điền phím cần giữ cùng thời lượng rồi lưu. Esc đóng danh sách mà không thêm bước."
+        }
+      ],
+      "tip": "Ctrl+K dùng để tìm thao tác mới. Ctrl+F trong thẻ Các bước dùng để tìm một bước đã có trong dự án."
+    },
+    "en": {
+      "label": "Add a step",
+      "title": "Find an action by name",
+      "intro": "Choose Add action or press Ctrl+K. Search for what you want to do, then open the form to fill in the details. Browsing the list sends no input to the game.",
+      "alt": "The action chooser with its search field, category picker and action examples.",
+      "steps": [
+        {
+          "title": "Type a keyword",
+          "text": "Try “hold key”, “giu phim” or “WAIT_COLOR”. If there are no results, clear the filters before trying a different term."
+        },
+        {
+          "title": "Filter by group",
+          "text": "Choose a group for pointer, keyboard, visual or timing actions. Return to All to search the entire list."
+        },
+        {
+          "title": "Edit the step",
+          "text": "Select Hold key or use the arrow keys and Enter. Enter a key combination and a duration, then save. Esc dismisses the chooser without adding a step."
+        }
+      ],
+      "tip": "Ctrl+K finds a new action. Ctrl+F in the Steps tab searches the steps already in your project."
+    }
+  },
+  {
+    "id": "loaded",
+    "vi": {
+      "label": "Chỉnh quy trình",
+      "title": "Thử từng bước trước khi lặp",
+      "intro": "Một quy trình ngắn dễ kiểm tra hơn. Đọc mô tả bên cạnh tên từng bước, xem các bước bị bỏ qua và xác nhận cửa sổ đích trước khi thử.",
+      "alt": "Danh sách bảy bước với công cụ tìm, bước bị bỏ qua và nút chạy từ vị trí đang chọn.",
+      "steps": [
+        {
+          "title": "Tìm bước cần sửa",
+          "text": "Bấm Ctrl+F rồi gõ nội dung ghi chú hoặc số dòng, chẳng hạn #3. Dùng Enter và Shift+Enter để đi tới kết quả sau hoặc trước."
+        },
+        {
+          "title": "Bỏ qua tạm thời",
+          "text": "Bỏ tích hoặc chọn bước rồi nhấn Space. Nhãn Bỏ qua cho biết bước vẫn còn trong dự án nhưng sẽ không chạy. Bật lại bằng cùng thao tác."
+        },
+        {
+          "title": "Chọn phạm vi chạy",
+          "text": "Thử bước này chỉ chạy bước đã chọn. Nút bên cạnh chạy một lượt từ đây tới cuối. Cả hai đều có thể gửi thao tác thật. Dùng Kiểm tra nếu chỉ muốn rà lỗi."
+        }
+      ],
+      "tip": "Alt+↑ hoặc Alt+↓ đổi thứ tự bước. Ctrl+D nhân bản bước. F6 và Shift+F6 chuyển giữa các vùng giao diện."
+    },
+    "en": {
+      "label": "Edit a workflow",
+      "title": "Test before repeating",
+      "intro": "A short sequence is easier to check. Read each description, identify skipped steps and confirm the target window before testing.",
+      "alt": "Seven steps with a search tool, a skipped row and controls for testing a selection.",
+      "steps": [
+        {
+          "title": "Locate the right row",
+          "text": "Press Ctrl+F and type a note or a row number such as #3. Press Enter and Shift+Enter to move between matches."
+        },
+        {
+          "title": "Skip without deleting",
+          "text": "Clear the checkbox or select the row and press Space. A Skipped label means the step stays in the project but will not run. Repeat the action to enable it."
+        },
+        {
+          "title": "Choose the run scope",
+          "text": "Run step plays one selected step. The adjacent button runs once from that row to the end. Both can send real input. Use Check workflow for a check without input."
+        }
+      ],
+      "tip": "Alt+↑ and Alt+↓ reorder steps. Ctrl+D duplicates a step. F6 and Shift+F6 move between areas of the window."
+    }
+  },
+  {
+    "id": "hold-color",
+    "vi": {
+      "label": "Chờ tín hiệu",
+      "title": "Nhả phím khi màu xuất hiện",
+      "intro": "Thêm Chờ màu để một tín hiệu trên màn hình quyết định khi nào chuyển bước. Trong ví dụ, Studio giữ phím phải tới lúc thấy màu xanh cần tìm.",
+      "alt": "Biểu mẫu Chờ màu với mã màu xanh, hai bảng thu gọn về vùng và thời gian quét, cùng phím RIGHT.",
+      "steps": [
+        {
+          "title": "Lấy đúng màu",
+          "text": "Lấy mẫu từ cửa sổ đích hoặc điền HEX hay RGB. Kéo nút trên thanh màu để chọn màu thuần. Kiểm tra kết quả trên ảnh chụp trước khi chạy."
+        },
+        {
+          "title": "Giới hạn vùng và thời gian",
+          "text": "Vẽ vùng nhỏ quanh tín hiệu để giảm nhận nhầm. Hai dòng có mũi tên cho phép sửa tọa độ, thời gian chờ, chu kỳ quét và số lần xác nhận liên tiếp."
+        },
+        {
+          "title": "Giữ phím nếu cần",
+          "text": "Trong chế độ 2 hoặc 3, nhập RIGHT hoặc SHIFT+W. Dùng một lần xác nhận để nhả phím khi thấy tín hiệu. Để trống nếu chỉ muốn chờ."
+        }
+      ],
+      "tip": "Màu và tọa độ phụ thuộc vào từng game. Khi giữ phím, thời gian chờ phải dài hơn chu kỳ quét. Nếu nhập sai, Studio sẽ mở nhóm cần sửa."
+    },
+    "en": {
+      "label": "Wait for color",
+      "title": "Release a key at a visual cue",
+      "intro": "Use Wait for color to advance when a signal appears. This example holds the Right key until the expected green patch is detected.",
+      "alt": "A Wait for color form with a green sample, two collapsed scan controls and a RIGHT key hold.",
+      "steps": [
+        {
+          "title": "Sample the right shade",
+          "text": "Sample the target window or enter HEX or RGB values. Drag the hue thumb to pick a pure hue. Test the match on a snapshot before running."
+        },
+        {
+          "title": "Limit the area and time",
+          "text": "Draw a small region around the signal to reduce false matches. Expand the two summary rows to edit coordinates, timeout, scan interval and confirmations."
+        },
+        {
+          "title": "Hold keys only if needed",
+          "text": "In mode 2 or 3, enter RIGHT or SHIFT+W. Use one confirmation so the first match releases the keys. Leave this blank to wait without holding a key."
+        }
+      ],
+      "tip": "Each game needs its own color and coordinates. With held keys, the timeout must exceed the scan interval. Studio opens a group that needs correction."
+    }
+  },
+  {
+    "id": "drag",
+    "vi": {
+      "label": "Đường kéo",
+      "title": "Sửa một khúc ngoặt",
+      "intro": "Nhấp đúp bước Kéo chuột. Chọn điểm đầu và cuối trên ảnh cửa sổ, đặt tổng thời lượng rồi kiểm tra xem con trỏ sẽ đi qua đâu ở từng thời điểm.",
+      "alt": "Biểu mẫu đường kéo có đồ thị bảy điểm giữa, thanh thời gian, phần chỉnh sửa và nút thêm mốc đổi phím.",
+      "steps": [
+        {
+          "title": "Xem vị trí theo thời gian",
+          "text": "Kéo thanh bên dưới đồ thị để xem vị trí tại một thời điểm. Hình minh họa hiển thị mốc 425 ms trên đường kéo dài 850 ms."
+        },
+        {
+          "title": "Sửa điểm trung gian",
+          "text": "Mở Chỉnh điểm trung gian. Chọn thời điểm sau lúc nhấn và trước lúc thả chuột, nhập vị trí mới rồi kiểm tra lại hình dạng đường đi."
+        },
+        {
+          "title": "Đổi phím trong khi kéo",
+          "text": "Bấm Thêm mốc nếu cần đổi tổ hợp phím giữa đường. Mỗi mốc chứa thời gian tính từ lúc nhấn chuột và toàn bộ tổ hợp cần giữ. Nhập NONE để nhả hết."
+        }
+      ],
+      "tip": "Bật tùy chọn ghi đường kéo trong Cài đặt → Ghi thao tác nếu muốn giữ cả khúc ngoặt khi ghi. Với một đường thẳng, hai đầu và tổng thời lượng có thể đã đủ."
+    },
+    "en": {
+      "label": "Drag paths",
+      "title": "Correct a bend in a drag",
+      "intro": "Double-click a Drag step. Pick the start and end points on the window snapshot, set the total duration and check where the pointer will be along the way.",
+      "alt": "A drag editor with seven intermediate points, a time slider, a point editor and a button to add a key change.",
+      "steps": [
+        {
+          "title": "Inspect a moment",
+          "text": "Scrub below the chart to check the pointer at a particular time. The example shows 425 ms into an 850 ms drag."
+        },
+        {
+          "title": "Edit a waypoint",
+          "text": "Expand the intermediate point editor. Choose a time after the press and before the release, enter the position and check the resulting shape."
+        },
+        {
+          "title": "Change keys as you drag",
+          "text": "Add a key change to switch chords during the gesture. Each change specifies elapsed time from the press and the full chord to hold. Enter NONE to release all keys."
+        }
+      ],
+      "tip": "To keep bends in a recording, enable drag path recording under Settings → Recording. For a straight path, the two endpoints and duration may be enough."
+    }
+  },
+  {
+    "id": "issue",
+    "vi": {
+      "label": "Sửa lỗi",
+      "title": "Tìm bước khiến quy trình dừng",
+      "intro": "Mở Nhật ký chạy và đọc nguyên nhân trước khi chạy lại. Ví dụ này có tọa độ vượt biên. Studio phát hiện lỗi khi kiểm tra và chưa gửi thao tác nào.",
+      "alt": "Nhật ký có thông báo tọa độ vượt biên, nút tới bước lỗi và lệnh kiểm tra.",
+      "steps": [
+        {
+          "title": "Đọc nguyên nhân",
+          "text": "Điểm (1280, 360) nằm ngoài vùng rộng 1280 và cao 720. Vì tọa độ bắt đầu từ 0, giá trị X hợp lệ lớn nhất ở đây là 1279."
+        },
+        {
+          "title": "Trở về dòng gốc",
+          "text": "Bấm Tới bước lỗi để quay về danh sách và chọn đúng dòng. Nhấp đúp để sửa hoặc lấy lại điểm trên ảnh chụp cửa sổ."
+        },
+        {
+          "title": "Kiểm tra lại",
+          "text": "Bấm Kiểm tra sau khi sửa. Nếu Studio chưa xác nhận được kích thước thực, hãy kết nối cửa sổ và kiểm tra lại trước khi chạy."
+        }
+      ],
+      "tip": "Nhật ký chỉ được giữ trong phiên hiện tại. Xuất báo cáo nếu bạn cần lưu thông tin chẩn đoán và xem lại trước khi chia sẻ."
+    },
+    "en": {
+      "label": "Troubleshooting",
+      "title": "Return to the failing step",
+      "intro": "Open Run log and read the reason before retrying. This example has a point outside the target. Studio found the error during a check without sending input.",
+      "alt": "A run log with an out-of-bounds error, a Go to step button and the Check workflow command.",
+      "steps": [
+        {
+          "title": "Read the cause",
+          "text": "The point (1280, 360) falls outside a 1280 × 720 client. Coordinates start at zero, so the highest valid X here is 1279."
+        },
+        {
+          "title": "Locate the original row",
+          "text": "Choose Go to step to return to the list with the source row selected. Double-click to edit it or pick a new point on a window snapshot."
+        },
+        {
+          "title": "Check again",
+          "text": "Run Check workflow after the correction. If Studio could not verify the live dimensions, connect the window and check again before playback."
+        }
+      ],
+      "tip": "The log lasts for the current session. Export a report to keep diagnostics and review it before sharing."
+    }
+  },
+  {
+    "id": "settings",
+    "vi": {
+      "label": "Cài đặt",
+      "title": "Chọn phím dừng dễ nhớ",
+      "intro": "Mở Cài đặt ở góc trên bên phải. Thẻ Chung có ngôn ngữ và ba phím tắt. Hai thẻ còn lại dành cho chế độ điều khiển và cách ghi thao tác.",
+      "alt": "Thẻ Chung trong Cài đặt với hai ngôn ngữ, ba tổ hợp phím và nút Lưu cài đặt.",
+      "steps": [
+        {
+          "title": "Chọn ngôn ngữ",
+          "text": "Chọn English hoặc Tiếng Việt. Bạn cũng có thể dùng nút đổi ngôn ngữ trực tiếp trên thanh công cụ của cửa sổ chính."
+        },
+        {
+          "title": "Đặt ba tổ hợp khác nhau",
+          "text": "Chọn từng ô và nhấn tổ hợp muốn dùng. Tránh phím trùng trong game. Nút Khôi phục phím tắt điền lại bộ phím mặc định để bạn kiểm tra."
+        },
+        {
+          "title": "Lưu thay đổi",
+          "text": "Bấm Lưu cài đặt. Nếu có giá trị chưa hợp lệ, Studio mở đúng thẻ để bạn sửa. Hủy sẽ bỏ thay đổi chưa lưu trong hộp thoại."
+        }
+      ],
+      "tip": "Ở thẻ Ghi thao tác, thời lượng nhấn nhận từ 10 đến 1.000 ms. Mặc định là 45 ms. Thử tăng nhẹ nếu game bỏ qua lần nhấn quá ngắn."
+    },
+    "en": {
+      "label": "Settings",
+      "title": "Choose a memorable stop key",
+      "intro": "Open Settings in the upper right. General contains language and three global shortcuts. The other tabs cover input modes and recording.",
+      "alt": "The General tab with two languages, three shortcut fields and Save settings.",
+      "steps": [
+        {
+          "title": "Choose your language",
+          "text": "Select English or Tiếng Việt. The main toolbar also lets you switch languages directly."
+        },
+        {
+          "title": "Use three different combinations",
+          "text": "Select a field and press the desired keys. Avoid combinations used in the game. Restore shortcuts fills in the defaults for review."
+        },
+        {
+          "title": "Save your changes",
+          "text": "Select Save settings. If a value is invalid, Studio opens the relevant tab for correction. Cancel discards the unsaved changes in this dialog."
+        }
+      ],
+      "tip": "On Recording, the tap duration ranges from 10 to 1,000 ms. The default is 45 ms. Try a slightly longer tap if the game misses short presses."
+    }
+  },
+  {
+    "id": "guide-keys",
+    "vi": {
+      "label": "Phím tắt",
+      "title": "Kiểm tra phím trước khi chơi",
+      "intro": "Bấm F1 ở cửa sổ chính rồi chọn Phím tắt. Các phím trên ảnh là một cấu hình minh họa, trong đó phím tạm dừng đang bận.",
+      "alt": "Hướng dẫn nhanh hiển thị các phím đã đặt, cảnh báo một phím đang bận và nút đổi phím tắt.",
+      "steps": [
+        {
+          "title": "Đọc cấu hình của bạn",
+          "text": "Đối chiếu ba dòng Chạy/Dừng, Tạm dừng và Ghi. Nếu có cảnh báo, Windows chưa cấp phím đó cho Studio. Đừng dựa vào phím đang bận để dừng."
+        },
+        {
+          "title": "Đổi phím đang bận",
+          "text": "Bấm Đổi phím tắt. Chọn một tổ hợp khác, lưu cài đặt và mở lại F1 để kiểm tra. Khi đang xem trước, phím tắt toàn hệ thống bị tắt."
+        },
+        {
+          "title": "Quay lại dự án",
+          "text": "Đóng hướng dẫn hoặc nhấn Esc trước khi dùng phím tắt toàn hệ thống. Kiểm tra quy trình và thử một lượt ngắn trước khi tăng số lần lặp."
+        }
+      ],
+      "tip": "Khi đang soạn mã, dùng F6 để chuyển vùng vì phím Tab chèn khoảng thụt đầu dòng. Trong hướng dẫn bằng hình này, dùng ← và → để chuyển chủ đề."
+    },
+    "en": {
+      "label": "Shortcuts",
+      "title": "Check your keys before playing",
+      "intro": "Press F1 in the main window and choose Shortcuts. The screenshot shows one example configuration with an unavailable pause key.",
+      "alt": "The in-app guide shows three configured shortcuts, one availability warning and the Edit shortcuts button.",
+      "steps": [
+        {
+          "title": "Read your own configuration",
+          "text": "Review Run/Stop, Pause and Record. A warning means Windows did not grant Studio that shortcut. Do not rely on an unavailable key to stop a run."
+        },
+        {
+          "title": "Replace a busy shortcut",
+          "text": "Select Edit shortcuts. Pick another combination, save and reopen F1 to verify. Global shortcuts are disabled in preview mode."
+        },
+        {
+          "title": "Return to your project",
+          "text": "Close the guide or press Esc before using global shortcuts. Check the workflow and try a short run before increasing the repeat count."
+        }
+      ],
+      "tip": "When editing a script, use F6 to move to the next area because Tab inserts indentation. Use ← and → to change topics in this illustrated guide."
+    }
+  }
+]

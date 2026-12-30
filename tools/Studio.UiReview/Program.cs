@@ -217,7 +217,7 @@ internal static class Program
                         new(380, 321, 194), new(520, 398, 138), new(610, 460, 164), new(750, 558, 335)],
                     Note = language == "vi" ? "Đổi hướng trong lúc kéo" : "Change direction while dragging"
                 };
-                Render(new ActionEditorWindow(drag, null, actionPicker, windows), root, $"{language}-drag", 570, 850, log);
+                Render(new ActionEditorWindow(drag, new WindowTarget { ProcessName = "Sandbox.exe" }, actionPicker, windows), root, $"{language}-drag", 570, 850, log);
                 Render(new ActionEditorWindow(new ClickAction { ClientX = 120, ClientY = 240, HeldKeys = "SHIFT" },
                     null, actionPicker, windows), root, $"{language}-modified-click", 540, 714, log);
                 var holdColor = new WaitForColorAction
@@ -261,6 +261,7 @@ internal static class Program
                 Console.Error.WriteLine("WPF binding warnings detected. See " + trace);
                 return 1;
             }
+            OfflineGuide.Write(root);
             Console.WriteLine($"UI_REVIEW_OK snapshots={log.Count} inputs=0");
             return 0;
         }
@@ -503,7 +504,7 @@ internal static class Program
             throw new InvalidOperationException($"Unexpected effect of fix for {state}.");
     }
 
-    private static T? FindControl<T>(DependencyObject parent, string id) where T : DependencyObject
+    internal static T? FindControl<T>(DependencyObject parent, string id) where T : DependencyObject
     {
         if (parent is T found && AutomationProperties.GetAutomationId(found) == id) return found;
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
@@ -702,8 +703,11 @@ internal static class Program
         frame.Render(background);
         var png = new PngBitmapEncoder();
         png.Frames.Add(BitmapFrame.Create(frame));
-        using var output = File.Create(Path.Combine(root, name + ".png"));
+        using var output = new MemoryStream();
         png.Save(output);
+        var pixels = output.ToArray();
+        File.WriteAllBytes(Path.Combine(root, name + ".png"), pixels);
+        OfflineGuide.Capture(window, name, visual, width, height, pixels);
         log.Add($"{name} {width}x{height} | arranged {visual.ActualWidth:N0}x{visual.ActualHeight:N0} | {output.Length:N0} bytes");
     }
 
