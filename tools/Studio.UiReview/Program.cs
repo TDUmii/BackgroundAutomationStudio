@@ -45,7 +45,8 @@ internal static class Program
                 settings.Current.PlaybackMode = PlaybackModes.GameForeground;
                 var windows = new WindowManager();
                 foreach (var (state, width, height) in new[]
-                    { ("empty", 1280, 820), ("empty-compact", 940, 600), ("linked", 940, 600), ("connected", 1060, 690),
+                    { ("empty", 1280, 820), ("empty-compact", 940, 600), ("empty-small", 800, 460),
+                      ("small", 800, 460), ("small-find", 800, 460), ("choose-small", 800, 460), ("linked", 940, 600), ("connected", 1060, 690),
                       ("loaded", 1280, 820), ("compact", 940, 600), ("coordinates", 1040, 680), ("find", 940, 600),
                       ("example", 1280, 820), ("example-compact", 940, 600), ("example-blocked", 940, 600), ("practice", 1240, 808),
                       ("skipped", 940, 600), ("choose", 1280, 820), ("choose-color", 940, 600),
@@ -141,7 +142,7 @@ internal static class Program
                         shell.CoordinatesButton.IsChecked = true;
                         shell.SetupScroll.ScrollToBottom();
                     }
-                    if (state == "find")
+                    if (state is "find" or "small-find")
                     {
                         shell.FindButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         if (shell.FindBar.Visibility != Visibility.Visible)
@@ -171,6 +172,24 @@ internal static class Program
                     if (shell.GuideButton.IsEnabled == state.StartsWith("choose", StringComparison.Ordinal) && state != "functions")
                         throw new InvalidOperationException("Guide access must respect the open picker.");
                     VerifySetup(shell, vm, state, language);
+                    if (state is "empty-small" or "small" or "small-find")
+                    {
+                        if (shell.SetupColumn.ActualWidth > 290 || shell.ClearStepsButton.Visibility != Visibility.Collapsed ||
+                            shell.RunButton.ActualWidth < 125 || shell.RecordButton.ActualHeight < 36 ||
+                            shell.AddActionButton.ActualWidth < 90 || shell.ProjectTitleText.ActualWidth < 75 ||
+                            shell.SelectWindowButton.Content is not StackPanel label ||
+                            label.DesiredSize.Width > shell.SelectWindowButton.ActualWidth - 6 ||
+                            (state != "empty-small" && shell.WorkflowList.ActualHeight < 75))
+                            throw new InvalidOperationException($"A core control is clipped in {language}-{state}.");
+                        if (state == "small")
+                        {
+                            var originalState = (vm.SelectedAction, vm.ScriptText, vm.ActiveMode, vm.ScheduleValue);
+                            Render(shell, root, $"{language}-expanded", 1280, 820, log);
+                            if (shell.SetupColumn.ActualWidth != 324 || shell.ClearStepsButton.Visibility != Visibility.Visible ||
+                                originalState != (vm.SelectedAction, vm.ScriptText, vm.ActiveMode, vm.ScheduleValue))
+                                throw new InvalidOperationException("Expanding a compact editor changed the document or lost tools.");
+                        }
+                    }
                     if (state == "loaded") VerifyStepShortcuts(shell, vm, language);
                     if (state is "connected" or "linked")
                     {
@@ -275,6 +294,10 @@ internal static class Program
         if (steam.ShowAll.Visibility != Visibility.Visible || steam.Link.IsEnabled || steam.Open.IsEnabled ||
             steam.Titles.SelectedItem != null) throw new InvalidOperationException("Stale Steam target survived a search with no matches.");
         Render(steam, root, $"{language}-steam-search", 534, 452, log);
+        Render(steam, root, $"{language}-steam-small", 534, 394, log);
+        if (steam.LibraryIntro.Visibility != Visibility.Collapsed || steam.ShowAll.ActualHeight < 30 ||
+            steam.EmptyState.ActualHeight < steam.EmptyState.DesiredSize.Height - 8 || steam.Open.ActualHeight < 30)
+            throw new InvalidOperationException("The compact library has no room for search recovery.");
         steam.ShowAll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if (!steam.Link.IsEnabled || steam.Titles.Items.Count != 5 || steam.Search.Text != "")
             throw new InvalidOperationException("Steam search did not reset.");
@@ -283,6 +306,8 @@ internal static class Program
             !steam.Feedback.Text.Contains("81234") || steam.Result != null)
             throw new InvalidOperationException("Conflicting install linked or lost its message.");
         Render(steam, root, $"{language}-steam-conflict", 534, 452, log);
+        if (steam.LibraryIntro.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Roomy library lost the launch explanation.");
         steam.ShowTitles([]);
         if (steam.Open.IsEnabled || steam.Link.IsEnabled || steam.ShowAll.Visibility != Visibility.Collapsed ||
             steam.EmptyState.Visibility != Visibility.Visible)
@@ -356,6 +381,13 @@ internal static class Program
         if (!options.RecordingTab.IsSelected || options.GamePressDurationError.Visibility != Visibility.Visible || options.Result != null)
             throw new InvalidOperationException("A bad tap time did not reopen the recording tab.");
         Render(options, root, $"{language}-recording-invalid", 544, 446, log);
+        Render(options, root, $"{language}-settings-small", 544, 394, log);
+        var errorEnd = options.GamePressDurationError.TranslatePoint(new Point(0, options.GamePressDurationError.ActualHeight),
+            options.RecordingScroll).Y;
+        var fieldStart = options.GamePressDurationBox.TranslatePoint(new Point(0, 0), options.RecordingScroll).Y;
+        if (options.SaveSettingsButton.ActualHeight < 30 || options.RecordingScroll.ViewportHeight < 120 ||
+            fieldStart < -1 || errorEnd > options.RecordingScroll.ActualHeight + 1)
+            throw new InvalidOperationException($"Settings field or error clipped in {language} ({fieldStart}-{errorEnd} / {options.RecordingScroll.ActualHeight}).");
         Press(options.DefaultTap);
         if (options.GamePressDurationBox.Text != "45" || options.GamePressDurationError.Visibility != Visibility.Collapsed ||
             original != (settings.RunHotkey, settings.PauseHotkey, settings.RecordHotkey, settings.GamePressDurationMilliseconds, settings.PlaybackMode))
@@ -431,7 +463,7 @@ internal static class Program
         if (state.StartsWith("empty", StringComparison.Ordinal))
         {
             if (shell.PracticeButton.Command != vm.PracticeCommand || shell.SteamExampleButton.Command != vm.OpenGameExampleCommand ||
-                shell.MovementExampleButton.Command != vm.SampleCommand || shell.StarterExamples.ActualHeight < 160 ||
+                shell.MovementExampleButton.Command != vm.SampleCommand || shell.StarterExamples.ActualHeight < (state == "empty-small" ? 135 : 160) ||
                 shell.StartScroll.ScrollableHeight > 1 || shell.StarterExamples.Visibility != Visibility.Visible)
                 throw new InvalidOperationException($"Starter choices do not fit in {state} ({shell.StartScroll.ScrollableHeight} DIP overflow).");
             if (state == "empty" && shell.HarborPreview.ActualHeight < 110)

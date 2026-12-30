@@ -24,7 +24,9 @@ public sealed class BackgroundMessageTargetResolverTests
             child = TestNative.CreateWindowEx(0, "BUTTON", "target", TestNative.WsChild | TestNative.WsVisible,
                 20, 24, 100, 42, parent, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
             Assert.NotEqual(IntPtr.Zero, child);
-            cover = TestNative.CreateWindowEx(passive, "STATIC", "resolver-cover", TestNative.WsPopup,
+            // WindowFromPoint intentionally skips static text and may return the control underneath.
+            // Use an enabled hit-test surface, still without activation and behind the user's windows.
+            cover = TestNative.CreateWindowEx(passive, "BUTTON", "resolver-cover", TestNative.WsPopup,
                 120, 120, 144, 84, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
             Assert.NotEqual(IntPtr.Zero, cover);
             Assert.True(NativeMethods.SetWindowPos(cover, new IntPtr(1), 0, 0, 0, 0, show)); // HWND_BOTTOM
@@ -43,7 +45,12 @@ public sealed class BackgroundMessageTargetResolverTests
             var active = NativeMethods.GetForegroundWindow();
             Assert.NotEqual(cover, active);
             Assert.NotEqual(parent, active);
-            var desktopWindow = NativeMethods.WindowFromPoint(new POINT(150, 154));
+            var point = new POINT(30, 34);
+            Assert.True(NativeMethods.ClientToScreen(parent, ref point));
+            Assert.True(NativeMethods.GetWindowRect(cover, out var bounds));
+            Assert.InRange(point.X, bounds.Left, bounds.Right - 1);
+            Assert.InRange(point.Y, bounds.Top, bounds.Bottom - 1);
+            var desktopWindow = NativeMethods.WindowFromPoint(point);
             Assert.NotEqual(child, desktopWindow);
             Assert.NotEqual(parent, desktopWindow);
 

@@ -8,6 +8,47 @@ namespace BackgroundAutomationStudio;
 
 public partial class MainWindow
 {
+    private (bool Narrow, bool Short, bool Minimal)? _compactLayout;
+
+    private void ShellSurface_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var narrow = e.NewSize.Width < 940;
+        var shortWindow = e.NewSize.Height < 600;
+        var minimal = e.NewSize.Height < 535;
+        if (_compactLayout == (narrow, shortWindow, minimal)) return;
+        _compactLayout = (narrow, shortWindow, minimal);
+        var compact = narrow || shortWindow;
+        Workspace.Margin = compact ? new Thickness(8, 5, 8, 8) : new Thickness(16, 10, 16, 14);
+        Resources["ToolbarInsets"] = new Thickness(narrow ? 8 : 14, 0, narrow ? 8 : 14, 0);
+        ProjectTitleText.Margin = new Thickness(narrow ? 6 : 20, 0, narrow ? 6 : 20, 0);
+        HotkeyText.MaxWidth = narrow ? 174 : 235;
+        SelectWindowButton.Padding = narrow ? new Thickness(3, 9, 3, 9) : new Thickness(8, 9, 8, 9);
+        SetupColumn.Width = new GridLength(narrow ? 282 : 324);
+        ColumnGap.Width = new GridLength(compact ? 8 : 14);
+        SetupFields.Margin = compact ? new Thickness(11, 10, 11, 10) : new Thickness(17, 16, 17, 12);
+        RunControls.Padding = compact ? new Thickness(10) : new Thickness(16, 14, 16, 16);
+        WorkflowHeading.Margin = compact ? new Thickness(10, 9, 10, 5) : new Thickness(18, 15, 18, 8);
+        EditorTabs.Margin = compact ? new Thickness(6, 0, 6, 5) : new Thickness(12, 0, 12, 12);
+        VisualToolbar.Margin = new Thickness(0, 0, 0, compact ? 3 : 10);
+        // Clear all remains in Edit. Keep the selected-step controls on one line.
+        ClearStepsButton.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        if (narrow)
+        {
+            BlocksButton.Padding = FunctionButton.Padding = new Thickness(9, 5, 9, 5);
+        }
+        else
+        {
+            BlocksButton.ClearValue(PaddingProperty);
+            FunctionButton.ClearValue(PaddingProperty);
+        }
+        StarterHint.Visibility = StarterCaption.Visibility = shortWindow ? Visibility.Collapsed : Visibility.Visible;
+        MotionDescription.Visibility = GameDescription.Visibility = minimal ? Visibility.Collapsed : Visibility.Visible;
+        MovementExampleButton.MinHeight = SteamExampleButton.MinHeight = minimal ? 39 : 48;
+        StarterHeading.FontSize = shortWindow ? 17 : 23;
+        StarterHeading.Margin = new Thickness(0, 0, 0, shortWindow ? 6 : 0);
+        StarterLinks.Margin = new Thickness(0, shortWindow ? 4 : 14, 0, 0);
+    }
+
     private void GuideButton_Click(object sender, RoutedEventArgs e) => ShowGuide();
 
     private void ShowGuide()

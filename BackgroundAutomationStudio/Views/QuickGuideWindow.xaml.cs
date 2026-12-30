@@ -24,6 +24,8 @@ public partial class QuickGuideWindow : Window
     {
         _availability = availability;
         InitializeComponent();
+        WindowAppearance.EnableDarkTitleBar(this);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height - 20);
         string L(string en, string vi) => LocalizationService.Language == "vi" ? vi : en;
 
         PracticeSteps.ItemsSource = new Instruction[]

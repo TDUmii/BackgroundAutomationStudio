@@ -154,6 +154,13 @@ public partial class SteamLibraryWindow : Window
         e.Handled = true;
     }
 
+    private void LibrarySurface_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var compact = e.NewSize.Height < 445;
+        LibraryIntro.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        SearchRow.Margin = compact ? new Thickness(0, 10, 0, 8) : new Thickness(0, 18, 0, 12);
+    }
+
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && _pending == null)

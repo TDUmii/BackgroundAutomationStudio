@@ -10,12 +10,18 @@ namespace BackgroundAutomationStudio.Views;
 public partial class SettingsWindow : Window
 {
     private readonly AppSettings _original;
+    private (TabItem Tab, TextBlock Error)? _lastError;
     public AppSettings? Result { get; private set; }
 
     public SettingsWindow(AppSettings settings)
     {
         InitializeComponent();
         WindowAppearance.EnableDarkTitleBar(this);
+        SettingsTabs.SizeChanged += (_, _) =>
+        {
+            if (_lastError is { } current && current.Tab.IsSelected && current.Error.Visibility == Visibility.Visible)
+                current.Error.BringIntoView();
+        };
         _original = settings;
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 36);
         RecordHotkeyBox.Text = settings.RecordHotkey;
@@ -82,6 +88,7 @@ public partial class SettingsWindow : Window
     private void ShowError(TabItem tab, TextBox box, TextBlock error, string message)
     {
         tab.IsSelected = true;
+        _lastError = (tab, error);
         error.Text = message;
         AutomationProperties.SetHelpText(box, message);
         error.Visibility = Visibility.Visible;
