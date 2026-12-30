@@ -40,7 +40,8 @@ internal static class Program
                 settings.Current.PlaybackMode = PlaybackModes.GameForeground;
                 var windows = new WindowManager();
                 foreach (var (state, width, height) in new[]
-                    { ("empty", 1280, 820), ("loaded", 1280, 820), ("compact", 940, 600), ("find", 940, 600),
+                    { ("empty", 1280, 820), ("linked", 940, 600), ("connected", 1060, 690),
+                      ("loaded", 1280, 820), ("compact", 940, 600), ("find", 940, 600),
                       ("example", 1280, 820), ("example-compact", 940, 600), ("practice", 1240, 808),
                       ("script", 1060, 700), ("history", 1120, 720), ("issue", 940, 600), ("palette", 940, 600), ("functions", 1120, 720), ("invalid", 1120, 720) })
                 {
@@ -54,6 +55,19 @@ internal static class Program
                             throw new InvalidOperationException("Game example did not load.");
                         if (state == "example") vm.ActiveMode = PlaybackModes.Automatic;
                         else vm.ActiveMode = PlaybackModes.GameForeground;
+                    }
+                    else if (state is "linked" or "connected")
+                    {
+                        vm.SetTarget(new WindowTarget
+                        {
+                            SteamAppId = 12345, SteamTitle = "Sandbox - Training arena", LaunchOnRun = false,
+                            ProcessName = state == "linked" ? "" : "Sandbox.exe",
+                            VerifySteamWindow = state == "linked" ? null : _ => true
+                        });
+                        vm.GameLocked = true;
+                        vm.RefreshLanguage();
+                        if (vm.CanRecord != (state == "connected") || !vm.GameLocked)
+                            throw new InvalidOperationException("Unexpected Steam recording status.");
                     }
                     else if (state == "practice")
                     {
@@ -119,6 +133,15 @@ internal static class Program
                     if (state is "history" or "issue") shell.LogTab.IsSelected = true;
                     if (state == "palette") shell.BlocksButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Render(shell, root, $"{language}-{state}", width, height, log);
+                    if (state is "connected" or "linked")
+                    {
+                        var expected = state == "linked" ? vm.ConnectSteamCommand : vm.StartRecordCommand;
+                        if (shell.FirstStepButton.Command != expected || !shell.FirstStepButton.IsEnabled ||
+                            shell.FirstStepButton.Visibility != Visibility.Visible ||
+                            (shell.FirstColorButton.Visibility == Visibility.Visible) != (state == "connected") ||
+                            shell.ConnectSteamButton.Visibility != Visibility.Visible || !shell.ConnectSteamButton.IsEnabled)
+                            throw new InvalidOperationException("Wrong shortcut for the selected Steam game.");
+                    }
                     if (state == "issue")
                     {
                         vm.SelectedAction = null;

@@ -253,7 +253,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         NotifyTarget(); NotifyPractice(); NotifyScheduleDraft(); OnPropertyChanged(nameof(PauseButtonText));
         OnPropertyChanged(nameof(ProjectTitle)); OnPropertyChanged(nameof(RecordingLabel));
-        StatusText = LocalizationService.Get("Ready");
+        if (IsIdle) StatusText = SelectionStatus;
     }
 
     public Task<bool> TryCloseAsync() => ConfirmContinueAsync();
@@ -638,6 +638,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsIdle));
         OnPropertyChanged(nameof(CanEditWorkflow));
         OnPropertyChanged(nameof(CanChooseTarget));
+        OnPropertyChanged(nameof(StartPrompt));
         OnPropertyChanged(nameof(ShowSteamConnect));
         OnPropertyChanged(nameof(CanConnectSteam));
         OnPropertyChanged(nameof(IsConnectingSteam));

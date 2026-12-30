@@ -29,7 +29,15 @@
         <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="42"/><RowDefinition Height="*"/><RowDefinition Height="34"/></Grid.RowDefinitions>
         <Border Grid.Row="0" Background="#0C0E11">
             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0"><Image Source="Assets/app-icon.png" Width="16" Height="16" Margin="0,0,8,0"/><TextBlock Text="Background Automation Studio" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/></StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0"><Viewbox Width="19" Height="19" Margin="0,0,8,0" IsHitTestVisible="False">
+                    <Canvas Width="20" Height="20">
+                        <Path Data="M4,5 H15" Stroke="#72A8FA" StrokeThickness="2"/>
+                        <Rectangle Width="6" Height="6" RadiusX="1.5" RadiusY="1.5" Canvas.Left="1" Canvas.Top="2" Fill="#A8CEFF"/>
+                        <Rectangle Width="6" Height="6" RadiusX="1.5" RadiusY="1.5" Canvas.Left="13" Canvas.Top="2" Fill="#699FFF"/>
+                        <Path Data="M6.5,6.5 L8,17 L11,14.5 L14.5,19 L17,17 L13.5,12.5 L17,11 Z"
+                            Fill="#78AFFF" Stroke="#0B0D10" StrokeThickness="1.2" StrokeLineJoin="Round"/>
+                    </Canvas>
+                </Viewbox><TextBlock Text="Background Automation Studio" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/></StackPanel>
                 <TextBlock Grid.Column="1" Text="{DynamicResource VersionLabel}" Foreground="#8792A3" FontSize="11" VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button x:Name="PinButton" Style="{StaticResource TitleBarButton}" Click="PinButton_Click" ToolTip="{DynamicResource PinWindow}" AutomationProperties.Name="{DynamicResource PinWindow}" Tag="False"><Path Data="M9,3 L15,3 L14,8 L18,12 L18,14 L13,14 L13,20 L12,22 L11,20 L11,14 L6,14 L6,12 L10,8 Z" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="14" Height="16" Stretch="Uniform"/></Button>
@@ -117,7 +125,7 @@
                                     ToolTip="{Binding TargetDetail}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                                 <Grid Margin="0,9,0,0" Visibility="{Binding ShowSteamConnect, Converter={StaticResource BoolToVisibility}}">
                                     <Button x:Name="ConnectSteamButton" Command="{Binding ConnectSteamCommand}"
-                                        Content="{DynamicResource SteamOpen}" AutomationProperties.Name="{DynamicResource SteamOpen}"
+                                        Content="{Binding SteamConnectLabel}" AutomationProperties.Name="{Binding SteamConnectLabel}"
                                         ToolTip="{DynamicResource ConnectSteamHelp}" Padding="8,5" MinHeight="30">
                                         <Button.Style>
                                             <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -469,9 +477,19 @@
                                             Data="M45 34 H52 M60 34 H92 M45 55 H52 M60 55 H80"/>
                                     </Canvas>
                                 </Viewbox>
-                                <TextBlock Text="{DynamicResource NoActions}" FontSize="20" FontWeight="SemiBold" TextAlignment="Center"/>
-                                <TextBlock Text="{DynamicResource NoActionsHelp}" MaxWidth="389" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}" TextAlignment="Center" LineHeight="19" Margin="0,7,0,18"/>
+                                <TextBlock x:Name="StartTitle" Text="{Binding StartPrompt.Title}" FontSize="20" FontWeight="SemiBold"
+                                    TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock Text="{Binding StartPrompt.Hint}" MaxWidth="389" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}" TextAlignment="Center" LineHeight="19" Margin="0,7,0,18"/>
                                 <WrapPanel HorizontalAlignment="Center">
+                                    <Button x:Name="FirstStepButton" Style="{StaticResource PrimaryButton}" Padding="18,8" Margin="4,3"
+                                        Command="{Binding StartPrompt.Command}" Content="{Binding StartPrompt.Label}"
+                                        AutomationProperties.Name="{Binding StartPrompt.Label}"
+                                        Visibility="{Binding StartPrompt.HasCommand, Converter={StaticResource BoolToVisibility}}"/>
+                                    <Button x:Name="FirstColorButton" Command="{Binding AddActionCommand}" CommandParameter="WaitForColor"
+                                        Content="{DynamicResource WaitForColor}" Margin="4,3"
+                                        Visibility="{Binding StartPrompt.OfferColorWait, Converter={StaticResource BoolToVisibility}}"/>
+                                </WrapPanel>
+                                <WrapPanel HorizontalAlignment="Center" Visibility="{Binding StartPrompt.Examples, Converter={StaticResource BoolToVisibility}}">
                                     <Button x:Name="PracticeButton" Content="{DynamicResource PracticeRoom}" Command="{Binding PracticeCommand}"
                                             ToolTip="{DynamicResource PracticeTip}" Margin="4,3" Background="#143A34" BorderBrush="#32796A" Foreground="#ACF7E5"/>
                                     <Button Content="{DynamicResource SampleSteps}" Command="{Binding SampleCommand}" Margin="4,3" ToolTip="{DynamicResource RunOnceHelp}"/>

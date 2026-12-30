@@ -24,6 +24,15 @@ public sealed partial class MainViewModel
     public ICommand CancelSteamConnectCommand { get; }
     public bool IsConnectingSteam => _steamCompletion != null;
     public bool ShowSteamConnect => CanConnect && IsSteamTarget;
+    public string SteamConnectLabel => _steamConnected ? L("Reconnect game", "Kết nối lại game") : LocalizationService.Get("SteamOpen");
+    private string SelectionStatus => !HasTarget ? LocalizationService.Get("Ready") :
+        IsPreview ? L("Editing a copy", "Đang sửa bản sao") :
+        IsPractice ? TargetDetail :
+        !IsSteamTarget ? L("Target selected", "Đã chọn cửa sổ đích") :
+        _steamConnected ? L("Connected to ", "Đã kết nối với ") + TargetName :
+        LaunchOnRun ? L("Game linked. Run opens the game if needed.", "Đã chọn game. Studio sẽ mở game khi chạy nếu cần.") :
+        L("Game linked. Connect before recording or open the game yourself before Run.",
+            "Đã chọn game. Kết nối trước khi ghi hoặc tự mở game trước khi chạy.");
     public bool CanConnectSteam => ShowSteamConnect && IsIdle &&
         (Project.GameLock == null || Project.GameLock.AppId == Project.Target!.SteamAppId);
     public bool IsSteamTarget => Project.Target?.IsSteam == true;
@@ -56,6 +65,7 @@ public sealed partial class MainViewModel
             if (!IsIdle || Project.Target is not { IsSteam: true } target || target.LaunchOnRun == value) return;
             target.LaunchOnRun = value;
             OnPropertyChanged(); OnPropertyChanged(nameof(TargetDetail)); MarkModified();
+            StatusText = SelectionStatus;
         }
     }
 
@@ -129,6 +139,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(TargetHandle));
         OnPropertyChanged(nameof(TargetLayout));
         OnPropertyChanged(nameof(IsSteamTarget));
+        OnPropertyChanged(nameof(SteamConnectLabel));
         OnPropertyChanged(nameof(LaunchOnRun));
         OnPropertyChanged(nameof(HasReferenceSize));
         OnPropertyChanged(nameof(ScaleToClient));
@@ -209,9 +220,7 @@ public sealed partial class MainViewModel
             var selected = _dialogs.SelectSteamGame(_steam, Project.Target);
             if (selected == null) return;
             SetTarget(selected);
-            StatusText = _steamConnected
-                ? L("Connected to ", "Đã kết nối với ") + TargetName
-                : L("Steam game linked. Run opens or connects to the selected game.", "Đã chọn game Steam. Khi chạy, Studio sẽ mở hoặc kết nối với game.");
+            StatusText = SelectionStatus;
         }
         catch (Exception ex) { _dialogs.Error(LocalizationService.Get("SteamLibrary"), ex.Message); }
         finally { IsPicking = false; }
