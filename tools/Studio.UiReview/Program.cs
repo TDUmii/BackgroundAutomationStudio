@@ -45,7 +45,7 @@ internal static class Program
                 var windows = new WindowManager();
                 foreach (var (state, width, height) in new[]
                     { ("empty", 1280, 820), ("empty-compact", 940, 600), ("linked", 940, 600), ("connected", 1060, 690),
-                      ("loaded", 1280, 820), ("compact", 940, 600), ("find", 940, 600),
+                      ("loaded", 1280, 820), ("compact", 940, 600), ("coordinates", 1040, 680), ("find", 940, 600),
                       ("example", 1280, 820), ("example-compact", 940, 600), ("example-blocked", 940, 600), ("practice", 1240, 808),
                       ("skipped", 940, 600), ("choose", 1280, 820), ("choose-color", 940, 600),
                       ("choose-empty", 940, 600), ("script", 1060, 700), ("history", 1120, 720), ("issue", 940, 600), ("palette", 940, 600), ("functions", 1120, 720), ("invalid", 1120, 720) })
@@ -135,6 +135,11 @@ internal static class Program
                         if (state == "choose-color") shell.Picker.Query.Text = "mau";
                         if (state == "choose-empty") shell.Picker.Query.Text = "does-not-exist";
                     }
+                    if (state == "coordinates")
+                    {
+                        shell.CoordinatesButton.IsChecked = true;
+                        shell.SetupScroll.ScrollToBottom();
+                    }
                     if (state == "find")
                     {
                         shell.FindButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -145,6 +150,23 @@ internal static class Program
                     if (state is "history" or "issue") shell.LogTab.IsSelected = true;
                     if (state == "palette") shell.BlocksButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Render(shell, root, $"{language}-{state}", width, height, log);
+                    if (state is "compact" or "example-blocked")
+                    {
+                        var end = shell.ModePanel.TranslatePoint(new Point(0, shell.ModePanel.ActualHeight), shell.SetupScroll).Y;
+                        if (end > shell.SetupScroll.ViewportHeight + 1 || shell.EngineSelector.ActualHeight < 35)
+                            throw new InvalidOperationException($"The input mode or its warning is obscured in {language}-{state}.");
+                    }
+                    if (state == "coordinates")
+                    {
+                        if (shell.CoordinatesBody.Visibility != Visibility.Visible || shell.ScaleToggle.IsChecked != true ||
+                            string.IsNullOrWhiteSpace(AutomationProperties.GetHelpText(shell.ScaleToggle)))
+                            throw new InvalidOperationException("Missing reference size controls.");
+                        shell.CoordinatesButton.IsChecked = false;
+                        var mode = vm.ActiveMode;
+                        shell.ModeJumpButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        if (vm.ActiveMode != mode || !vm.ScaleToClient || !vm.IsIdle || shell.CoordinatesBody.Visibility != Visibility.Collapsed)
+                            throw new InvalidOperationException("Inspecting settings must not change them.");
+                    }
                     VerifySetup(shell, vm, state, language);
                     if (state == "loaded") VerifyStepShortcuts(shell, vm, language);
                     if (state is "connected" or "linked")

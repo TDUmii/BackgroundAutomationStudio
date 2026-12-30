@@ -172,45 +172,34 @@
                                 </Grid>
                                 <CheckBox Content="{DynamicResource LaunchOnRun}" Margin="0,10,0,0" IsChecked="{Binding LaunchOnRun}"
                                     IsEnabled="{Binding IsIdle}" Visibility="{Binding IsSteamTarget, Converter={StaticResource BoolToVisibility}}"/>
-                                <DockPanel Margin="0,9,0,0" Visibility="{Binding HasReferenceSize, Converter={StaticResource BoolToVisibility}}">
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Project.Target.ReferenceDisplay, FallbackValue=-}"
-                                        FontFamily="Consolas" FontSize="12" Foreground="#BBCDEA" VerticalAlignment="Center"/>
-                                    <CheckBox Content="{DynamicResource ScaleToClient}" ToolTip="{DynamicResource ScaleHelp}"
-                                        IsChecked="{Binding ScaleToClient}" IsEnabled="{Binding IsIdle}"/>
-                                </DockPanel>
                                 <CheckBox x:Name="GameLockBox" Content="{Binding GameLockLabel}" ToolTip="{DynamicResource GameLockHelp}"
                                     Margin="0,9,0,0" IsChecked="{Binding GameLocked}" IsEnabled="{Binding CanChangeGameLock}"
                                     Visibility="{Binding IsSteamTarget, Converter={StaticResource BoolToVisibility}}"/>
-                                <Expander Header="{DynamicResource WindowDetails}" Margin="0,10,0,0" Foreground="{StaticResource TextSecondary}">
-                                    <StackPanel Background="#12161C" Margin="0,6,0,0">
-                                        <TextBlock Text="{Binding Project.Target.WindowClassName}" TextTrimming="CharacterEllipsis" Margin="10,8,10,0"/>
-                                        <TextBlock Text="{Binding TargetHandle}" FontFamily="Consolas" FontSize="12" Margin="10,4,10,0"/>
-                                        <TextBlock Text="{Binding TargetLayout}" Foreground="{StaticResource TextSecondary}" Margin="10,4,10,9"/>
-                                    </StackPanel>
-                                </Expander>
                             </StackPanel>
-                            <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,18,0,15"/>
-                            <TextBlock Text="{DynamicResource InputMode}" FontWeight="SemiBold" FontSize="17"/>
-                            <ComboBox SelectedValue="{Binding ActiveMode, Mode=TwoWay}" SelectedValuePath="Tag" MinHeight="39" Margin="0,10,0,0"
-                                x:Name="EngineSelector" AutomationProperties.Name="{DynamicResource InputMode}" IsEnabled="{Binding IsIdle}">
-                                <ComboBoxItem Tag="Automatic" Content="{DynamicResource AutomaticMode}"/>
-                                <ComboBoxItem Tag="GameForeground" Content="{DynamicResource GameForegroundMode}"/>
-                                <ComboBoxItem Tag="GameBackgroundExperimental" Content="{DynamicResource GameBackgroundMode}"/>
-                                <ComboBoxItem Tag="UiAutomationUnsafe" Content="{DynamicResource UiAutomationMode}"/>
-                                <ComboBoxItem Tag="Win32Messages" Content="{DynamicResource Win32Mode}"/>
-                            </ComboBox>
-                            <TextBlock Text="{Binding ModeHint}" Margin="0,8,0,0" LineHeight="18">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-                                        <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding GameModeMatches}" Value="False">
-                                                <Setter Property="Foreground" Value="#F5CC8D"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
+                            <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,14,0,12"/>
+                            <StackPanel x:Name="ModePanel">
+                                <TextBlock Text="{DynamicResource InputMode}" FontWeight="SemiBold" FontSize="17"/>
+                                <ComboBox SelectedValue="{Binding ActiveMode, Mode=TwoWay}" SelectedValuePath="Tag" MinHeight="39" Margin="0,10,0,0"
+                                    x:Name="EngineSelector" AutomationProperties.Name="{DynamicResource InputMode}" AutomationProperties.HelpText="{Binding ModeHint}" IsEnabled="{Binding IsIdle}">
+                                    <ComboBoxItem Tag="Automatic" Content="{DynamicResource AutomaticMode}"/>
+                                    <ComboBoxItem Tag="GameForeground" Content="{DynamicResource GameForegroundMode}"/>
+                                    <ComboBoxItem Tag="GameBackgroundExperimental" Content="{DynamicResource GameBackgroundMode}"/>
+                                    <ComboBoxItem Tag="UiAutomationUnsafe" Content="{DynamicResource UiAutomationMode}"/>
+                                    <ComboBoxItem Tag="Win32Messages" Content="{DynamicResource Win32Mode}"/>
+                                </ComboBox>
+                                <TextBlock Text="{Binding ModeHint}" Margin="0,8,0,0" LineHeight="18">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding GameModeMatches}" Value="False">
+                                                    <Setter Property="Foreground" Value="#F5CC8D"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
                             <Button x:Name="UseGameModeButton" Command="{Binding UseGameModeCommand}" Content="{Binding UseGameModeLabel}"
                                 ToolTip="{DynamicResource UseGameModeHelp}"
                                 Background="#213B64" BorderBrush="#426CA8" Foreground="#D6E6FF" Margin="0,9,0,0" Padding="9,7">
@@ -279,9 +268,52 @@
                                     </Style></TextBlock.Style>
                                 </TextBlock>
                             </StackPanel>
+                            <StackPanel Visibility="{Binding HasTarget, Converter={StaticResource BoolToVisibility}}" Margin="0,14,0,0">
+                                <ToggleButton x:Name="CoordinatesButton" Checked="CoordinatesButton_Checked" AutomationProperties.Name="{DynamicResource CoordinatesAndWindow}"
+                                        ToolTip="{DynamicResource WindowDataHelp}" AutomationProperties.HelpText="{DynamicResource WindowDataHelp}">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border x:Name="Header" BorderThickness="1" BorderBrush="{StaticResource BorderBrush}" CornerRadius="7"
+                                                    Background="#1D222A" Padding="10,7" MinHeight="36">
+                                                <DockPanel LastChildFill="True">
+                                                    <Path x:Name="Caret" DockPanel.Dock="Left" Data="M 1,2 L 6,7 L 11,2"
+                                                          Stroke="#A8BDD9" StrokeThickness="1.6" StrokeLineJoin="Round" Margin="0,0,8,0"
+                                                          VerticalAlignment="Center" RenderTransformOrigin=".5,.5"/>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Project.Target.ReferenceDisplay, FallbackValue=-}"
+                                                            Visibility="{Binding HasReferenceSize, Converter={StaticResource BoolToVisibility}}"
+                                                            FontFamily="Consolas" FontSize="12" Foreground="#BBCDEA" Margin="4,0,0,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{DynamicResource CoordinatesAndWindow}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                </DockPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="Caret" Property="RenderTransform"><Setter.Value><RotateTransform Angle="180"/></Setter.Value></Setter>
+                                                    <Setter TargetName="Header" Property="Background" Value="#24334A"/>
+                                                </Trigger>
+                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Header" Property="BorderBrush" Value="#6E86A8"/></Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Header" Property="BorderBrush" Value="#B7D3FF"/></Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+                                <Border x:Name="CoordinatesBody" Visibility="{Binding IsChecked, ElementName=CoordinatesButton, Converter={StaticResource BoolToVisibility}}"
+                                        CornerRadius="7" Background="#12161C" Margin="0,5,0,0" Padding="12,10">
+                                    <StackPanel>
+                                        <StackPanel Visibility="{Binding HasReferenceSize, Converter={StaticResource BoolToVisibility}}">
+                                            <CheckBox x:Name="ScaleToggle" Content="{DynamicResource ScaleToClient}" IsChecked="{Binding ScaleToClient}"
+                                                      AutomationProperties.HelpText="{DynamicResource ScaleHelp}" IsEnabled="{Binding IsIdle}"/>
+                                            <TextBlock Text="{DynamicResource ScaleHelp}" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,5,0,12"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{DynamicResource WindowDetails}" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding Project.Target.WindowClassName}" TextTrimming="CharacterEllipsis" Margin="0,5,0,0"/>
+                                        <TextBlock Text="{Binding TargetHandle}" FontFamily="Consolas" FontSize="12" Margin="0,4,0,0"/>
+                                        <TextBlock Text="{Binding TargetLayout}" Foreground="{StaticResource TextSecondary}" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
-                    <Border Grid.Row="1" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,14,16,16">
+                    <Border x:Name="RunControls" Grid.Row="1" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,14,16,16">
                         <StackPanel>
                             <DockPanel x:Name="SetupHintBar" Margin="0,0,0,11"
                                        Visibility="{Binding Guidance.Visible, Converter={StaticResource BoolToVisibility}}">
@@ -310,14 +342,14 @@
                                     <TextBlock Text="{Binding RecordingLabel}" Foreground="#FF9FA6" FontWeight="Bold"/>
                                 </DockPanel>
                                 <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                                    <Button Content="{DynamicResource StopRecord}" Command="{Binding StopRecordCommand}" Style="{StaticResource DangerButton}"/>
+                                    <Button x:Name="FinishRecordingButton" Content="{DynamicResource StopRecord}" Command="{Binding StopRecordCommand}" Style="{StaticResource DangerButton}"/>
                                     <Button Grid.Column="2" Content="{DynamicResource CancelRecord}" Command="{Binding CancelRecordCommand}"/>
                                 </Grid>
                             </StackPanel>
                             <Grid Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}">
                                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
                                 <Button Content="{Binding PauseButtonText}" Command="{Binding PauseCommand}"/>
-                                <Button Grid.Column="2" Content="{DynamicResource StopRun}" Command="{Binding StopRunCommand}" Style="{StaticResource DangerButton}"/>
+                                <Button x:Name="StopPlaybackButton" Grid.Column="2" Content="{DynamicResource StopRun}" Command="{Binding StopRunCommand}" Style="{StaticResource DangerButton}"/>
                             </Grid>
                             <Grid x:Name="Transport">
                                 <Grid.Style><Style TargetType="Grid"><Style.Triggers>
@@ -345,7 +377,7 @@
                 </Grid>
             </Border>
 
-            <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="0">
+            <Border x:Name="WorkflowPanel" Grid.Column="2" Style="{StaticResource Panel}" Padding="0">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
@@ -838,8 +870,15 @@
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock Text="{Binding StatusText}" ToolTip="{Binding StatusText}" Foreground="{StaticResource TextSecondary}"
                     VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Grid.Column="1" x:Name="PlaybackModeText" Text="{Binding ModeLabel}" Foreground="#AFC9FF"
-                    FontWeight="SemiBold" VerticalAlignment="Center" Margin="16,0,0,0" ToolTip="{Binding ModeHint}"/>
+                <Button Grid.Column="1" x:Name="ModeJumpButton" Click="ModeJumpButton_Click" MinHeight="26" Padding="7,2"
+                        Margin="12,0,0,0" Background="Transparent" BorderThickness="0" ToolTip="{DynamicResource InspectMode}"
+                        AutomationProperties.Name="{DynamicResource InspectMode}" AutomationProperties.HelpText="{Binding ModeHint}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="PlaybackModeText" Text="{Binding ModeLabel}" Foreground="#AFC9FF" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Path Data="M1,6 L5,2 L9,6" Width="10" Stroke="#AFC9FF" StrokeThickness="1.5" StrokeLineJoin="Round"
+                              VerticalAlignment="Center" Margin="7,0,0,0"/>
+                    </StackPanel>
+                </Button>
             </Grid>
         </Border>
         <Grid x:Name="ActionPickerLayer" Grid.Row="1" Grid.RowSpan="3" Panel.ZIndex="25" Visibility="Collapsed"

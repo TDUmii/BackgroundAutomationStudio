@@ -229,7 +229,7 @@ public partial class MainWindow : Window
         _pickerOpener = Keyboard.FocusedElement;
         Picker.Reset();
         ActionPickerLayer.Visibility = Visibility.Visible;
-        MainToolbar.IsEnabled = Workspace.IsEnabled = false;
+        ModeJumpButton.IsEnabled = MainToolbar.IsEnabled = Workspace.IsEnabled = false;
         Picker.FocusSearch();
     }
 
@@ -244,7 +244,7 @@ public partial class MainWindow : Window
     {
         if (!PickerOpen) return;
         ActionPickerLayer.Visibility = Visibility.Collapsed;
-        MainToolbar.IsEnabled = Workspace.IsEnabled = true;
+        ModeJumpButton.IsEnabled = MainToolbar.IsEnabled = Workspace.IsEnabled = true;
         var opener = _pickerOpener;
         _pickerOpener = null;
         if (IsActive)
@@ -391,8 +391,7 @@ public partial class MainWindow : Window
                 break;
             case SetupAction.Mode:
                 if (vm.UseGameModeCommand.CanExecute(null)) vm.UseGameModeCommand.Execute(null);
-                EngineSelector.BringIntoView();
-                if (IsActive) EngineSelector.Focus();
+                ShowInputMode();
                 break;
             case SetupAction.Room:
                 if (vm.PracticeCommand.CanExecute(null)) vm.PracticeCommand.Execute(null);
@@ -688,6 +687,12 @@ public partial class MainWindow : Window
         }
         if (vm.IsFunctionPanelOpen) return;
         var modifiers = Keyboard.Modifiers;
+        if (e.Key == Key.F6 && modifiers is ModifierKeys.None or ModifierKeys.Shift)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) MoveBetweenRegions(modifiers == ModifierKeys.Shift);
+            return;
+        }
         if (e.Key == Key.F && modifiers == ModifierKeys.Control && vm.IsIdle && VisualTab.IsSelected)
         {
             ShowFind();
