@@ -54,7 +54,7 @@ internal static class GraphicsWindowCapture
     private static readonly Timer Expiry = new(_ => Interlocked.Exchange(ref _idleDevice, null)?.Dispose());
     private static readonly TimeSpan ArrivalLimit = TimeSpan.FromMilliseconds(1500);
 
-    internal static async Task<Mat> AcquireAsync(CaptureTarget target, CaptureAttempt attempt, CancellationToken token, CaptureTrace? trace)
+    internal static async Task<Mat> AcquireAsync(CaptureTarget target, CaptureAttempt attempt, CancellationToken token, CaptureTrace? trace = null)
     {
         token.ThrowIfCancellationRequested();
         trace?.Mark(CaptureStep.WgcDevice);
