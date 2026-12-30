@@ -395,6 +395,9 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             {
                 var match = await Task.Run(() => scan(scanToken), scanToken).WaitAsync(scanToken);
                 scanToken.ThrowIfCancellationRequested();
+                // CancelAfter can itself run late on a busy system. A frame delivered outside
+                // the remaining time must never authorize a later click, even if its token won the race.
+                if (!ScanWithinDeadline(timeout, remaining, Stopwatch.GetElapsedTime(started))) break;
                 // A paused scan, changed client or unavailable frame never counts as disappearance.
                 if (isReady() && match is not null && match.Found != disappear) return match;
                 captureFailure = null;
@@ -416,6 +419,9 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         token.ThrowIfCancellationRequested();
         throw new TimeoutException(captureFailure is null ? timeoutMessage : $"{timeoutMessage} {captureFailure.Message}", captureFailure);
     }
+
+    internal static bool ScanWithinDeadline(int timeout, TimeSpan remaining, TimeSpan elapsed) =>
+        timeout == 0 || elapsed < remaining;
 
     private static void ValidateImageAction(ImageScanAction action)
     {

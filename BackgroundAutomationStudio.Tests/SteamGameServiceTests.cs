@@ -4,6 +4,7 @@ using BackgroundAutomationStudio.Services.Steam;
 
 namespace BackgroundAutomationStudio.Tests;
 
+[Collection("Input and capture timing")]
 public sealed class SteamGameServiceTests
 {
     private static readonly SteamGame Game = new(42, "Name with / and \"quotes\"", @"D:\Fake\Unsafe & Name");

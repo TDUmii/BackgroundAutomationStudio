@@ -3,6 +3,7 @@ using OpenCvSharp;
 
 namespace BackgroundAutomationStudio.Tests;
 
+[Collection("Input and capture timing")]
 public sealed class VisionCaptureLifetimeTests
 {
     [Fact]

@@ -4,6 +4,7 @@ using BackgroundAutomationStudio.Services;
 
 namespace BackgroundAutomationStudio.Tests;
 
+[Collection("Input and capture timing")]
 public sealed class GameInputSafetyTests
 {
     private static readonly VisualMatchResult Match = new(true, 10, 15, 0.98, 8, 6);
@@ -149,6 +150,19 @@ public sealed class GameInputSafetyTests
             releaseReader.Set();
             await finished.Task.WaitAsync(TimeSpan.FromSeconds(3));
         }
+    }
+
+    [Theory]
+    [InlineData(1000, 245, 244, true)]
+    [InlineData(1000, 245, 245, false)]
+    [InlineData(1000, 245, 800, false)]
+    [InlineData(1000, 0, 0, false)]
+    [InlineData(0, 0, 600, true)]
+    public void MonotonicDeadlineRejectsAResultEvenWhenTheTimerCallbackIsLate(
+        int timeout, int remaining, int elapsed, bool accepted)
+    {
+        Assert.Equal(accepted, BackgroundAutomationRunner.ScanWithinDeadline(timeout,
+            TimeSpan.FromMilliseconds(remaining), TimeSpan.FromMilliseconds(elapsed)));
     }
 
     [Fact]

@@ -7,6 +7,7 @@ using Windows.Graphics.Imaging;
 namespace BackgroundAutomationStudio.Tests;
 
 /// <summary>All images and callbacks are synthetic. These checks do not start a capture session.</summary>
+[Collection("Input and capture timing")]
 public sealed class WgcCaptureTests
 {
     [Fact]

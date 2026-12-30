@@ -6,6 +6,7 @@ using BackgroundAutomationStudio.Services;
 
 namespace BackgroundAutomationStudio.Tests;
 
+[Collection("Input and capture timing")]
 public sealed class GameInputInterruptionTests
 {
     private static Task Ready(CancellationToken token)
