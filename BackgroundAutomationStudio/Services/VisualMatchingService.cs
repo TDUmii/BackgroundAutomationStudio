@@ -10,6 +10,14 @@ public sealed record VisualMatchResult(bool Found, int CenterX, int CenterY, dou
 {
     public static VisualMatchResult NotFound { get; } = new(false, 0, 0, 0, 0, 0);
     public MatchObservation? Observation { get; init; }
+    internal (int Width, int Height, long ReadyAt)? SourceFrame { get; init; }
+    internal bool CoversClient((int Width, int Height) size) =>
+        SourceFrame is not { } frame || (frame.Width, frame.Height) == size;
+
+    internal VisualMatchResult FromFrame(CapturedPixels frame) => this with
+    {
+        SourceFrame = (frame.Image.Width, frame.Image.Height, frame.ReadyAt)
+    };
 
     // Evidence is per frame. Keep the original six-field value semantics for consumers that
     // compare an empty result with NotFound. Never attach mutable state to the shared sentinel.
@@ -42,12 +50,23 @@ public sealed class VisualMatchingService : IVisualMatchingService
     internal VisualMatchingService(Func<IntPtr, CancellationToken, Task<CapturedPixels>> capture) => _capture = capture;
 
     internal static void ValidateTemplateFit(int templateWidth, int templateHeight, double scaleX, double scaleY,
-        int searchWidth, int searchHeight)
+        int searchWidth, int searchHeight, Mat? alpha = null)
     {
+        var fits = false;
         foreach (var scale in Scales)
-            if (Math.Max(1, Math.Round(templateWidth * scaleX * scale)) <= searchWidth &&
-                Math.Max(1, Math.Round(templateHeight * scaleY * scale)) <= searchHeight) return;
-        throw TemplateTooLarge();
+        {
+            var w = Math.Max(1, Math.Round(templateWidth * scaleX * scale));
+            var h = Math.Max(1, Math.Round(templateHeight * scaleY * scale));
+            if (w > searchWidth || h > searchHeight || !ValidSize((int)w, (int)h)) continue;
+            fits = true;
+            if (alpha == null || w >= templateWidth && h >= templateHeight) return;
+            // Use the same nearest-neighbor binary mask as the live matcher. Checking
+            // an original non-empty alpha channel alone misses sparse, scaled templates.
+            using var sampled = new Mat();
+            Cv2.Resize(alpha, sampled, new Size((int)w, (int)h), 0, 0, InterpolationFlags.Nearest);
+            if (Cv2.CountNonZero(sampled) > 0) return;
+        }
+        throw fits ? NoVisiblePixels() : TemplateTooLarge();
     }
 
     internal static void ValidateColorArea(int minimumPixels, int searchWidth, int searchHeight)
@@ -60,6 +79,10 @@ public sealed class VisualMatchingService : IVisualMatchingService
     private static InvalidOperationException TemplateTooLarge() => new(L("The image template does not fit the search region.",
         "Ảnh mẫu lớn hơn vùng quét. Hãy mở rộng vùng quét hoặc chọn ảnh nhỏ hơn."));
 
+    private static InvalidOperationException NoVisiblePixels() => new(L(
+        "No visible template pixels remain at this size. Crop the visible area or use a larger client.",
+        "Ảnh mẫu không còn điểm ảnh hiển thị ở kích thước này. Hãy cắt sát vùng có hình hoặc tăng kích thước cửa sổ."));
+
     public VisualMatchResult Find(IntPtr hwnd, byte[] templatePng, int regionX, int regionY, int regionWidth, int regionHeight, double threshold) =>
         Find(hwnd, templatePng, regionX, regionY, regionWidth, regionHeight, threshold, CancellationToken.None);
 
@@ -70,7 +93,8 @@ public sealed class VisualMatchingService : IVisualMatchingService
         using var template = Decode(templatePng, preserveAlpha: true);
         cancellationToken.ThrowIfCancellationRequested();
         using var frame = _capture(hwnd, cancellationToken).GetAwaiter().GetResult();
-        return MatchImage(frame.Image, template, regionX, regionY, regionWidth, regionHeight, threshold, templateScaleX, templateScaleY, cancellationToken);
+        return MatchImage(frame.Image, template, regionX, regionY, regionWidth, regionHeight, threshold, templateScaleX, templateScaleY, cancellationToken)
+            .FromFrame(frame);
     }
 
     public VisualMatchResult FindColor(IntPtr hwnd, string colorHex, int tolerance, int minimumPixels, int regionX, int regionY, int regionWidth, int regionHeight) =>
@@ -81,7 +105,8 @@ public sealed class VisualMatchingService : IVisualMatchingService
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var frame = _capture(hwnd, cancellationToken).GetAwaiter().GetResult();
-        return MatchColor(frame.Image, colorHex, tolerance, minimumPixels, regionX, regionY, regionWidth, regionHeight, cancellationToken);
+        return MatchColor(frame.Image, colorHex, tolerance, minimumPixels, regionX, regionY, regionWidth, regionHeight, cancellationToken)
+            .FromFrame(frame);
     }
 
     internal static VisualMatchResult FindColorInPng(byte[] framePng, string colorHex, int tolerance, int minimumPixels,
@@ -89,16 +114,16 @@ public sealed class VisualMatchingService : IVisualMatchingService
     {
         token.ThrowIfCancellationRequested();
         using var frame = Decode(framePng);
-        return MatchColor(frame, colorHex, tolerance, minimumPixels, regionX, regionY, regionWidth, regionHeight, token);
+        return MatchColor(frame, colorHex, tolerance, minimumPixels, regionX, regionY, regionWidth, regionHeight, token, allowClip: true);
     }
 
     private static VisualMatchResult MatchColor(Mat frame, string colorHex, int tolerance, int minimumPixels, int regionX, int regionY, int regionWidth,
-        int regionHeight, CancellationToken token)
+        int regionHeight, CancellationToken token, bool allowClip = false)
     {
         token.ThrowIfCancellationRequested();
         if (!ColorScanAction.TryParseColor(colorHex, out var red, out var green, out var blue))
             throw new InvalidOperationException(L("Color must use #RRGGBB.", "Màu phải có dạng #RRGGBB."));
-        var region = Region(frame.Width, frame.Height, regionX, regionY, regionWidth, regionHeight);
+        var region = Region(frame.Width, frame.Height, regionX, regionY, regionWidth, regionHeight, allowClip);
         ValidateColorArea(minimumPixels, region.Width, region.Height);
         using var search = new Mat(frame, region);
         var t = Math.Clamp(tolerance, 0, 255);
@@ -227,11 +252,11 @@ public sealed class VisualMatchingService : IVisualMatchingService
         using var frame = Decode(framePng);
         token.ThrowIfCancellationRequested();
         using var template = Decode(templatePng, preserveAlpha: true);
-        return MatchImage(frame, template, regionX, regionY, regionWidth, regionHeight, threshold, templateScaleX, templateScaleY, token);
+        return MatchImage(frame, template, regionX, regionY, regionWidth, regionHeight, threshold, templateScaleX, templateScaleY, token, allowClip: true);
     }
 
     private static VisualMatchResult MatchImage(Mat frame, Mat source, int regionX, int regionY, int regionWidth, int regionHeight,
-        double threshold, double scaleX, double scaleY, CancellationToken token)
+        double threshold, double scaleX, double scaleY, CancellationToken token, bool allowClip = false)
     {
         token.ThrowIfCancellationRequested();
         if (!double.IsFinite(threshold) || threshold is <= 0 or > 1)
@@ -239,7 +264,7 @@ public sealed class VisualMatchingService : IVisualMatchingService
         if (!double.IsFinite(scaleX) || !double.IsFinite(scaleY) || scaleX <= 0 || scaleY <= 0)
             throw new ArgumentOutOfRangeException(nameof(scaleX));
 
-        var region = Region(frame.Width, frame.Height, regionX, regionY, regionWidth, regionHeight);
+        var region = Region(frame.Width, frame.Height, regionX, regionY, regionWidth, regionHeight, allowClip);
         using var search = new Mat(frame, region);
         using var template = new Mat();
         using var opacity = new Mat();
@@ -248,6 +273,7 @@ public sealed class VisualMatchingService : IVisualMatchingService
         var sizes = new HashSet<Size>();
         var best = VisualMatchResult.NotFound;
         var scored = false;
+        var searchable = false;
         foreach (var scale in Scales)
         {
             token.ThrowIfCancellationRequested();
@@ -260,20 +286,25 @@ public sealed class VisualMatchingService : IVisualMatchingService
             using var scaled = new Mat();
             using var mask = new Mat();
             var resize = size != template.Size();
-            if (resize)
-                Cv2.Resize(template, scaled, size, 0, 0, w < template.Width && h < template.Height ? InterpolationFlags.Area : InterpolationFlags.Linear);
             if (!opacity.Empty())
             {
                 Cv2.Resize(opacity, mask, size, 0, 0, InterpolationFlags.Nearest);
                 if (Cv2.CountNonZero(mask) == 0) continue;
             }
+            // Sample RGB and binary alpha from the same texel. Interpolating hidden RGB
+            // into visible pixels can produce a perfect match for an entirely different color.
+            if (resize)
+                Cv2.Resize(template, scaled, size, 0, 0, !mask.Empty() ? InterpolationFlags.Nearest :
+                    w < template.Width && h < template.Height ? InterpolationFlags.Area : InterpolationFlags.Linear);
+            searchable = true;
             var needle = resize ? scaled : template;
-            var result = MatchScale(search, searchGray, needle, mask, region, threshold, token, ref scored);
+            var result = MatchScale(search, searchGray, needle, mask, region, threshold, token, best.Similarity, ref scored);
             if (result.Similarity > best.Similarity) best = result;
             if (best.Similarity == 1) break;
         }
         token.ThrowIfCancellationRequested();
         if (sizes.Count == 0) throw TemplateTooLarge();
+        if (!searchable) throw NoVisiblePixels();
         var observation = MatchObservation.Image(scored ? best.Similarity : null, threshold);
         // Similarity remains useful below threshold, but candidate coordinates are not a click target.
         return best.Found ? best with { Observation = observation }
@@ -304,9 +335,78 @@ public sealed class VisualMatchingService : IVisualMatchingService
         }
     }
 
-    private static VisualMatchResult MatchScale(Mat search, Mat searchGray, Mat needle, Mat mask, Rect region, double threshold,
-        CancellationToken token, ref bool scored)
+    // A per-channel difference over eight at even one visible sample guarantees that
+    // the entire RGB L2 distance is over eight. This is an upper bound on similarity,
+    // not an approximate match. Always verify survivors using the complete template.
+    private static VisualMatchResult? ProbeCloseMatch(Mat search, Mat needle, Mat mask, Rect region,
+        int samples, double threshold, double incumbent, CancellationToken token)
     {
+        const int radius = 8;
+        var denominator = Math.Sqrt(samples) * 255;
+        var canPrune = (1 - incumbent) * denominator <= radius;
+        if (!canPrune && mask.Empty()) return null;
+
+        // Bound both the candidate list and the total verification work. On ambiguous
+        // scenes or a sparse mask we can always use the regular matcher instead.
+        var limit = Math.Min(256, 12_000_000 / samples);
+        if (limit == 0) return null;
+        var x = needle.Width - 1;
+        var y = needle.Height - 1;
+        ReadOnlySpan<Point> probes =
+        [
+            new(x / 2, y / 2), new(x, y), new(0, 0), new(0, y), new(x, 0),
+            new(x / 4, y / 4), new(3 * x / 4, 3 * y / 4)
+        ];
+        using var alive = new Mat();
+        using var next = new Mat();
+        var count = int.MaxValue;
+        foreach (var point in probes)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!mask.Empty() && mask.At<byte>(point.Y, point.X) == 0) continue;
+            var c = needle.At<Vec3b>(point.Y, point.X);
+            using var shifted = new Mat(search, new Rect(point.X, point.Y, search.Width - x, search.Height - y));
+            var first = alive.Empty();
+            Cv2.InRange(shifted, new Scalar(c.Item0 - radius, c.Item1 - radius, c.Item2 - radius),
+                new Scalar(c.Item0 + radius, c.Item1 + radius, c.Item2 + radius), first ? alive : next);
+            if (!first) Cv2.BitwiseAnd(alive, next, alive);
+            count = Cv2.CountNonZero(alive);
+            if (count == 0) return canPrune ? VisualMatchResult.NotFound : null;
+            if (count <= limit) break;
+        }
+        if (count > limit) return null;
+        using var survivors = alive.FindNonZero();
+        var best = VisualMatchResult.NotFound;
+        for (var i = 0; i < count; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var point = survivors.At<Point>(i);
+            using var patch = new Mat(search, new Rect(point, needle.Size()));
+            var delta = mask.Empty() ? Cv2.Norm(patch, needle, NormTypes.L2)
+                : Cv2.Norm(patch, needle, NormTypes.L2, mask);
+            if (delta > radius) continue;
+            var score = 1 - delta / denominator;
+            if (score <= incumbent || score <= best.Similarity) continue;
+            // Non-uniform, opaque images also have a correlation score. RGB alone is
+            // sufficient only to prove equality or that they cannot beat the incumbent.
+            if (mask.Empty() && delta != 0) return null;
+            best = new VisualMatchResult(score >= threshold, region.X + point.X + needle.Width / 2,
+                region.Y + point.Y + needle.Height / 2, score, needle.Width, needle.Height);
+            if (delta == 0) break;
+        }
+        return best.Similarity > 0 || canPrune ? best : null;
+    }
+
+    private static VisualMatchResult MatchScale(Mat search, Mat searchGray, Mat needle, Mat mask, Rect region, double threshold,
+        CancellationToken token, double incumbent, ref bool scored)
+    {
+        var samples = (mask.Empty() ? needle.Width * needle.Height : Cv2.CountNonZero(mask)) * 3;
+        if (search.Total() >= 256 * 1024 && (incumbent > .999 || !mask.Empty()) &&
+            ProbeCloseMatch(search, needle, mask, region, samples, threshold, incumbent, token) is { } fast)
+        {
+            scored = true;
+            return fast;
+        }
         using var result = new Mat();
         using var gray = needle.CvtColor(ColorConversionCodes.BGR2GRAY);
         Cv2.MeanStdDev(gray, out _, out var deviation);
@@ -325,7 +425,6 @@ public sealed class VisualMatchingService : IVisualMatchingService
         }
 
         token.ThrowIfCancellationRequested();
-        var samples = (mask.Empty() ? needle.Width * needle.Height : Cv2.CountNonZero(mask)) * 3;
         var best = VisualMatchResult.NotFound;
         for (var candidate = 0; candidate < (useColorDistance ? 1 : 8); candidate++)
         {
@@ -349,6 +448,44 @@ public sealed class VisualMatchingService : IVisualMatchingService
                     region.Y + point.Y + needle.Height / 2, score, needle.Width, needle.Height);
             if (useColorDistance || best.Similarity == 1 || max < threshold - 0.0001) break;
             result.Set(point.Y, point.X, -1f);
+            // Repeated icons can exhaust the grayscale shortlist. Check all remaining
+            // strong peaks in RGB when the work is bounded. A near match can still
+            // be better than the first eight, even when no icon is pixel-perfect.
+            if (candidate != 7) continue;
+            var floor = Math.Max(best.Similarity, threshold - .0001);
+            using var peaks = result.InRange(Scalar.All(floor), Scalar.All(1.0001));
+            var count = Cv2.CountNonZero(peaks);
+            if (count == 0) break;
+            if (count <= 512 && (long)count * samples <= 24_000_000)
+            {
+                using var locations = peaks.FindNonZero();
+                for (var i = 0; i < count; i++)
+                {
+                    CheckCandidate(locations.At<Point>(i));
+                    if (best.Similarity == 1) break;
+                }
+            }
+            else
+            {
+                // A dense repeating pattern must not create an unbounded list of points.
+                using var rgb = new Mat();
+                token.ThrowIfCancellationRequested();
+                Cv2.MatchTemplate(search, needle, rgb, TemplateMatchModes.SqDiff);
+                token.ThrowIfCancellationRequested();
+                Cv2.MinMaxLoc(rgb, out _, out _, out var closest, out _);
+                if (closest.X >= 0 && closest.Y >= 0) CheckCandidate(closest);
+            }
+
+            void CheckCandidate(Point at)
+            {
+                token.ThrowIfCancellationRequested();
+                using var match = new Mat(search, new Rect(at, needle.Size()));
+                var delta = Cv2.Norm(match, needle, NormTypes.L2);
+                var value = delta == 0 ? 1 : Math.Min(1 - delta / Math.Sqrt(samples) / 255, result.At<float>(at.Y, at.X));
+                if (value > best.Similarity)
+                    best = new VisualMatchResult(value >= threshold, region.X + at.X + needle.Width / 2,
+                        region.Y + at.Y + needle.Height / 2, value, needle.Width, needle.Height);
+            }
         }
         return best;
     }

@@ -16,6 +16,9 @@ public sealed record CapturedClientFrame(byte[] Png, int Width, int Height, stri
 
 internal sealed record CapturedPixels(Mat Image, string Method, string? FallbackReason = null) : IDisposable
 {
+    // Local pixel availability, before thread handoff or OpenCV matching. This is not
+    // proof of when a game last updated its compositor surface.
+    internal long ReadyAt { get; init; } = Stopwatch.GetTimestamp();
     internal int WgcRetries { get; init; }
     public void Dispose() => Image.Dispose();
 }

@@ -189,7 +189,7 @@ public sealed class MatchObservationTests
     }
 
     [Fact]
-    public void ScoredZeroAndNoVisibleSampleAfterScalingAreDifferent()
+    public void ScoredZeroAndNoCorrelatedCandidateAreDifferent()
     {
         using var background = Canvas(8, 8);
         using var white = new Mat(2, 2, MatType.CV_8UC3, Scalar.White);
@@ -198,9 +198,11 @@ public sealed class MatchObservationTests
         AssertNoPoint(zero);
         Assert.True(zero.Observation!.HasCandidate);
         Assert.Equal(0, zero.Observation.BestSimilarity!.Value, 12);
-        using var thin = new Mat(16, 16, MatType.CV_8UC4, Scalar.All(0));
-        thin.Set(15, 15, new Vec4b(255, 255, 255, 255));
-        var missing = VisualMatchingService.FindInPng(png, thin.ImEncode(".png"), 0, 0, 0, 0, .9, .1, .1);
+        // A textured template against a uniform frame has no positive correlation.
+        // This is a valid negative observation, unlike a vanished alpha mask.
+        using var pattern = new Mat(4, 4, MatType.CV_8UC3, Scalar.Black);
+        Cv2.Rectangle(pattern, new Rect(1, 1, 2, 2), Scalar.White, -1);
+        var missing = VisualMatchingService.FindInPng(png, pattern.ImEncode(".png"), 0, 0, 0, 0, .9);
         AssertNoPoint(missing);
         Assert.False(missing.Observation!.HasCandidate);
         Assert.Null(missing.Observation.BestSimilarity);
@@ -208,6 +210,16 @@ public sealed class MatchObservationTests
         Assert.Contains("No scored", missing.Observation.Describe("en"));
         Assert.Contains("Không có", missing.Observation.Describe("vi"));
         Assert.Equal(VisualMatchResult.NotFound, missing);
+    }
+
+    [Fact]
+    public void InfeasibleAlphaMaskAfterScalingCannotCountAsNoMatch()
+    {
+        using var background = Canvas(8, 8);
+        using var thin = new Mat(16, 16, MatType.CV_8UC4, Scalar.All(0));
+        thin.Set(15, 15, new Vec4b(255, 255, 255, 255));
+        Assert.Throws<InvalidOperationException>(() => VisualMatchingService.FindInPng(
+            background.ImEncode(".png"), thin.ImEncode(".png"), 0, 0, 0, 0, .9, .1, .1));
     }
 
     [Theory]

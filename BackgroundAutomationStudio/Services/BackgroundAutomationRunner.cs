@@ -398,6 +398,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
                 size = currentSize;
                 adapted = ClientGeometry.Adapt(source, target, size.Width, size.Height);
             }
+            var scanStarted = Stopwatch.GetTimestamp();
             var result = adapted switch
             {
                 ImageScanAction image => _visualMatching.Find(hwnd, image.TemplatePng, image.RegionX, image.RegionY,
@@ -406,9 +407,13 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
                     color.RegionX, color.RegionY, color.RegionWidth, color.RegionHeight, ct),
                 _ => throw new InvalidOperationException("Expected a visual action.")
             };
-            if (epoch != _pauseGate.Epoch || !isReady() || size != ClientGeometry.ReadSize(hwnd)) return null;
+            // A resize can complete and reverse while the scan is in flight. Verify the
+            // actual pixel buffer too, before accepting either presence or disappearance.
+            if (epoch != _pauseGate.Epoch || !isReady() || size != ClientGeometry.ReadSize(hwnd) || !result.CoversClient(size)) return null;
             matchedEpoch = epoch;
-            matchedAt = Stopwatch.GetTimestamp();
+            // Matching can take longer than the click's entire 500 ms safety window.
+            // Custom matchers without a pixel timestamp use the conservative scan start.
+            matchedAt = result.SourceFrame?.ReadyAt ?? scanStarted;
             return result;
         }
 
@@ -469,6 +474,9 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
                 if (!ScanWithinDeadline(timeout, remaining, Stopwatch.GetElapsedTime(started))) break;
                 // A paused scan, changed client or unavailable frame never counts as disappearance.
                 if (!isReady()) match = null;
+                // Readiness may cross a stop or deadline while querying window ownership/focus.
+                scanToken.ThrowIfCancellationRequested();
+                if (!ScanWithinDeadline(timeout, remaining, Stopwatch.GetElapsedTime(started))) break;
                 evidence?.Observe(match);
                 if (match is not null && match.Found != disappear) return match;
                 captureFailure = null;
@@ -485,8 +493,8 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
             remaining -= Stopwatch.GetElapsedTime(started);
             var delay = Math.Min(poll, (int)Math.Floor(remaining.TotalMilliseconds));
             if (delay <= 0) break;
-            await DelayWithPauseAsync(delay, waitUntilReady, token);
-            remaining -= TimeSpan.FromMilliseconds(delay);
+            // Charge real scheduler time, excluding waits for manual resume or target focus.
+            remaining -= await DelayWithPauseAsync(delay, waitUntilReady, token);
         } while (remaining > TimeSpan.Zero);
         token.ThrowIfCancellationRequested();
         throw new TimeoutException(captureFailure is null ? evidence?.Explain(timeoutMessage) ?? timeoutMessage :
@@ -1038,7 +1046,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         catch (ObjectDisposedException) { } // Run completed concurrently.
     }
 
-    internal static async Task DelayWithPauseAsync(int milliseconds, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+    internal static async Task<TimeSpan> DelayWithPauseAsync(int milliseconds, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
     {
         var remaining = TimeSpan.FromMilliseconds(milliseconds);
         while (remaining > TimeSpan.Zero)
@@ -1052,6 +1060,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         // A pause during the final slice must not let the last WAIT finish the whole run.
         if (milliseconds > 0) await waitUntilReady(token);
         token.ThrowIfCancellationRequested();
+        return TimeSpan.FromMilliseconds(milliseconds) - remaining;
     }
 
     private void PostClick(PlaybackWindow window, PointerAction action, bool right, bool twice, Action requireCurrent, CancellationToken token)

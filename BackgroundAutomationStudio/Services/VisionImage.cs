@@ -41,10 +41,13 @@ internal static class VisionImage
         throw new InvalidOperationException(L("Could not encode the captured image.", "Không thể mã hóa ảnh đã chụp."));
     }
 
-    internal static Rect Region(int frameWidth, int frameHeight, int x, int y, int width, int height)
+    internal static Rect Region(int frameWidth, int frameHeight, int x, int y, int width, int height, bool allowClip = false)
     {
         if (width == 0 && height == 0) return new Rect(0, 0, frameWidth, frameHeight);
-        if (width <= 0 || height <= 0 || x < 0 || y < 0 || x >= frameWidth || y >= frameHeight)
+        // A resized window may expose only part of a previously valid search region.
+        // Playback and its preview must see the entire region before reporting disappearance.
+        if (width <= 0 || height <= 0 || x < 0 || y < 0 || x >= frameWidth || y >= frameHeight ||
+            !allowClip && (width > frameWidth - x || height > frameHeight - y))
             throw new InvalidOperationException(L("The search region is outside the client or has invalid dimensions.",
                 "Vùng quét nằm ngoài cửa sổ đích hoặc có kích thước không hợp lệ."));
         return new Rect(x, y, Math.Min(width, frameWidth - x), Math.Min(height, frameHeight - y));

@@ -72,15 +72,21 @@ internal static class FramePickerSession
             ValidSize(BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)), BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20)));
     }
 
-    internal static void ValidateTemplate(byte[] png)
+    // The optional preflight callback examines the alpha channel while the decoded
+    // bitmap is still alive. Never retain the native matrix or decode the PNG twice.
+    internal static void ValidateTemplate(byte[] png, Action<OpenCvSharp.Mat?>? inspect = null)
     {
         if (!ValidPngHeader(png)) throw TemplateSizeError();
         using var decoded = Decode(png, preserveAlpha: true);
-        if (decoded.Channels() != 4) return;
+        if (decoded.Channels() != 4) { inspect?.Invoke(null); return; }
         using var alpha = new OpenCvSharp.Mat();
         OpenCvSharp.Cv2.ExtractChannel(decoded, alpha, 3);
-        if (OpenCvSharp.Cv2.CountNonZero(alpha) == 0)
+        if (alpha.Depth() == OpenCvSharp.MatType.CV_16U)
+            alpha.ConvertTo(alpha, OpenCvSharp.MatType.CV_8U, 1.0 / 257);
+        var visible = OpenCvSharp.Cv2.CountNonZero(alpha);
+        if (visible == 0)
             throw new InvalidOperationException(L("The template is completely transparent. Select a visible area.", "Ảnh mẫu hoàn toàn trong suốt. Hãy chọn vùng có nội dung."));
+        inspect?.Invoke(visible == alpha.Width * alpha.Height ? null : alpha);
     }
 
     private static InvalidOperationException TemplateSizeError() => new(L(

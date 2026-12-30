@@ -24,8 +24,9 @@ internal static class WorkflowPreflight
                 if (source is IVisualKeyWait) VisualKeyWait.Validate(source, playbackMode);
                 if (source is ImageScanAction image)
                 {
-                    FramePickerSession.ValidateTemplate(image.TemplatePng);
                     CheckRegion(image.RegionX, image.RegionY, image.RegionWidth, image.RegionHeight);
+                    FramePickerSession.ValidateTemplate(image.TemplatePng, InspectSize);
+                    continue;
                 }
                 if (source is ColorScanAction color)
                 {
@@ -47,11 +48,13 @@ internal static class WorkflowPreflight
                             CheckPoint(point.ClientX, point.ClientY);
                         }
                 }
-                CheckFeasibility(source, Bounds());
-                if (target?.ScaleToClient == true && liveSize.HasValue)
+                InspectSize(null);
+                void InspectSize(OpenCvSharp.Mat? alpha)
                 {
+                    CheckFeasibility(source, Bounds(), alpha);
+                    if (target?.ScaleToClient != true || !liveSize.HasValue) return;
                     var adapted = ClientGeometry.Adapt(source, target, liveSize.Value.Width, liveSize.Value.Height);
-                    CheckFeasibility(adapted, liveSize);
+                    CheckFeasibility(adapted, liveSize, alpha);
                 }
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or OverflowException)
@@ -76,7 +79,7 @@ internal static class WorkflowPreflight
                     "Vùng quét vượt quá cửa sổ đích. Hãy chỉnh vùng quét hoặc quét toàn khung hình."));
         }
     }
-    private static void CheckFeasibility(AutomationAction action, (int Width, int Height)? bounds)
+    private static void CheckFeasibility(AutomationAction action, (int Width, int Height)? bounds, OpenCvSharp.Mat? alpha)
     {
         // An impossible search cannot prove a disappearance. Use the same scale limits
         // and pixel counts as the matcher, including after reference-size adjustment.
@@ -92,7 +95,7 @@ internal static class WorkflowPreflight
             // ValidateTemplate has already decoded the PNG and checked its IHDR.
             var width = BinaryPrimitives.ReadInt32BigEndian(image.TemplatePng.AsSpan(16));
             var height = BinaryPrimitives.ReadInt32BigEndian(image.TemplatePng.AsSpan(20));
-            VisualMatchingService.ValidateTemplateFit(width, height, image.TemplateScaleX, image.TemplateScaleY, area.Item1, area.Item2);
+            VisualMatchingService.ValidateTemplateFit(width, height, image.TemplateScaleX, image.TemplateScaleY, area.Item1, area.Item2, alpha);
         }
     }
     private static string L(string en, string vi) => LocalizationService.Language == "vi" ? vi : en;
