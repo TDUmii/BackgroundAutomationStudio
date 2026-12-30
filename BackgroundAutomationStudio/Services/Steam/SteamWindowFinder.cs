@@ -8,7 +8,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace BackgroundAutomationStudio.Services.Steam;
 
-internal readonly record struct SteamWindowProbe(WindowTarget? Target, bool Running);
+internal readonly record struct SteamWindowProbe(WindowTarget? Target, bool Running, bool Ambiguous = false);
 
 internal sealed class SteamWindowFinder(IWindowManager windows)
 {
@@ -20,8 +20,7 @@ internal sealed class SteamWindowFinder(IWindowManager windows)
     {
         var paths = new Dictionary<uint, string?>();
         var running = false;
-        WindowTarget? best = null;
-        long bestArea = 0;
+        var selection = new WindowSelection();
         NativeMethods.EnumWindows((hwnd, _) =>
         {
             if (!NativeMethods.IsWindowVisible(hwnd)) return true;
@@ -42,14 +41,12 @@ internal sealed class SteamWindowFinder(IWindowManager windows)
             running = true;
             if (!IsUsableWindow(hwnd, out var client)) return true;
             var area = (long)client.Width * client.Height;
-            if (area < bestArea) return true;
+            if (area < selection.BestArea) return true;
             try
             {
                 var target = windows.GetTarget(hwnd);
                 if (!MatchesSample(target, hwnd, pid, client)) return true;
-                if (area == bestArea && best != null && best.LastKnownHwnd < target.LastKnownHwnd) return true;
-                best = target;
-                bestArea = area;
+                selection.Consider(target);
             }
             catch (Exception error) when (error is ArgumentException or Win32Exception or InvalidOperationException or NotSupportedException)
             {
@@ -57,7 +54,31 @@ internal sealed class SteamWindowFinder(IWindowManager windows)
             }
             return true;
         }, IntPtr.Zero);
-        return new SteamWindowProbe(best, running);
+        return selection.Result(running);
+    }
+
+    internal sealed class WindowSelection
+    {
+        private WindowTarget? _best;
+        private bool _ambiguous;
+        internal long BestArea { get; private set; }
+
+        internal void Consider(WindowTarget target)
+        {
+            var area = (long)target.ReferenceClientWidth * target.ReferenceClientHeight;
+            if (area < BestArea) return;
+            if (area == BestArea && _best != null)
+            {
+                // Handle values do not identify the user's intended instance or monitor.
+                if (_best.LastKnownHwnd != target.LastKnownHwnd || _best.ProcessId != target.ProcessId) _ambiguous = true;
+                return;
+            }
+            _best = target;
+            BestArea = area;
+            _ambiguous = false;
+        }
+
+        internal SteamWindowProbe Result(bool running) => new(_ambiguous ? null : _best, running || _best != null, _ambiguous);
     }
 
     internal static bool MatchesSample(WindowTarget target, IntPtr hwnd, uint pid, (int Width, int Height) client) =>

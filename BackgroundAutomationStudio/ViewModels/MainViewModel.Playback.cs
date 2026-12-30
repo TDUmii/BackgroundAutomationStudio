@@ -117,7 +117,7 @@ public sealed partial class MainViewModel
             {
                 var verification = hwnd != IntPtr.Zero && !NativeMethods.IsIconic(hwnd)
                     ? L("Current client bounds checked", "Đã kiểm tra kích thước cửa sổ đích")
-                    : L("Target not connected. Live coordinates remain unchecked", "Đích chưa kết nối. Chưa kiểm tra được tọa độ thực");
+                    : target?.ResolutionHint ?? L("Target not connected. Live coordinates remain unchecked", "Đích chưa kết nối. Chưa kiểm tra được tọa độ thực");
                 Report(L($"{steps.Count} enabled steps. {verification}. No input sent.",
                     $"{steps.Count} bước đang bật. {verification}. Chưa gửi thao tác.") +
                     (!GameModeMatches && !IsPreview ? " " + GameModeMismatchHint : ""));

@@ -90,6 +90,9 @@ public sealed class WindowTarget
     [JsonIgnore] internal Func<IntPtr, bool>? VerifySteamWindow { get; set; }
     [JsonIgnore] public bool IsSteam => SteamAppId.HasValue;
 
+    [JsonIgnore] internal uint WindowThreadId { get; set; }
+    [JsonIgnore] internal string? ResolutionHint { get; set; }
+
     // Client pixels exclude title bars and resize borders. Legacy workflows keep absolute pixels.
     public int ReferenceClientWidth { get; set; }
     public int ReferenceClientHeight { get; set; }
@@ -97,7 +100,8 @@ public sealed class WindowTarget
     [JsonIgnore] public bool HasReferenceSize => ReferenceClientWidth > 0 && ReferenceClientHeight > 0;
     [JsonIgnore] public string ReferenceDisplay => HasReferenceSize ? $"{ReferenceClientWidth} × {ReferenceClientHeight}" : "-";
     public string ProcessName { get; set; } = string.Empty;
-    public int ProcessId { get; set; }
+    // Both identifiers are recycled by Windows. A file cannot establish a live binding.
+    [JsonIgnore] public int ProcessId { get; set; }
     public string WindowTitle { get; set; } = string.Empty;
     public string WindowTitleContains { get; set; } = string.Empty;
     public string WindowClassName { get; set; } = string.Empty;
@@ -105,7 +109,7 @@ public sealed class WindowTarget
     public int RecordedY { get; set; }
     public int RecordedWidth { get; set; }
     public int RecordedHeight { get; set; }
-    public long LastKnownHwnd { get; set; }
+    [JsonIgnore] public long LastKnownHwnd { get; set; }
 
     [JsonIgnore] public string HwndDisplay => LastKnownHwnd == 0 ? "Not resolved" : $"0x{LastKnownHwnd:X16}";
     [JsonIgnore] public string LayoutDisplay => RecordedWidth <= 0 ? "Not captured" : $"X {RecordedX} - Y {RecordedY} - {RecordedWidth} x {RecordedHeight}";

@@ -49,7 +49,10 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IDis
         }
 
         var hwnd = _windowManager.Resolve(target);
+        if (hwnd == IntPtr.Zero && target.ResolutionHint != null)
+            throw new InvalidOperationException(target.ResolutionHint);
         var window = PlaybackWindow.Bind(hwnd);
+        WindowManager.RequireBinding(target, hwnd, window.ProcessId, window.ThreadId);
         if (target.IsSteam && (target.ProcessId != window.ProcessId || target.LastKnownHwnd != hwnd.ToInt64() ||
                                target.VerifySteamWindow?.Invoke(hwnd) != true))
             throw new InvalidOperationException(L("The Steam target changed. Reconnect before running.",

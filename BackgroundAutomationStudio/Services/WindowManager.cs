@@ -22,17 +22,19 @@ public sealed class WindowManager : IWindowManager
     {
         hwnd = NativeMethods.GetAncestor(hwnd, NativeMethods.GaRoot);
         if (hwnd == IntPtr.Zero || !NativeMethods.IsWindow(hwnd)) throw new InvalidOperationException("The selected window is no longer available.");
-        NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+        var thread = NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+        if (thread == 0 || pid == 0) throw new InvalidOperationException("The selected window is no longer available.");
         using var process = Process.GetProcessById((int)pid);
         if (!NativeMethods.GetWindowRect(hwnd, out var rect)) throw new Win32Exception("Unable to read the selected window bounds.");
         var title = ReadWindowText(hwnd);
         NativeMethods.GetClientRect(hwnd, out var client);
-        return new WindowTarget
+        var target = new WindowTarget
         {
             ReferenceClientWidth = Math.Max(0, client.Width),
             ReferenceClientHeight = Math.Max(0, client.Height),
             ProcessName = process.ProcessName + ".exe",
             ProcessId = (int)pid,
+            WindowThreadId = thread,
             WindowTitle = title,
             WindowTitleContains = CreateStableTitleFragment(title),
             WindowClassName = ReadClassName(hwnd),
@@ -42,6 +44,9 @@ public sealed class WindowManager : IWindowManager
             RecordedHeight = rect.Height,
             LastKnownHwnd = hwnd.ToInt64()
         };
+        if (NativeMethods.GetWindowThreadProcessId(hwnd, out var current) != thread || current != pid)
+            throw new InvalidOperationException("The selected window changed. Select it again.");
+        return target;
     }
 
     public IntPtr Resolve(WindowTarget target)
@@ -54,27 +59,84 @@ public sealed class WindowManager : IWindowManager
             NativeMethods.GetWindowThreadProcessId(last, out var pid);
             return pid != 0 && pid == target.ProcessId && target.VerifySteamWindow(last) ? last : IntPtr.Zero;
         }
-        if (last != IntPtr.Zero && NativeMethods.IsWindow(last) && Matches(last, target)) return last;
-        IntPtr exact = IntPtr.Zero;
-        IntPtr contains = IntPtr.Zero;
-        NativeMethods.EnumWindows((hwnd, _) =>
+        return ResolveDesktop(target, hwnd => ReadDesktopWindow(hwnd, target.WindowClassName),
+            visit => NativeMethods.EnumWindows((hwnd, _) => visit(hwnd), IntPtr.Zero));
+    }
+
+    internal readonly record struct DesktopWindow(IntPtr Handle, int ProcessId, uint ThreadId,
+        string ProcessName, string ClassName, string Title, bool Visible = true, bool Root = true);
+
+    internal static IntPtr ResolveDesktop(WindowTarget target, Func<IntPtr, DesktopWindow?> read,
+        Func<Func<IntPtr, bool>, bool> enumerate)
+    {
+        target.ResolutionHint = null;
+        var last = new IntPtr(target.LastKnownHwnd);
+        IntPtr Reject(string en, string vi)
         {
-            if (!NativeMethods.IsWindowVisible(hwnd) || ReadClassName(hwnd) != target.WindowClassName) return true;
-            NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
-            try
-            {
-                using var process = Process.GetProcessById((int)pid);
-                if (!string.Equals(process.ProcessName + ".exe", target.ProcessName, StringComparison.OrdinalIgnoreCase)) return true;
-            }
-            catch { return true; }
-            var title = ReadWindowText(hwnd);
-            if (string.Equals(title, target.WindowTitle, StringComparison.OrdinalIgnoreCase)) { exact = hwnd; return false; }
-            if (contains == IntPtr.Zero && !string.IsNullOrWhiteSpace(target.WindowTitleContains) && title.Contains(target.WindowTitleContains, StringComparison.OrdinalIgnoreCase)) contains = hwnd;
+            target.ResolutionHint = LocalizationService.Language == "vi" ? vi : en;
+            return IntPtr.Zero;
+        }
+
+        bool Matches(DesktopWindow window) =>
+            window.Handle != IntPtr.Zero && window.ProcessId > 0 && window.ProcessId != Environment.ProcessId &&
+            window.ThreadId != 0 && window.Visible && window.Root &&
+            string.Equals(window.ProcessName, target.ProcessName, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(window.ClassName, target.WindowClassName, StringComparison.Ordinal);
+        bool Exact(DesktopWindow window) => string.Equals(window.Title, target.WindowTitle, StringComparison.OrdinalIgnoreCase);
+
+        // Once picked or resolved, losing the window must never transfer input to a
+        // different process or a similarly titled sibling. A minimized window is visible.
+        if (last != IntPtr.Zero || target.ProcessId != 0 || target.WindowThreadId != 0)
+        {
+            if (last != IntPtr.Zero && read(last) is { } current && current.Handle == last &&
+                current.ProcessId == target.ProcessId && current.ThreadId == target.WindowThreadId && Matches(current) &&
+                (Exact(current) || (!string.IsNullOrWhiteSpace(target.WindowTitleContains) &&
+                    current.Title.Contains(target.WindowTitleContains, StringComparison.OrdinalIgnoreCase)))) return last;
+            return Reject("The selected window closed or changed. Select the target window again.",
+                "Cửa sổ đã chọn đã đóng hoặc thay đổi. Hãy chọn lại cửa sổ đích.");
+        }
+
+        if (string.IsNullOrWhiteSpace(target.ProcessName) || string.IsNullOrWhiteSpace(target.WindowClassName) ||
+            string.IsNullOrWhiteSpace(target.WindowTitle))
+            return Reject("The saved window details are incomplete. Select the target window.",
+                "Thiếu thông tin cửa sổ đã lưu. Hãy chọn cửa sổ đích.");
+
+        // A caption fragment such as a browser name is never sufficient to bind a
+        // project. Enumeration order is z-order, not a measure of confidence.
+        DesktopWindow? candidate = null;
+        var ambiguous = false;
+        var complete = enumerate(hwnd =>
+        {
+            if (read(hwnd) is not { } window || window.Handle != hwnd || !Matches(window) || !Exact(window)) return true;
+            if (candidate != null) { ambiguous = true; return false; }
+            candidate = window;
             return true;
-        }, IntPtr.Zero);
-        var result = exact != IntPtr.Zero ? exact : contains;
-        if (result != IntPtr.Zero) target.LastKnownHwnd = result.ToInt64();
-        return result;
+        });
+        if (ambiguous)
+            return Reject("Several windows match this project. Select the intended target window.",
+                "Có nhiều cửa sổ khớp với dự án. Hãy chọn đúng cửa sổ đích.");
+        if (!complete || candidate is not { } chosen || read(chosen.Handle) != chosen)
+            return Reject("No exact window match. Open the saved window or select a target again.",
+                "Không tìm thấy cửa sổ khớp chính xác. Hãy mở cửa sổ đã lưu hoặc chọn lại đích.");
+        target.ProcessId = chosen.ProcessId;
+        target.WindowThreadId = chosen.ThreadId;
+        target.LastKnownHwnd = chosen.Handle.ToInt64();
+        // Derive the hint from the local caption, not a second arbitrary title in a file.
+        target.WindowTitleContains = CreateStableTitleFragment(chosen.Title);
+        return chosen.Handle;
+    }
+
+    // Resolve and the first native operation are separate calls. Windows may reuse an
+    // HWND in between. Compare every locally established identity before proceeding.
+    internal static void RequireBinding(WindowTarget target, IntPtr hwnd, uint pid, uint thread)
+    {
+        if (hwnd != IntPtr.Zero && pid != 0 && thread != 0 &&
+            (target.LastKnownHwnd == 0 || target.LastKnownHwnd == hwnd.ToInt64()) &&
+            (target.ProcessId == 0 || target.ProcessId == pid) &&
+            (target.WindowThreadId == 0 || target.WindowThreadId == thread)) return;
+        throw new InvalidOperationException(target.ResolutionHint ?? (LocalizationService.Language == "vi"
+            ? "Cửa sổ đích đã thay đổi. Hãy kết nối lại trước khi tiếp tục."
+            : "The target window changed. Reconnect before continuing."));
     }
 
     public void RestoreLayout(WindowTarget target, IntPtr hwnd)
@@ -100,22 +162,25 @@ public sealed class WindowManager : IWindowManager
     public bool IsPointInsideTarget(IntPtr targetHwnd, POINT screenPoint)
     {
         var atPoint = NativeMethods.GetAncestor(NativeMethods.WindowFromPoint(screenPoint), NativeMethods.GaRoot);
-        return atPoint == NativeMethods.GetAncestor(targetHwnd, NativeMethods.GaRoot);
+        return atPoint != IntPtr.Zero && atPoint == NativeMethods.GetAncestor(targetHwnd, NativeMethods.GaRoot);
     }
 
-    private static bool Matches(IntPtr hwnd, WindowTarget target)
+    private static DesktopWindow? ReadDesktopWindow(IntPtr hwnd, string expectedClass)
     {
-        NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+        var thread = NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+        if (thread == 0 || pid == 0 || pid == Environment.ProcessId || !NativeMethods.IsWindowVisible(hwnd) ||
+            NativeMethods.GetAncestor(hwnd, NativeMethods.GaRoot) != hwnd) return null;
+        var className = ReadClassName(hwnd);
+        if (className != expectedClass) return null;
         try
         {
             using var process = Process.GetProcessById((int)pid);
-            return string.Equals(process.ProcessName + ".exe", target.ProcessName, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(ReadClassName(hwnd), target.WindowClassName, StringComparison.Ordinal)
-                && (string.Equals(ReadWindowText(hwnd), target.WindowTitle, StringComparison.OrdinalIgnoreCase)
-                    || (!string.IsNullOrWhiteSpace(target.WindowTitleContains) &&
-                        ReadWindowText(hwnd).Contains(target.WindowTitleContains, StringComparison.OrdinalIgnoreCase)));
+            var name = process.ProcessName + ".exe";
+            var title = ReadWindowText(hwnd);
+            if (NativeMethods.GetWindowThreadProcessId(hwnd, out var current) != thread || current != pid) return null;
+            return new(hwnd, (int)pid, thread, name, className, title);
         }
-        catch { return false; }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or NotSupportedException or Win32Exception) { return null; }
     }
 
     private static string ReadWindowText(IntPtr hwnd)

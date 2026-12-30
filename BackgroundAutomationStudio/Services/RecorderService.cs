@@ -74,6 +74,8 @@ public sealed class RecorderService : IDisposable
         if (_targetHwnd == IntPtr.Zero || _targetThread == 0 || _targetPid == 0 || !NativeMethods.IsWindowVisible(_targetHwnd))
             throw new InvalidOperationException(L("The target window is not available.", "Cửa sổ đích không khả dụng."));
 
+        if (reference != null)
+            WindowManager.RequireBinding(reference, _targetHwnd, _targetPid, _targetThread);
         var settings = _settingsProvider();
         var mode = PlaybackModes.Normalize(_playbackModeProvider?.Invoke() ?? settings.PlaybackMode);
         var path = _recordPointerPathProvider?.Invoke() ?? settings.RecordPointerPath;

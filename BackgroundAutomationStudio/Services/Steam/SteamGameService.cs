@@ -45,9 +45,9 @@ public sealed class SteamGameService : ISteamGameService
         AttachStableAsync(() => FindInstalled(appId, cancellationToken), cancellationToken);
 
     Task<SteamAttachResult?> ISteamGameService.TryReattachAsync(SteamGame installed, CancellationToken token) =>
-        AttachStableAsync(() => installed, token);
+        AttachStableAsync(() => installed, token, handoff: true);
 
-    private Task<SteamAttachResult?> AttachStableAsync(Func<SteamGame> select, CancellationToken cancellationToken) =>
+    private Task<SteamAttachResult?> AttachStableAsync(Func<SteamGame> select, CancellationToken cancellationToken, bool handoff = false) =>
         Task.Run(async () =>
         {
             var game = select();
@@ -55,10 +55,11 @@ public sealed class SteamGameService : ISteamGameService
             for (var sample = 0; sample < StableSamples; sample++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var candidate = _probe(game).Target;
+                var probe = _probe(game);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (candidate == null) return null;
-                if (stable.Observe(candidate)) return new SteamAttachResult(game, candidate, false);
+                // The bounded startup loop will retry a launcher/game overlap.
+                if (probe.Target == null && (!probe.Ambiguous || handoff)) return null;
+                if (stable.Observe(probe)) return new SteamAttachResult(game, probe.Target!, false);
                 if (sample + 1 < StableSamples)
                     await Task.Delay(_pollInterval, cancellationToken).ConfigureAwait(false);
             }
@@ -87,7 +88,7 @@ public sealed class SteamGameService : ISteamGameService
                 var stable = new StableWindow();
                 var probe = _probe(game);
                 token.ThrowIfCancellationRequested();
-                var launch = !probe.Running && probe.Target == null;
+                var launch = !probe.Running && probe.Target == null && !probe.Ambiguous;
                 if (launch)
                 {
                     try { _open("steam://rungameid/" + appId.ToString(CultureInfo.InvariantCulture)); }
@@ -99,7 +100,7 @@ public sealed class SteamGameService : ISteamGameService
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (stable.Observe(probe.Target)) return new SteamAttachResult(game, probe.Target!, launch);
+                    if (stable.Observe(probe, handoff: launch)) return new SteamAttachResult(game, probe.Target!, launch);
                     await Task.Delay(_pollInterval, token).ConfigureAwait(false);
                     probe = _probe(game);
                 }
@@ -129,9 +130,18 @@ public sealed class SteamGameService : ISteamGameService
     {
         private (long Handle, int Pid, string Class, int X, int Y, int Width, int Height, int ClientWidth, int ClientHeight)? _previous;
         private int _samples;
+        private int _ambiguousSamples;
 
-        public bool Observe(WindowTarget? target)
+        public bool Observe(SteamWindowProbe probe, bool handoff = false)
         {
+            // A just-launched game may share its launcher's bounds until it takes over.
+            // For existing sessions only report a tie after the normal stability interval.
+            _ambiguousSamples = probe.Ambiguous && !handoff ? _ambiguousSamples + 1 : 0;
+            if (_ambiguousSamples >= StableSamples)
+                throw new InvalidOperationException(LocalizationService.Language == "vi"
+                    ? "Nhiều cửa sổ game có cùng diện tích lớn nhất. Hãy đóng cửa sổ thừa hoặc chọn cửa sổ đích thủ công."
+                    : "Several game windows share the largest area. Close extra windows or select the intended window manually.");
+            var target = probe.Ambiguous ? null : probe.Target;
             if (target == null)
             {
                 _previous = null;

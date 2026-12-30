@@ -230,7 +230,7 @@ public sealed partial class MainViewModel
             _steamConnected = false;
             NotifyTarget();
             _dialogs.Error(L("Target not found", "Không tìm thấy cửa sổ đích"),
-                L("Open the target or reconnect through Steam before recording.", "Hãy mở cửa sổ đích hoặc kết nối lại qua Steam trước khi ghi."));
+                target.ResolutionHint ?? L("Open the target or reconnect through Steam before recording.", "Hãy mở cửa sổ đích hoặc kết nối lại qua Steam trước khi ghi."));
             return;
         }
         try
