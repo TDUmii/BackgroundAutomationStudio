@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -10,11 +11,42 @@ namespace BackgroundAutomationStudio.Services;
 public sealed record CapturedClientFrame(byte[] Png, int Width, int Height, string Method)
 {
     public string? FallbackReason { get; init; }
+    internal int WgcRetries { get; init; }
 }
 
 internal sealed record CapturedPixels(Mat Image, string Method, string? FallbackReason = null) : IDisposable
 {
+    internal int WgcRetries { get; init; }
     public void Dispose() => Image.Dispose();
+}
+
+/// <summary>One retry is reserved for an empty WGC frame pool, never for a rejected capture.</summary>
+internal sealed class CaptureAttempt
+{
+    private readonly long _started = Stopwatch.GetTimestamp();
+    internal int Retries { get; private set; }
+
+    internal async Task<T> WithFirstFrameRetryAsync<T>(Action verify, Func<Task<T>> read, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        verify();
+        token.ThrowIfCancellationRequested();
+        try { return await read().ConfigureAwait(false); }
+        catch (FrameArrivalTimeout) when (Stopwatch.GetElapsedTime(_started) < TimeSpan.FromSeconds(4))
+        {
+            token.ThrowIfCancellationRequested();
+            verify();
+            token.ThrowIfCancellationRequested();
+            Retries = 1;
+            return await read().ConfigureAwait(false);
+        }
+    }
+
+    internal static bool Denied(Exception ex) => ex is UnauthorizedAccessException or System.ComponentModel.Win32Exception { NativeErrorCode: 5 } ||
+        ex.HResult is unchecked((int)0x80070005) or unchecked((int)0x887A002B);
+
+    internal static string FailureCode(Exception ex) => ex is FrameArrivalTimeout
+        ? "first-frame-timeout" : $"{ex.GetType().Name} 0x{ex.HResult:X8}";
 }
 
 /// <summary>Captures only the selected window. Unusable images are never reported as a negative match.</summary>
@@ -33,9 +65,13 @@ public static class WindowFrameCapture
     public static async Task<CapturedClientFrame> CaptureClientAsync(IntPtr hwnd, CancellationToken cancellationToken = default)
     {
         using var frame = await CapturePixelsAsync(hwnd, cancellationToken).ConfigureAwait(false);
-        var png = await Task.Run(() => Encode(frame.Image), cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        return new CapturedClientFrame(png, frame.Image.Width, frame.Image.Height, frame.Method) { FallbackReason = frame.FallbackReason };
+        var png = Thread.CurrentThread.IsThreadPoolThread
+            ? Encode(frame.Image)
+            : await Task.Run(() => Encode(frame.Image), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new CapturedClientFrame(png, frame.Image.Width, frame.Image.Height, frame.Method)
+            { FallbackReason = frame.FallbackReason, WgcRetries = frame.WgcRetries };
     }
 
     /// <summary>Optional scale factors map a live crop back to the project's reference client pixels.</summary>
@@ -74,8 +110,14 @@ public static class WindowFrameCapture
         return $"#{bgr.Item2:X2}{bgr.Item1:X2}{bgr.Item0:X2}";
     }
 
-    internal static Task<CapturedPixels> CapturePixelsAsync(IntPtr hwnd, CancellationToken token) =>
-        RunBoundedAsync(ct => CaptureCoreAsync(hwnd, ct), CaptureTimeout, token);
+    internal static Task<CapturedPixels> CapturePixelsAsync(IntPtr hwnd, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        // Pin ownership at request time, before queuing behind potentially slow GPU work.
+        var thread = NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+        if (hwnd == IntPtr.Zero || thread == 0 || pid == 0) throw CaptureTarget.Changed();
+        return RunBoundedAsync(ct => CaptureCoreAsync(hwnd, pid, thread, ct), CaptureTimeout, token);
+    }
 
     // PrintWindow and device creation can block inside native code. Never dispose a bitmap or
     // HDC under an outstanding call, or launch an unbounded number of workers after a timeout.
@@ -116,25 +158,30 @@ public static class WindowFrameCapture
         catch (Exception) when (operation.IsCanceled || operation.IsFaulted) { /* The caller has already left. */ }
     }
 
-    private static async Task<CapturedPixels> CaptureCoreAsync(IntPtr hwnd, CancellationToken token)
+    private static async Task<CapturedPixels> CaptureCoreAsync(IntPtr hwnd, uint pid, uint thread, CancellationToken token)
     {
+        var attempt = new CaptureAttempt();
         var target = CaptureTarget.Read(hwnd);
+        if (target.ProcessId != pid || target.ThreadId != thread) throw CaptureTarget.Changed();
         if (target.CanUseScreen())
         {
             try
             {
                 using var bitmap = new Bitmap(target.Width, target.Height, PixelFormat.Format24bppRgb);
+                token.ThrowIfCancellationRequested();
                 using (var graphics = Graphics.FromImage(bitmap))
                     graphics.CopyFromScreen(target.X, target.Y, 0, 0, bitmap.Size, CopyPixelOperation.SourceCopy);
                 token.ThrowIfCancellationRequested();
                 if (target.CanUseScreen() && target == CaptureTarget.Read(hwnd))
                     return FromBitmap(bitmap, "Screen");
             }
-            catch (Exception ex) when (ex is VisualCaptureException or System.ComponentModel.Win32Exception or ExternalException)
+            catch (Exception ex) when (!CaptureAttempt.Denied(ex) &&
+                ex is VisualCaptureException { IsTransient: true } or System.ComponentModel.Win32Exception or ExternalException)
             {
                 // A game can expose an empty desktop surface, even when it renders through Direct3D.
             }
-            target = CaptureTarget.Read(hwnd);
+            // Do not silently change PID, thread, position or size if a handle is recycled.
+            target.AssertUnchanged();
         }
 
         token.ThrowIfCancellationRequested();
@@ -143,23 +190,24 @@ public static class WindowFrameCapture
         {
             try
             {
-                var image = await GraphicsWindowCapture.AcquireAsync(target, token).ConfigureAwait(false);
+                var image = await GraphicsWindowCapture.AcquireAsync(target, attempt, token).ConfigureAwait(false);
                 try
                 {
+                    token.ThrowIfCancellationRequested();
                     target.AssertUnchanged();
                     RequireContent(image);
-                    return new CapturedPixels(image, "Windows.Graphics.Capture");
+                    return new CapturedPixels(image, "Windows.Graphics.Capture") { WgcRetries = attempt.Retries };
                 }
                 catch { image.Dispose(); throw; }
             }
-            catch (UnauthorizedAccessException ex)
+            catch (Exception ex) when (CaptureAttempt.Denied(ex))
             {
                 throw new VisualCaptureException(L("Windows denied window capture.", "Windows đã từ chối chụp cửa sổ."), false, ex);
             }
             catch (Exception ex) when (ex is COMException or NotSupportedException or InvalidCastException
                 or TypeLoadException or EntryPointNotFoundException or DllNotFoundException or TimeoutException)
             {
-                fallbackReason = $"{ex.GetType().Name} 0x{ex.HResult:X8}";
+                fallbackReason = CaptureAttempt.FailureCode(ex);
             }
         }
         else fallbackReason = "Windows version";
@@ -176,6 +224,7 @@ public static class WindowFrameCapture
                 var hdc = graphics.GetHdc();
                 try
                 {
+                    token.ThrowIfCancellationRequested();
                     if (!NativeMethods.PrintWindow(hwnd, hdc, NativeMethods.PwClientOnly))
                         throw new VisualCaptureException(L(
                             "Background capture failed. Bring the game to the front or try windowed mode.",
@@ -185,19 +234,19 @@ public static class WindowFrameCapture
             }
             token.ThrowIfCancellationRequested();
             target.AssertUnchanged();
-            return FromBitmap(bitmap, "PrintWindow", fallbackReason);
+            return FromBitmap(bitmap, "PrintWindow", fallbackReason, attempt.Retries);
         }
         finally { PrintWorker.Release(); }
     }
 
-    private static CapturedPixels FromBitmap(Bitmap bitmap, string method, string? fallbackReason = null)
+    private static CapturedPixels FromBitmap(Bitmap bitmap, string method, string? fallbackReason = null, int retries = 0)
     {
         var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
         try
         {
             using var view = Mat.FromPixelData(bitmap.Height, bitmap.Width, MatType.CV_8UC3, data.Scan0, data.Stride);
             RequireContent(view);
-            return new CapturedPixels(view.Clone(), method, fallbackReason);
+            return new CapturedPixels(view.Clone(), method, fallbackReason) { WgcRetries = retries };
         }
         finally { bitmap.UnlockBits(data); }
     }

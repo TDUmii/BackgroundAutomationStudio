@@ -65,6 +65,8 @@ internal sealed class Report : IDisposable
     private readonly TimeSpan _cpuStart;
     private readonly Latencies _warm = new(), _verification = new(), _cancellation = new();
     private readonly Dictionary<string, int> _methods = new(), _failures = new();
+    private readonly Dictionary<string, int> _fallbackReasons = new();
+    private int _wgcRetries, _recoveredWgcFrames;
     private readonly List<object> _firstErrors = [];
     private double? _coldMs;
     private int _resized, _failedResizes, _afterCancelSuccess, _cancelMisses, _workerProbes, _liveProbes;
@@ -81,9 +83,15 @@ internal sealed class Report : IDisposable
         _cpuStart = _process.TotalProcessorTime;
     }
 
-    internal void Captured(string method, double ms)
+    internal void Captured(CapturedClientFrame frame, double ms)
     {
-        _methods[method] = _methods.GetValueOrDefault(method) + 1;
+        _methods[frame.Method] = _methods.GetValueOrDefault(frame.Method) + 1;
+        if (frame.Method == "PrintWindow")
+        {
+            var reason = frame.FallbackReason ?? "unknown";
+            _fallbackReasons[reason] = _fallbackReasons.GetValueOrDefault(reason) + 1;
+        }
+        _wgcRetries += frame.WgcRetries;
         if (Attempts == 0) _coldMs = Math.Round(ms, 2);
         else _warm.Add(ms);
     }
@@ -99,7 +107,11 @@ internal sealed class Report : IDisposable
             if (scene.Resized) _failedResizes++;
             Record(issue, scene.Index, scene, frame);
         }
-        else if (_pendingRecovery) _afterCancelSuccess++;
+        else
+        {
+            if (_pendingRecovery) _afterCancelSuccess++;
+            if (frame is { Method: "Windows.Graphics.Capture", WgcRetries: > 0 }) _recoveredWgcFrames++;
+        }
         _pendingRecovery = false;
 
         _last = Resources.Read(_process, !_options.Headless);
@@ -133,7 +145,8 @@ internal sealed class Report : IDisposable
             {
                 index, code, observedIndex = scene?.ObservedIndex, resized = scene?.Resized,
                 expectedWidth = scene?.Width, expectedHeight = scene?.Height,
-                actualWidth = frame?.Width, actualHeight = frame?.Height, method = frame?.Method, fallback = frame?.FallbackReason
+                actualWidth = frame?.Width, actualHeight = frame?.Height, method = frame?.Method, fallback = frame?.FallbackReason,
+                wgcRetries = frame?.WgcRetries
             });
     }
 
@@ -151,6 +164,7 @@ internal sealed class Report : IDisposable
             seconds = Math.Round(seconds, 3), attempts = Attempts, passed = Attempts - Errors, failures = Errors,
             errorPercent = Attempts == 0 ? (double?)null : Math.Round(Errors * 100d / Attempts, 4),
             resized = _resized, failedResizes = _failedResizes, methods = _methods,
+            fallbackReasons = _fallbackReasons, wgcRetries = _wgcRetries, recoveredWgcFrames = _recoveredWgcFrames,
             acquisition = new { measured = _options.Headless ? "synthetic PNG encode" : "capture and PNG encode", coldMs = _coldMs, warm = _warm.Summary() },
             verification = _verification.Summary(),
             cancellation = new { syntheticWorkers = _workerProbes, liveRequests = _liveProbes, latency = _cancellation.Summary(),

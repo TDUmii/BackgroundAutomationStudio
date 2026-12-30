@@ -119,7 +119,7 @@ internal static class Program
                 {
                     var start = Stopwatch.GetTimestamp();
                     var frame = windows is null ? scene.SyntheticFrame() : await windows.CaptureAsync(token);
-                    report.Captured(frame.Method, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                    report.Captured(frame, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
                     token.ThrowIfCancellationRequested();
                     var check = Stopwatch.GetTimestamp();
                     var issue = scene.Check(frame, options.Headless);
