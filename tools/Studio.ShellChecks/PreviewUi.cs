@@ -6,39 +6,59 @@ using System.Windows.Automation;
 
 namespace Studio.ShellChecks;
 
-internal enum Operation { Invoke, Select, Edit }
+internal enum Operation { Invoke, Select, Edit, SelectStep, Expand, Scrub }
 
 internal static class Scope
 {
     internal static bool Owns(int launched, int native, int provider, string automationId) =>
         launched > 0 && native == launched && provider == launched && automationId == "StudioPreview";
 
-    internal static bool Allows(Operation operation, string id, bool cleanOnly) => (operation, id) switch
+    internal static bool Allows(Operation operation, string id, bool cleanOnly, bool curve = false) => (operation, id) switch
     {
         (Operation.Invoke, "CloseButton") => cleanOnly,
         (Operation.Invoke, "CheckButton" or "UndoButton" or "RedoButton" or "BlocksButton" or "RestoreScriptButton") => !cleanOnly,
         (Operation.Select, "VisualTab" or "ScriptTab" or "LogTab") => !cleanOnly,
         (Operation.Edit, "ScriptBox" or "ScheduleField") => !cleanOnly,
+        (Operation.SelectStep, "WorkflowList") or (Operation.Invoke, "EditStepButton") => curve && !cleanOnly,
         _ => false
     };
+
+    // Even a command with the same ID (especially SaveButton) on the main window is forbidden.
+    internal static bool AllowsEditor(Operation operation, string id, bool cleanOnly, bool curve) =>
+        curve && !cleanOnly && (operation, id) switch
+        {
+            (Operation.Edit, "DragStartX" or "DragStartY" or "DragEndX" or "DragEndY" or "DragDuration"
+                or "PointTime" or "PointX" or "PointY") => true,
+            (Operation.Invoke, "SetPointButton" or "RemovePoint" or "SaveButton" or "CancelButton") => true,
+            (Operation.Expand, "PointEditor") or (Operation.Scrub, "DragScrub") => true,
+            _ => false
+        };
+
+    internal static bool OwnsEditor(int launched, IntPtr preview, IntPtr popup, IntPtr owner, int native,
+        int provider, IntPtr providerWindow, string id, bool modal) =>
+        launched > 0 && native == launched && provider == launched && preview != IntPtr.Zero &&
+        popup != IntPtr.Zero && popup != preview && owner == preview && providerWindow == popup &&
+        id == "ActionEditorDialog" && modal;
 }
 
 /// <summary>All automation starts at the retained child's HWND. No desktop tree or focus lookup.</summary>
-internal sealed class PreviewUi
+internal sealed partial class PreviewUi
 {
     private readonly Process _child;
     private readonly CancellationToken _token;
     private readonly bool _cleanOnly;
+    private readonly bool _curve;
     private readonly string _project;
     private readonly IntPtr _hwnd;
     private readonly AutomationElement _root;
     private readonly PropertyCondition _owned;
 
-    internal PreviewUi(Process child, string project, bool cleanOnly, CancellationToken token)
+    internal PreviewUi(Process child, string project, bool cleanOnly, CancellationToken token, bool curve)
     {
         _child = child;
         _project = project;
         _cleanOnly = cleanOnly;
+        _curve = curve;
         _token = token;
         _owned = new PropertyCondition(AutomationElement.ProcessIdProperty, child.Id);
         var wait = Stopwatch.StartNew();
@@ -168,7 +188,7 @@ internal sealed class PreviewUi
 
     private T GetCommand<T>(Operation operation, string id, ControlType type, AutomationPattern pattern) where T : class
     {
-        if (!Scope.Allows(operation, id, _cleanOnly)) throw new InvalidOperationException($"Blocked {operation} on {id}.");
+        if (!Scope.Allows(operation, id, _cleanOnly, _curve)) throw new InvalidOperationException($"Blocked {operation} on {id}.");
         GuardDocument();
         var element = Require(id);
         var info = element.Current;
@@ -176,7 +196,8 @@ internal sealed class PreviewUi
             !info.IsEnabled || !element.TryGetCurrentPattern(pattern, out var provider) || provider is not T command)
             throw new InvalidOperationException($"Expected enabled {type.ProgrammaticName} {id} supporting {pattern.ProgrammaticName}.");
         Guard();
-        if (element.Current.ProcessId != _child.Id) throw new InvalidOperationException("UIA provider changed owner.");
+        if (element.Current.ProcessId != _child.Id || !Native.IsWindowEnabled(_hwnd))
+            throw new InvalidOperationException("The preview was blocked or its UIA provider changed owner.");
         return command;
     }
 
@@ -266,6 +287,8 @@ internal sealed class PreviewUi
 
         [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
         [DllImport("user32.dll")] internal static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll")] internal static extern bool IsWindowEnabled(IntPtr hwnd);
+        [DllImport("user32.dll")] internal static extern IntPtr GetWindow(IntPtr hwnd, uint command);
         [DllImport("user32.dll")] internal static extern uint GetDpiForWindow(IntPtr hwnd);
         [DllImport("user32.dll", SetLastError = true)] internal static extern bool GetWindowRect(IntPtr hwnd, out Box box);
         [DllImport("user32.dll", SetLastError = true)]

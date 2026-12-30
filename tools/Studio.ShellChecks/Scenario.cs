@@ -40,14 +40,14 @@ internal static class Expectations
     }
 }
 
-internal sealed class Scenario(Process child, string project, string language, CancellationToken token)
+internal sealed partial class Scenario(Process child, string project, string language, CancellationToken token)
 {
     private string L(string en, string vi) => language == "vi" ? vi : en;
     private void Pass(string message) => Console.WriteLine($"PASS {language} {message}");
 
-    internal void Run(bool cleanOnly)
+    internal void Run(bool cleanOnly, bool curve)
     {
-        var ui = new PreviewUi(child, project, cleanOnly, token);
+        var ui = new PreviewUi(child, project, cleanOnly, token, curve);
         ui.ExpectName("HotkeyButton", L("Preview only", "Đang xem trước"));
         ui.ExpectName("ProjectTitleText", project);
         ui.ExpectName("TargetNameText", Fixture.Title);
@@ -137,6 +137,13 @@ internal sealed class Scenario(Process child, string project, string language, C
         ui.ExpectValue("ScheduleField", "4");
         VerifyIdle();
         Pass("invalid edge rejected, final edge accepted, three rows and original Steam target retained");
+        if (curve)
+        {
+            CheckCurve(ui);
+            CheckValid(1);
+            ui.ExpectRows(1);
+            Pass("curve survived action save, undo, redo, cancel and offline preflight without sending input");
+        }
 
         void VerifyIdle()
         {

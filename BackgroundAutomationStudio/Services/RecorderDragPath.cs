@@ -12,6 +12,16 @@ internal sealed class RecorderDragPath(POINT start)
     private readonly DragWaypoint _start = new(0, start.X, start.Y);
     private readonly List<DragWaypoint> _points = [];
     private DragWaypoint? _pending;
+    private int _lastMotion;
+
+    // A low-level mouse event can arrive before GetCursorPos reflects it. Never
+    // synthesize a movement or reversal from the clock. It can only confirm a dwell.
+    internal bool CanSampleDwell(long offset, POINT point)
+    {
+        var last = _pending ?? _start;
+        return offset - _lastMotion >= RecorderService.DragSampleIntervalMs * 2 &&
+            offset > last.AtMilliseconds && last.ClientX == point.X && last.ClientY == point.Y;
+    }
     internal bool BeyondClick { get; private set; }
     internal bool MergedTimes { get; private set; }
     internal int Count => _points.Count + (_pending == null ? 0 : 1);
@@ -22,6 +32,7 @@ internal sealed class RecorderDragPath(POINT start)
         if (offset < 0 || offset >= int.MaxValue) return false;
         if (offset == 0 && point.X == _start.ClientX && point.Y == _start.ClientY) return true;
         var sample = new DragWaypoint((int)Math.Max(1, offset), point.X, point.Y);
+        if (!SamePosition(_pending ?? _start, sample)) _lastMotion = sample.AtMilliseconds;
         if (_pending != null)
         {
             if (sample.AtMilliseconds < _pending.AtMilliseconds) return false;

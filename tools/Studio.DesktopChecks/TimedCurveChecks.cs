@@ -73,8 +73,8 @@ internal sealed partial class LiveChecks
         var recorded = new List<AutomationAction>();
         recorder.ActionRecorded += (_, row) => recorded.Add(row);
         var ticks = 0;
-        // Match Studio's DispatcherPriority and 250 ms recording timer. Without this,
-        // a stationary pointer produces no WM_MOUSEMOVE events during the holds.
+        // Match the shell timer. The recorder's independent, drag-only sampler should
+        // preserve each 540 ms dwell much more closely than this coarse UI interval.
         var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(250) };
         timer.Tick += (_, _) => { ticks++; recorder.CheckTarget(); };
         IReadOnlyList<AutomationAction> steps;

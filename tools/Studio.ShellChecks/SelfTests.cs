@@ -30,7 +30,10 @@ internal static class SelfTests
         Require(Options.Parse([]) == null && Options.Parse(["--headless"]) == null && Options.Parse(["--self-test"]) == null,
             "default mode stays offline");
         var live = Options.Parse(["--live", "--exe", exe, "--sha256", hash])!;
-        Require(!live.InspectOnly && live.Hash == hash.ToUpperInvariant() && live.Languages.SequenceEqual(["en", "vi"]), "live contract");
+        Require(!live.InspectOnly && !live.Curve && live.Hash == hash.ToUpperInvariant() && live.Languages.SequenceEqual(["en", "vi"]), "live contract");
+        Require(Options.Parse(["--live", "--curve", "--exe", exe, "--sha256", hash])!.Curve &&
+            Options.Parse(["--live", "--sha256", hash, "--language", "vi", "--exe", exe, "--curve"])!.Curve,
+            "the modal editor requires a separate opt-in");
         Require(Options.Parse(["--inspect", "--exe", exe, "--sha256", hash])!.InspectOnly, "inspect stays offline");
         Require(Options.Parse(["--live", "--language", "vi", "--exe", exe, "--sha256", hash])!.Languages.Single() == "vi",
             "single language");
@@ -40,6 +43,10 @@ internal static class SelfTests
             ["--live", "--exe", exe, "--sha256", "ffff"], ["--live", "--exe", exe, "--sha256", new string('z', 64)],
             ["--live", "--exe", exe, "--sha256", hash, "--language", "de"],
             ["--live", "--exe", exe, "--sha256", hash, "--exe", exe],
+            ["--curve", "--exe", exe, "--sha256", hash], ["--headless", "--curve"], ["--live", "--curve"],
+            ["--live", "--exe", exe, "--sha256", hash, "--curve", "--curve"],
+            ["--inspect", "--exe", exe, "--sha256", hash, "--curve"],
+            ["--live", "--exe", exe, "--sha256", hash, "--curve", "--language"],
             ["--headless", "--live"], ["--self-test", "--exe", exe], ["--live", "--exe", @"D:\game.exe", "--sha256", hash]
         }) Reject<ArgumentException>(() => Options.Parse(args), "invalid or ambiguous launch arguments");
 
@@ -88,6 +95,49 @@ internal static class SelfTests
             "close only before editing");
         Require(Scope.Allows(Operation.Edit, "ScriptBox", false) && !Scope.Allows(Operation.Invoke, "ScriptBox", false),
             "control and operation must both match");
+
+        Require(Scope.OwnsEditor(71, 100, 200, 100, 71, 71, 200, "ActionEditorDialog", true),
+            "directly owned modal in the retained process");
+        foreach (var wrong in new Func<bool>[]
+        {
+            () => Scope.OwnsEditor(71, 100, 200, 101, 71, 71, 200, "ActionEditorDialog", true),
+            () => Scope.OwnsEditor(71, 100, 200, 100, 72, 71, 200, "ActionEditorDialog", true),
+            () => Scope.OwnsEditor(71, 100, 200, 100, 71, 72, 200, "ActionEditorDialog", true),
+            () => Scope.OwnsEditor(71, 100, 200, 100, 71, 71, 201, "ActionEditorDialog", true),
+            () => Scope.OwnsEditor(71, 100, 200, 100, 71, 71, 200, "StudioPreview", true),
+            () => Scope.OwnsEditor(71, 100, 200, 100, 71, 71, 200, "ActionEditorDialog", false),
+            () => Scope.OwnsEditor(71, 100, 100, 100, 71, 71, 100, "ActionEditorDialog", true),
+            () => Scope.OwnsEditor(71, 100, 0, 100, 71, 71, 0, "ActionEditorDialog", true)
+        }) Require(!wrong(), "editor isolation rejects mismatched identity, owner, windows and modality");
+        Require(Scope.Allows(Operation.SelectStep, "WorkflowList", false, true) &&
+            Scope.Allows(Operation.Invoke, "EditStepButton", false, true) &&
+            !Scope.Allows(Operation.Invoke, "EditStepButton", true, true) &&
+            !Scope.Allows(Operation.Invoke, "EditStepButton", false), "row editing requires the opt-in dirty preview");
+        foreach (var (op, id) in new (Operation, string)[]
+        {
+            (Operation.Expand, "PointEditor"), (Operation.Scrub, "DragScrub"),
+            (Operation.Edit, "DragDuration"), (Operation.Edit, "DragStartX"), (Operation.Edit, "DragStartY"),
+            (Operation.Edit, "DragEndX"), (Operation.Edit, "DragEndY"), (Operation.Edit, "PointX"),
+            (Operation.Edit, "PointY"), (Operation.Edit, "PointTime"), (Operation.Invoke, "SaveButton"),
+            (Operation.Invoke, "CancelButton"), (Operation.Invoke, "SetPointButton"), (Operation.Invoke, "RemovePoint")
+        })
+        {
+            Require(Scope.AllowsEditor(op, id, false, true) && !Scope.AllowsEditor(op, id, true, true) &&
+                !Scope.AllowsEditor(op, id, false, false) && !Scope.Allows(op, id, false, true) &&
+                !Enum.GetValues<Operation>().Any(other => op != other && Scope.AllowsEditor(other, id, false, true)),
+                "only the opted-in modal may execute " + id);
+        }
+        foreach (var id in new[] { "RunButton", "RecordButton", "SteamButton", "SelectWindowButton", "CloseButton",
+            "ScriptBox", "ScheduleField", "FramePickDrag", "EditStepButton", "SaveAsButton", "Unknown" })
+            Require(!Enum.GetValues<Operation>().Any(op => Scope.AllowsEditor(op, id, false, true)), "reject editor " + id);
+        Require(CurveFixture.MatchesReadout("400 ms   X 210  Y 160", 400, 210, 160) &&
+            !CurveFixture.MatchesReadout("400 ms   X 160  Y 210", 400, 210, 160) &&
+            !CurveFixture.MatchesReadout("400 ms   X 210  Y 160", 401, 210, 160) &&
+            !CurveFixture.MatchesReadout(null, 400, 210, 160), "time and both axes must match independently");
+        Require(CurveFixture.Saved("SC-test").Split('\n').SequenceEqual(
+            ["# DRAG_POINT 200 140 220", "# DRAG_POINT 600 280 100", "# NOTE Curve-SC-test", "DRAG 40 60 360 300 800"]) &&
+            !CurveFixture.Saved("SC-test").Contains(CurveFixture.Note("SC-other"), StringComparison.Ordinal),
+            "ordered points, edited endpoints, duration and unique note");
 
         using var json = JsonDocument.Parse(Fixture.Create("SC-test"));
         var root = json.RootElement;

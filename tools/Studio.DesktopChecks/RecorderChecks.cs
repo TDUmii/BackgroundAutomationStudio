@@ -78,6 +78,9 @@ internal sealed partial class LiveChecks
     {
         // Behavioral checks alone would miss a dangling callback gated by IsRecording=false.
         // Inspect only this in-process test instance, never handles from another application.
+        var sampler = typeof(RecorderService).GetField("_dragSampler", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Update the drag sampler guard.");
+        Require(sampler.GetValue(recorder) == null, "A drag sampler was retained outside the physical stroke.");
         foreach (var fieldName in new[] { "_keyboardHook", "_mouseHook", "_foregroundHook" })
         {
             var field = typeof(RecorderService).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);

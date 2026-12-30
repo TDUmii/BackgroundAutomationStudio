@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows.Threading;
 using BackgroundAutomationStudio.Models;
 using BackgroundAutomationStudio.Native;
 
@@ -29,6 +30,8 @@ public sealed class RecorderService : IDisposable
     private uint _targetPid;
     private uint _targetThread;
     private RecorderTimeline? _timeline;
+    private DispatcherTimer? _dragSampler;
+    internal const int DragSampleIntervalMs = 20;
 
     internal const int PointerMoveSampleMilliseconds = 32;
     internal const int PointerMoveMinimumDistance = 2;
@@ -111,7 +114,7 @@ public sealed class RecorderService : IDisposable
                 // Windows sends no movement messages while stationary. Sample only the
                 // selected client, on the existing recording timer, during an opted-in drag.
                 if (timeline.TrackingPath && NativeMethods.GetCursorPos(out var cursor))
-                    RecordMouse(timeline, NativeMethods.WmMouseMove, cursor, 0);
+                    RecordMouse(timeline, NativeMethods.WmMouseMove, cursor, 0, stationaryOnly: true);
                 timeline.Tick(_clock.ElapsedMilliseconds);
             }
             CheckCapacity();
@@ -135,6 +138,7 @@ public sealed class RecorderService : IDisposable
             && IsTarget(NativeMethods.GetForegroundWindow());
         var resumed = active && !timeline.Focused;
         timeline.Focus(active, _clock.ElapsedMilliseconds);
+        if (!active) StopDragSampler();
         if (resumed)
         {
             // An auto-repeat or a shortcut held across focus changes did not begin here.
@@ -174,6 +178,7 @@ public sealed class RecorderService : IDisposable
                     var delta = unchecked((short)(data.MouseData >> 16));
                     RecordMouse(timeline, message, data.Point, delta);
                     CheckCapacity();
+                    SyncDragSampler();
                 }
             }
             catch (Exception) { StopOnError(); }
@@ -181,13 +186,50 @@ public sealed class RecorderService : IDisposable
         return NativeMethods.CallNextHookEx(_mouseHook, code, wParam, lParam);
     }
 
-    private void RecordMouse(RecorderTimeline timeline, int message, POINT screen, int delta)
+    // A stationary cursor produces no WM_MOUSEMOVE. A 250 ms UI clock can shorten
+    // a deliberate dwell by almost a quarter second. Sample only during an opted-in
+    // left drag, on the same dispatcher as the hooks. Always recheck the target first.
+    private void SyncDragSampler()
+    {
+        if (!IsRecording || _timeline is not { Focused: true, TrackingPath: true })
+        {
+            StopDragSampler();
+            return;
+        }
+        if (_dragSampler != null || Dispatcher.FromThread(Thread.CurrentThread) is not { } dispatcher) return;
+        _dragSampler = new DispatcherTimer(TimeSpan.FromMilliseconds(DragSampleIntervalMs),
+            DispatcherPriority.Input, SampleDrag, dispatcher);
+    }
+
+    private void SampleDrag(object? sender, EventArgs e)
+    {
+        if (sender != _dragSampler || _dragSampler == null) return;
+        try
+        {
+            if (IsRecording && _timeline is { TrackingPath: true } timeline && UpdateFocus() &&
+                timeline.TrackingPath && NativeMethods.GetCursorPos(out var point))
+                RecordMouse(timeline, NativeMethods.WmMouseMove, point, 0, stationaryOnly: true);
+            CheckCapacity();
+            SyncDragSampler();
+        }
+        catch (Exception) { StopOnError(); }
+    }
+
+    private void StopDragSampler()
+    {
+        if (_dragSampler is not { } timer) return;
+        _dragSampler = null;
+        timer.Stop();
+        timer.Tick -= SampleDrag;
+    }
+
+    private void RecordMouse(RecorderTimeline timeline, int message, POINT screen, int delta, bool stationaryOnly = false)
     {
         var client = screen;
         var valid = _windowManager.IsPointInsideTarget(_targetHwnd, screen)
             && NativeMethods.ScreenToClient(_targetHwnd, ref client);
         if (!NativeMethods.GetClientRect(_targetHwnd, out var rect)) valid = false;
-        timeline.Mouse(message, valid ? client : null, rect.Width, rect.Height, delta, _clock.ElapsedMilliseconds);
+        timeline.Mouse(message, valid ? client : null, rect.Width, rect.Height, delta, _clock.ElapsedMilliseconds, stationaryOnly);
     }
 
     private IntPtr KeyboardCallback(int code, IntPtr wParam, IntPtr lParam)
@@ -304,6 +346,7 @@ public sealed class RecorderService : IDisposable
 
     private void RemoveHooks()
     {
+        StopDragSampler();
         if (_mouseHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_mouseHook);
         if (_keyboardHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_keyboardHook);
         if (_foregroundHook != IntPtr.Zero) UnhookWinEvent(_foregroundHook);

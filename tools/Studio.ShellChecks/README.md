@@ -15,6 +15,8 @@ $checks = '.\tools\Studio.ShellChecks\bin\Release\net8.0-windows\Studio.ShellChe
 
 No arguments, `--headless` and `--self-test` all run the same checks. They cover argument handling, process and command restrictions, expected check results, fake monitor coordinates, clipped or overlapping controls, and compressed and uncompressed bundle entries. No desktop or installed Studio is required. The success marker is `SHELL_CHECKS_SELF_TEST_OK`.
 
+Offline assertions also cover the curve editor's opt-in flag, owner and provider identity, modal command restrictions, X/Y readout and expected script. These tests do not instantiate WPF controls. A live pass is required to exercise WPF binding and UI Automation providers.
+
 ## Inspect a release without starting it
 
 Copy the 64-digit SHA-256 **of the extracted executable** from a trusted build record. A ZIP digest covers a different file. Use an absolute path on a fixed local drive without directory links.
@@ -49,6 +51,29 @@ The first process loads a new two-step Steam project, checks that it is clean an
 | Validation | A zero repeat count blocks Check. Restoring a valid count re-enables it. Invalid script text blocks editing commands. Restoring the last valid script preserves all three steps. |
 | Client bounds | Check rejects x=800 and accepts x=799 on an 800 × 450 reference client. A successful Check must explicitly report unchecked live coordinates and no input sent. |
 | Document integrity | The edited copy shows the dirty marker. The original fixture remains byte-for-byte unchanged after each process exits. |
+
+## Optional drag curve editor check
+
+Add `--curve` to the live command to open the owned action editor twice per language. Run this option in an idle local desktop session. The checker never requests keyboard focus. Windows or WPF may still activate a modal dialog when Studio opens it. A plain `--live` pass never opens this editor. Inspection and headless checks reject `--curve`.
+
+```powershell
+& $checks --live --curve --exe $studio --sha256 $trustedExeHash --language both
+if ($LASTEXITCODE -ne 0) { throw 'Studio curve editor checks failed' }
+```
+
+The checker replaces the temporary workflow with a single marked drag. It selects only that row and opens the application’s Edit command. It accepts an `ActionEditorDialog` only if the original preview is its direct native owner, the native and UI Automation PIDs still match the retained child, the window provider reports the same handle and the editor is modal. The preview must be disabled while the editor is open. Unexpected windows are never dismissed. The normal timeout is 100 seconds per preview. The opt-in editing pass allows 180 seconds.
+
+The dialog must expose the endpoint and duration fields as `DragStartX`, `DragStartY`, `DragEndX`, `DragEndY` and `DragDuration`. The main edit command uses `EditStepButton`. The dialog's point and dismissal commands use `SetPointButton`, `RemovePoint`, `SaveButton` and `CancelButton`. The script checks exercise the following behavior.
+
+1. Change all four endpoint fields and the duration through ValuePattern. Verify the slider range, both endpoints, midpoint and X/Y readouts before saving.
+2. Add points out of order, replace a point at the same time, remove a temporary point and verify the interpolated position.
+3. Reject a point at button-up. Shorten the duration to the final waypoint, check the localized error and disabled slider, then restore the valid duration.
+4. Save the action into the temporary editor. Require exactly two `# DRAG_POINT` directives in increasing order at 200 and 600 ms, the original row marker and `DRAG 40 60 360 300 800`. Undo and redo must restore the complete scripts.
+5. Reopen the action, change an endpoint and add a third point, then cancel. The saved script must be unchanged and the workflow must pass offline preflight.
+
+The final curve marker is `PASS <language> curve survived action save, undo, redo, cancel and offline preflight without sending input`. The action's Save button only updates the in-memory workflow. The checker cannot invoke project Save, Save As or a file picker. Package inspection alone does not establish the presence of the modal automation IDs.
+
+## Isolation and limitations
 
 The harness creates only synthetic fixtures. All automation starts from the retained child process's main HWND. It sends no keystrokes or pointer events and never selects a user window, calls a focus API, reads the desktop automation tree, accesses the clipboard, captures screenshots, navigates a native file dialog or opens a game. It does not install hooks, alter real Studio settings or contact a remote service. The .NET runtime can populate its normal local single-file extraction cache.
 

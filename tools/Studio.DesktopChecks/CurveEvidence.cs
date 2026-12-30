@@ -62,7 +62,7 @@ internal static class CurveEvidence
             "Each intermediate point requires one uninterrupted left-button hold.");
         var zero = pointer[0].At;
         return VerifyRoute(pointer.Select(e => new Sample(e.X, e.Y, e.At - zero)).ToArray(),
-            edges[2].At - zero, edges[3].At - zero, replay ? 115 : 325, recorded: false);
+            edges[2].At - zero, edges[3].At - zero, replay ? 370 : 325, recorded: false);
     }
 
     internal static string VerifyRecorded(DragAction drag)
@@ -72,7 +72,7 @@ internal static class CurveEvidence
         var samples = new List<Sample> { new(drag.StartX, drag.StartY, 0) };
         samples.AddRange(drag.Waypoints!.Select(p => new Sample(p.ClientX, p.ClientY, p.AtMilliseconds)));
         samples.Add(new(drag.EndX, drag.EndY, drag.Milliseconds));
-        return VerifyRoute(samples, drag.KeyChanges![0].AtMilliseconds, drag.KeyChanges[1].AtMilliseconds, 115, recorded: true);
+        return VerifyRoute(samples, drag.KeyChanges![0].AtMilliseconds, drag.KeyChanges[1].AtMilliseconds, 395, recorded: true);
     }
 
     private static string VerifyRoute(IReadOnlyList<Sample> samples, long added, long removed, int minHold, bool recorded)
@@ -95,7 +95,7 @@ internal static class CurveEvidence
                 var next = samples[index];
                 Require(next.Time >= last.Time && (!recorded || next.Time > last.Time) &&
                     Between(next.X, last.X, destination.X) && Between(next.Y, last.Y, destination.Y),
-                    $"The timed drag jumped, reversed or cut across leg {target}.");
+                    $"The timed drag jumped, reversed or cut across leg {target} at {last.Time}..{next.Time} ms (recorded={recorded}).");
                 last = next;
             }
             var arrival = last.Time;

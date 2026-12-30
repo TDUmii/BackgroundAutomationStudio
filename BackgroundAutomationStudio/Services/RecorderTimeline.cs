@@ -100,7 +100,8 @@ internal sealed class RecorderTimeline
         _keyboard.Handle(vk, down, ActiveTime(elapsed), translate);
     }
 
-    public void Mouse(int message, POINT? client, int width, int height, int wheelDelta, long elapsed)
+    public void Mouse(int message, POINT? client, int width, int height, int wheelDelta, long elapsed,
+        bool stationaryOnly = false)
     {
         if (_finished || Full || !Focused) return;
         if (_dragPath != null && _press is { } origin &&
@@ -143,11 +144,12 @@ internal sealed class RecorderTimeline
             case NativeMethods.WmMouseMove:
                 if (_dragPath != null && _press is { } anchor)
                 {
+                    if (stationaryOnly && !_dragPath.CanSampleDwell(now - anchor.At, mapped)) break;
                     if (!_dragPath.Sample(now - anchor.At, mapped, anchor.MovedBeyond(sample, _metrics.DragX, _metrics.DragY)))
                         StopPathAtLimit();
                     break;
                 }
-                if (!IncludeMoves || _press != null ||
+                if (stationaryOnly || !IncludeMoves || _press != null ||
                     !RecorderService.ShouldCapturePointerMove(_lastMoveAt, _lastMove, now, mapped)) return;
                 if (_click is { } click && now - click.At <= _metrics.DoubleClickTime &&
                     !click.MovedBeyond(sample, _metrics.DoubleClickX, _metrics.DoubleClickY)) return;
