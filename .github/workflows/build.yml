@@ -20,6 +20,14 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - name: Verify .NET SDK for the application and package verifier
+        run: |
+          $sdk = dotnet --version
+          Write-Host "Selected .NET SDK $sdk"
+          if ($LASTEXITCODE -ne 0 -or $sdk -notmatch '^8\.0\.') {
+            throw 'This build requires the .NET 8 SDK, including its matching HostModel assembly.'
+          }
+
       - name: Restore
         run: dotnet restore .\BackgroundAutomationStudio.sln
 
