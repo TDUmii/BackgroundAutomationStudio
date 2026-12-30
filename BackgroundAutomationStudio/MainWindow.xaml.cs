@@ -8,6 +8,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using BackgroundAutomationStudio.Infrastructure;
 using BackgroundAutomationStudio.Models;
 using BackgroundAutomationStudio.Services;
 using BackgroundAutomationStudio.ViewModels;
@@ -21,8 +22,9 @@ public partial class MainWindow : Window
     private readonly GlobalHotkeyService _runHotkey = new(0xB451);
     private readonly GlobalHotkeyService _pauseHotkey = new(0xB452);
     private readonly GlobalHotkeyService _recordHotkey = new(0xB453);
-    private AutomationAction? _dragSource;
-    private Point _dragStart; private bool _allowClose; private bool _closePromptInProgress;
+    private (UIElement Owner, Point Start, AutomationAction? Row, string? Block)? _dragPress;
+    private WorkflowDrag? _workflowDrag;
+    private bool _allowClose; private bool _closePromptInProgress;
     private IInputElement? _functionPanelOpener;
     private Border? _blockPalette;
     private bool _blockPaletteVisible;
@@ -31,6 +33,12 @@ public partial class MainWindow : Window
     {
         _settings = settings;
         InitializeComponent();
+        PreviewMouseLeftButtonUp += (_, _) => _dragPress = null;
+        LostMouseCapture += (_, e) =>
+        {
+            if (ReferenceEquals(_dragPress?.Owner, e.OriginalSource)) _dragPress = null;
+        };
+        Deactivated += (_, _) => _dragPress = null;
         Width = Math.Max(MinWidth, Math.Min(Width, SystemParameters.WorkArea.Width));
         Height = Math.Max(MinHeight, Math.Min(Height, SystemParameters.WorkArea.Height));
         DataContext = viewModel;
@@ -168,7 +176,7 @@ public partial class MainWindow : Window
             }
             var button = new Button { Tag = block.Item1, Content = LocalizationService.Get(block.Item1), Command = viewModel.AddActionCommand, CommandParameter = block.Item1, Background = (Brush)new BrushConverter().ConvertFromString(block.Item3)!, Foreground = Brushes.White, BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 7, 8, 7), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand, ToolTip = LocalizationService.Language == "vi" ? "Kéo vào quy trình hoặc nhấp để thêm" : "Drag into the workflow or click to add" };
             button.PreviewMouseLeftButtonDown += PaletteBlock_PreviewMouseLeftButtonDown;
-            button.MouseMove += PaletteBlock_MouseMove;
+            button.PreviewMouseMove += WorkflowList_MouseMove;
             stack.Children.Add(button);
         }
         var scroller = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -197,13 +205,8 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(BlocksButton, LocalizationService.Get(textKey));
     }
 
-    private void PaletteBlock_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) => _dragStart = e.GetPosition(null);
-    private void PaletteBlock_MouseMove(object sender, MouseEventArgs e)
-    {
-        var point = e.GetPosition(null);
-        if (sender is not Button { Tag: string type } || e.LeftButton != MouseButtonState.Pressed || Math.Abs(point.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(point.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-        DragDrop.DoDragDrop((Button)sender, $"ActionType:{type}", DragDropEffects.Copy);
-    }
+    private void PaletteBlock_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) =>
+        _dragPress = sender is Button { Tag: string type } button ? (button, e.GetPosition(this), null, type) : null;
 
     private void AddColorActionsToMenu(MainViewModel viewModel)
     {
@@ -400,21 +403,34 @@ public partial class MainWindow : Window
     private void WorkflowList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         var source = (DependencyObject)e.OriginalSource;
-        _dragSource = FindAncestor<ButtonBase>(source) == null
-            ? FindAncestor<ListBoxItem>(source)?.DataContext as AutomationAction : null;
-        _dragStart = e.GetPosition(null);
+        _dragPress = WorkflowRowForDrag(source) is { } row
+            ? (WorkflowList, e.GetPosition(this), row, null) : null;
     }
+
+    internal static AutomationAction? WorkflowRowForDrag(DependencyObject source) =>
+        FindAncestor<ButtonBase>(source) == null
+            ? FindAncestor<ListBoxItem>(source)?.DataContext as AutomationAction : null;
 
     private void WorkflowList_MouseMove(object sender, MouseEventArgs e)
     {
-        if (e.LeftButton != MouseButtonState.Pressed) { _dragSource = null; return; }
-        if (_dragSource == null || DataContext is not MainViewModel { CanEditWorkflow: true }) return;
-        var point = e.GetPosition(null);
-        if (Math.Abs(point.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
-            Math.Abs(point.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-        var action = _dragSource;
-        _dragSource = null;
-        DragDrop.DoDragDrop(WorkflowList, action, DragDropEffects.Move);
+        if (_dragPress is not { } press || !ReferenceEquals(press.Owner, sender)) return;
+        if (e.LeftButton != MouseButtonState.Pressed || !press.Owner.IsMouseCaptureWithin ||
+            _workflowDrag != null || DataContext is not MainViewModel vm)
+        {
+            _dragPress = null;
+            return;
+        }
+        var point = e.GetPosition(this);
+        if (Math.Abs(point.X - press.Start.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(point.Y - press.Start.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        _dragPress = null;
+        using var drag = WorkflowDrag.Start(vm, press.Row, press.Block);
+        if (drag == null) return;
+        e.Handled = true;
+        press.Owner.ReleaseMouseCapture();
+        _workflowDrag = drag;
+        try { DragDrop.DoDragDrop(press.Owner, drag.Data, drag.Effect); }
+        finally { _workflowDrag = null; }
     }
 
     private string? DraggedProject(DragEventArgs e)
@@ -445,15 +461,24 @@ public partial class MainWindow : Window
         if (path != null && DataContext is MainViewModel vm) await vm.OpenAsync(path);
     }
 
+    private void WorkflowList_DragOver(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        e.Effects = _workflowDrag != null && DataContext is MainViewModel vm &&
+            FindAncestor<ScrollBar>((DependencyObject)e.OriginalSource) == null
+            ? _workflowDrag.Accept(vm, e.Data, e.AllowedEffects) : DragDropEffects.None;
+    }
+
     private void WorkflowList_Drop(object sender, DragEventArgs e)
     {
-        if (DataContext is not MainViewModel { CanEditWorkflow: true } vm) return;
-        var targetItem = FindAncestor<ListBoxItem>((DependencyObject)e.OriginalSource);
-        var targetIndex = targetItem?.DataContext is AutomationAction target ? vm.Actions.IndexOf(target) : vm.Actions.Count;
-        if (e.Data.GetData(typeof(AutomationAction)) is AutomationAction source)
-            vm.MoveAction(vm.Actions.IndexOf(source), Math.Clamp(targetIndex, 0, Math.Max(0, vm.Actions.Count - 1)));
-        else if (e.Data.GetData(DataFormats.StringFormat) is string data && data.StartsWith("ActionType:", StringComparison.Ordinal))
-            vm.AddActionAt(data[11..], targetIndex);
+        e.Handled = true;
+        e.Effects = DragDropEffects.None;
+        if (_workflowDrag == null || DataContext is not MainViewModel vm) return;
+        var source = (DependencyObject)e.OriginalSource;
+        if (FindAncestor<ScrollBar>(source) != null) return;
+        var item = FindAncestor<ListBoxItem>(source);
+        if (item != null && item.DataContext is not AutomationAction) return;
+        e.Effects = _workflowDrag.Drop(vm, e.Data, e.AllowedEffects, item?.DataContext as AutomationAction);
     }
 
     private void WorkflowList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -599,5 +624,13 @@ public partial class MainWindow : Window
         _pauseHotkey.Dispose();
         _recordHotkey.Dispose();
     }
-    private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject { while (current is not null) { if (current is T found) return found; current = VisualTreeHelper.GetParent(current); } return null; }
+    private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject
+    {
+        while (current is not null)
+        {
+            if (current is T found) return found;
+            current = current is FrameworkContentElement content ? content.Parent : VisualTreeHelper.GetParent(current);
+        }
+        return null;
+    }
 }

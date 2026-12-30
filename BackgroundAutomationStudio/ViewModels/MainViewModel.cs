@@ -212,13 +212,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void AddActionAt(string type, int insertionIndex)
     {
-        if (!CanEditWorkflow) return;
-        var count = Actions.Count;
-        AddAction(type, null);
-        if (Actions.Count == count) return;
-        var addedIndex = Actions.Count - 1;
-        var targetIndex = Math.Clamp(insertionIndex, 0, addedIndex);
-        if (addedIndex != targetIndex) MoveAction(addedIndex, targetIndex);
+        if (CanEditWorkflow) AddAction(type, null, insertionIndex);
     }
 
     public void ToggleRunFromHotkey()
@@ -434,7 +428,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Report(IsPaused ? L("Paused", "Đang tạm dừng") : L("Resumed", "Đã tiếp tục"));
     }
 
-    private void AddAction(string type, bool? above)
+    private void AddAction(string type, bool? above, int? insertionIndex = null)
     {
         AutomationAction action = type switch { "Click" => new ClickAction(), "RightClick" => new RightClickAction(), "DoubleClick" => new DoubleClickAction(), "Drag" => new BackgroundAutomationStudio.Models.DragAction(), "Scroll" => new ScrollAction(), "MovePointer" => new MovePointerAction(), "WaitForImage" => new WaitForImageAction(), "ClickImage" => new ClickImageAction(), "WaitForColor" => new WaitForColorAction(), "ClickColor" => new ClickColorAction(), "CallFunction" => new CallFunctionAction(), "TypeText" => new TypeTextAction(), "KeyPress" => new KeyPressAction(), "KeyHold" => new KeyHoldAction(), _ => new WaitAction() };
         if (action is CallFunctionAction && Functions.Count == 0)
@@ -445,7 +439,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
         var edited = _dialogs.EditAction(action, IsPreview ? null : Project.Target, Functions, true); if (edited is null) return;
-        var index = above is null || SelectedAction is null ? Actions.Count : Actions.IndexOf(SelectedAction) + (above.Value ? 0 : 1); Actions.Insert(index, edited); SelectedAction = edited;
+        var index = insertionIndex ?? (above is null || SelectedAction is null
+            ? Actions.Count : Actions.IndexOf(SelectedAction) + (above.Value ? 0 : 1));
+        // A palette drop should create one collection change and one undo entry.
+        Actions.Insert(Math.Clamp(index, 0, Actions.Count), edited);
+        SelectedAction = edited;
     }
 
     private void EditSelected()
@@ -569,12 +567,57 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     private void DuplicateSelected() { if (SelectedAction is null) return; var clone = SelectedAction.Clone(); var index = Actions.IndexOf(SelectedAction) + 1; Actions.Insert(index, clone); SelectedAction = clone; }
-    private void CopySelected() { if (SelectedAction is null) return; _actionClipboard = SelectedAction.Clone(); StatusText = LocalizationService.Language == "vi" ? "Đã sao chép thao tác" : "Action copied"; RaiseCommandStates(); }
-    private void CutSelected() { if (SelectedAction is null) return; CopySelected(); DeleteSelected(); StatusText = LocalizationService.Language == "vi" ? "Đã cắt thao tác - nhấn Ctrl+V để dán" : "Action cut - press Ctrl+V to paste"; }
+    private bool CopySelected()
+    {
+        if (SelectedAction is null) return false;
+        var copy = SelectedAction.Clone();
+        if (copy is CallFunctionAction call)
+        {
+            // A DSL call may only have a name. Pin the current definition before the
+            // user can rename it, delete it or give the old name to a different function.
+            var definition = new WorkflowFunctionCatalog(Functions).Resolve(call);
+            if (definition == null)
+            {
+                _actionClipboard = null;
+                RaiseCommandStates();
+                StatusText = L("Select an existing function before copying this call.",
+                    "Hãy chọn một hàm đang có trước khi sao chép lệnh gọi này.");
+                return false;
+            }
+            call.FunctionId = definition.Id;
+            call.FunctionName = definition.Name;
+            call.AvailableFunctions = [];
+        }
+        _actionClipboard = copy;
+        StatusText = L("Action copied", "Đã sao chép thao tác");
+        RaiseCommandStates();
+        return true;
+    }
+
+    private void CutSelected()
+    {
+        if (!CopySelected()) return;
+        DeleteSelected();
+        StatusText = L("Action cut - press Ctrl+V to paste", "Đã cắt thao tác - nhấn Ctrl+V để dán");
+    }
+
     private void PasteAfterSelected()
     {
         if (_actionClipboard is null) return;
         var pasted = _actionClipboard.Clone();
+        if (pasted is CallFunctionAction call)
+        {
+            // Never fall back to a reused name. Undo may restore the original ID,
+            // so keep the clipboard even if this individual paste cannot proceed.
+            var definition = Functions.FirstOrDefault(item => item.Id == call.FunctionId);
+            if (definition == null)
+            {
+                StatusText = L("The copied function was deleted. Restore it or copy another call.",
+                    "Hàm đã sao chép đã bị xóa. Hãy khôi phục hàm hoặc sao chép lệnh gọi khác.");
+                return;
+            }
+            call.FunctionName = definition.Name;
+        }
         var index = SelectedAction is null ? Actions.Count : Actions.IndexOf(SelectedAction) + 1;
         Actions.Insert(index, pasted); SelectedAction = pasted;
         StatusText = LocalizationService.Language == "vi" ? "Đã dán thao tác" : "Action pasted";

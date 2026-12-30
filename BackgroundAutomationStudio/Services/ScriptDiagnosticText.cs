@@ -71,7 +71,7 @@ internal static class ScriptDiagnosticText
             ScriptIssue.FunctionQuotes => ("Function name must be enclosed in double quotes", "Đặt tên hàm sau CALL trong dấu ngoặc kép"),
             ScriptIssue.FunctionRequired => ("Function name is required", "Tên hàm không được để trống"),
             ScriptIssue.IncompleteEscape => ("Text ends with an incomplete escape sequence", "Thiếu ký tự sau dấu gạch chéo ngược ở cuối chuỗi"),
-            ScriptIssue.UnknownEscape => ("Unsupported escape sequence", @"Cách viết ký tự đặc biệt không hợp lệ. Dùng \\, \"", \n, \r hoặc \t"),
+            ScriptIssue.UnknownEscape => ("Unsupported escape sequence", @"Cách viết ký tự đặc biệt không hợp lệ. Dùng \\, \"", \n, \r, \t, \f, \u0085, \u2028 hoặc \u2029"),
             ScriptIssue.ImageNameEscape => ("Unsupported escape sequence in the image template name", @"Tên ảnh mẫu có ký tự đặc biệt không hợp lệ. Dùng \\ cho dấu gạch chéo ngược"),
             ScriptIssue.WaitImageArguments => ("Expected similarity, timeout, poll interval, APPEAR or DISAPPEAR, region X/Y/width/height, template name, and PNG data",
                 "Cần độ khớp, thời gian chờ, chu kỳ quét, APPEAR hoặc DISAPPEAR, vùng X Y W H, tên ảnh trong ngoặc kép và PNG Base64"),

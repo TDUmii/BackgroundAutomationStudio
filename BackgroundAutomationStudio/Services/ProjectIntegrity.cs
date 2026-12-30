@@ -121,6 +121,10 @@ internal static class ProjectIntegrity
             project.Functions ??= [];
             foreach (var function in project.Functions)
                 if (function != null) function.Actions ??= [];
+            // Legacy count-only files can omit the mode and rely on the one-run default.
+            // An explicit schedule must include its own active field at the root, before
+            // the model's defaults or compatibility normalization can mask a missing value.
+            if (names.Contains(nameof(project.RepeatMode))) ValidateActiveSchedule(project, names);
             Validate(project, token);
             Normalize(project);
             token.ThrowIfCancellationRequested();
@@ -158,6 +162,7 @@ internal static class ProjectIntegrity
             throw Invalid("Missing workflow or too many functions.", "Thiếu quy trình hoặc dự án có quá nhiều hàm.");
         if (forSaving)
         {
+            ValidateActiveSchedule(project);
             try { _ = new WorkflowFunctionCatalog(project.Functions); }
             catch (InvalidOperationException error) { throw new InvalidDataException(error.Message, error); }
         }
@@ -244,6 +249,28 @@ internal static class ProjectIntegrity
         }
     }
 
+    private static bool ValidStopTime(string? value) =>
+        TimeSpan.TryParseExact(value, [@"h\:mm", @"hh\:mm"], CultureInfo.InvariantCulture, out var time) &&
+        time >= TimeSpan.Zero && time < TimeSpan.FromDays(1);
+
+    private static void ValidateActiveSchedule(AutomationProject project, IReadOnlySet<string>? fields = null)
+    {
+        bool Missing(string field) => fields != null && !fields.Contains(field);
+        switch (project.RepeatMode)
+        {
+            case RepeatModes.Count when Missing(nameof(project.RepeatCount)) || project.RepeatCount is < 1 or > 1_000_000:
+                throw Invalid("A count schedule needs 1 to 1,000,000 runs.",
+                    "Lịch lặp theo số lần cần từ 1 đến 1.000.000 lượt chạy.");
+            case RepeatModes.Duration when Missing(nameof(project.RepeatDurationMinutes)) ||
+                                           project.RepeatDurationMinutes is < 1 or > 10_080:
+                throw Invalid("A duration schedule needs 1 to 10,080 whole minutes.",
+                    "Lịch lặp theo thời lượng cần từ 1 đến 10.080 phút nguyên.");
+            case RepeatModes.UntilTime when Missing(nameof(project.StopAtTime)) || !ValidStopTime(project.StopAtTime):
+                throw Invalid("A timed stop needs an explicit time between 00:00 and 23:59.",
+                    "Lịch chạy đến giờ cần ghi rõ giờ dừng từ 00:00 đến 23:59.");
+        }
+    }
+
     private static void Normalize(AutomationProject project)
     {
         if (string.IsNullOrWhiteSpace(project.Name)) project.Name = "Untitled Project";
@@ -288,6 +315,7 @@ internal static class ProjectIntegrity
             function.Name = string.IsNullOrWhiteSpace(function.Name) ? $"Function {i + 1}" : function.Name.Trim();
             if (!names.TryAdd(function.Name, (originalId, function))) throw Invalid("Function names must be unique.", "Tên các hàm phải khác nhau.");
         }
+        var catalog = new WorkflowFunctionCatalog(project.Functions);
         var actionIds = new HashSet<Guid>();
         foreach (var action in project.Actions.Concat(project.Functions.SelectMany(item => item.Actions)))
         {
@@ -296,10 +324,20 @@ internal static class ProjectIntegrity
                 action.Id = Guid.NewGuid();
                 actionIds.Add(action.Id);
             }
-            if (action is not CallFunctionAction call || !duplicateIds.Contains(call.FunctionId)) continue;
-            if (!names.TryGetValue(call.FunctionName, out var match) || match.OriginalId != call.FunctionId)
-                throw Invalid("A CALL has an ambiguous function ID.", "Lệnh CALL tham chiếu đến mã hàm bị trùng.");
-            call.FunctionId = match.Function.Id;
+            if (action is not CallFunctionAction call) continue;
+            if (duplicateIds.Contains(call.FunctionId))
+            {
+                if (!names.TryGetValue(call.FunctionName, out var match) || match.OriginalId != call.FunctionId)
+                    throw Invalid("A CALL has an ambiguous function ID.", "Lệnh CALL tham chiếu đến mã hàm bị trùng.");
+                call.FunctionId = match.Function.Id;
+            }
+            // Playback resolves by ID first. The row label and name-only DSL must
+            // point to that same definition before an unrelated edit reparses it.
+            if (catalog.Resolve(call) is { } definition)
+            {
+                call.FunctionId = definition.Id;
+                call.FunctionName = definition.Name;
+            }
         }
 
         project.MarkerShape = MarkerShapes.Normalize(project.MarkerShape);
@@ -308,8 +346,7 @@ internal static class ProjectIntegrity
         project.RepeatMode = RepeatModes.Normalize(project.RepeatMode);
         project.RepeatCount = Math.Clamp(project.RepeatCount, 1, 1_000_000);
         project.RepeatDurationMinutes = Math.Clamp(project.RepeatDurationMinutes, 1, 10080);
-        if (!TimeSpan.TryParseExact(project.StopAtTime, [@"h\:mm", @"hh\:mm"], CultureInfo.InvariantCulture, out var time) ||
-            time < TimeSpan.Zero || time >= TimeSpan.FromDays(1)) project.StopAtTime = "23:00";
+        if (!ValidStopTime(project.StopAtTime)) project.StopAtTime = "23:00";
     }
 
     private static bool ContainsOnlyHexDigits(this ReadOnlySpan<char> text)

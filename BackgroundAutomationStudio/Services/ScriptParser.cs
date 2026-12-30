@@ -100,15 +100,17 @@ public sealed class ScriptParser
             if (action.DelayBefore > 0) lines.Add($"# DELAY {action.DelayBefore}");
             if (action is KeyHoldAction { ContinueKeys: true }) lines.Add("# CONTINUE_KEYS");
             if (action is GamePointerAction pointer) PointerKeyDirectives.Write(pointer, lines);
-            if (!string.IsNullOrWhiteSpace(action.Note)) lines.Add($"# NOTE {action.Note.Replace('\r', ' ').Replace('\n', ' ')}");
+            // Match EnumerateLines above, including FF, NEL and the Unicode line/paragraph
+            // separators. No fragment of a note or bare token can become another command.
+            if (!string.IsNullOrWhiteSpace(action.Note)) lines.Add($"# NOTE {action.Note.ReplaceLineEndings(" ")}");
             var line = action switch
             {
                 ClickAction a => $"CLICK {a.ClientX} {a.ClientY}",
                 RightClickAction a => $"RIGHT_CLICK {a.ClientX} {a.ClientY}",
                 DoubleClickAction a => $"DOUBLE_CLICK {a.ClientX} {a.ClientY}",
                 TypeTextAction a => $"TYPE \"{Escape(a.Text)}\"",
-                KeyPressAction a => $"KEY {a.KeyName.ToUpperInvariant()}",
-                KeyHoldAction a => $"HOLD {a.KeyName.ToUpperInvariant()} {a.Milliseconds}",
+                KeyPressAction a => $"KEY {a.KeyName.ReplaceLineEndings(" ").ToUpperInvariant()}",
+                KeyHoldAction a => $"HOLD {a.KeyName.ReplaceLineEndings(" ").ToUpperInvariant()} {a.Milliseconds}",
                 DragAction a => $"DRAG {a.StartX} {a.StartY} {a.EndX} {a.EndY} {a.Milliseconds}",
                 ScrollAction a => $"SCROLL {a.ClientX} {a.ClientY} {a.Delta}",
                 MovePointerAction a => $"MOVE {a.ClientX} {a.ClientY}",
@@ -116,8 +118,8 @@ public sealed class ScriptParser
                 WaitAction a => $"WAIT {a.Milliseconds}",
                 WaitForImageAction a => $"WAIT_IMAGE {a.SimilarityPercent} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.WaitForDisappear ? "DISAPPEAR" : "APPEAR")} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight}{WaitKeys(a)} \"{Escape(a.TemplateName)}\" {Convert.ToBase64String(a.TemplatePng)}",
                 ClickImageAction a => $"CLICK_IMAGE {a.SimilarityPercent} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.RightClick ? "RIGHT" : "LEFT")} {a.OffsetX} {a.OffsetY} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight} \"{Escape(a.TemplateName)}\" {Convert.ToBase64String(a.TemplatePng)}",
-                WaitForColorAction a => $"WAIT_COLOR {a.ColorHex} {a.Tolerance} {a.MinimumPixels} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.WaitForDisappear ? "DISAPPEAR" : "APPEAR")} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight}{WaitKeys(a)}",
-                ClickColorAction a => $"CLICK_COLOR {a.ColorHex} {a.Tolerance} {a.MinimumPixels} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.RightClick ? "RIGHT" : "LEFT")} {a.OffsetX} {a.OffsetY} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight}",
+                WaitForColorAction a => $"WAIT_COLOR {a.ColorHex.ReplaceLineEndings(" ")} {a.Tolerance} {a.MinimumPixels} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.WaitForDisappear ? "DISAPPEAR" : "APPEAR")} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight}{WaitKeys(a)}",
+                ClickColorAction a => $"CLICK_COLOR {a.ColorHex.ReplaceLineEndings(" ")} {a.Tolerance} {a.MinimumPixels} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.RightClick ? "RIGHT" : "LEFT")} {a.OffsetX} {a.OffsetY} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight}",
                 _ => throw new InvalidOperationException(LocalizationService.Language == "vi"
                     ? $"Chưa hỗ trợ thao tác {action.GetType().Name}." : $"Unsupported action {action.GetType().Name}.")
             };
@@ -133,7 +135,9 @@ public sealed class ScriptParser
         return $" HOLD {KeyNames.NormalizeChord(chord)}";
     }
 
-    private static string Escape(string text) => text.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
+    private static string Escape(string text) => text.Replace("\\", "\\\\").Replace("\"", "\\\"")
+        .Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t").Replace("\f", "\\f")
+        .Replace("\u0085", "\\u0085").Replace("\u2028", "\\u2028").Replace("\u2029", "\\u2029");
 
     /// <summary>Token positions refer to the original source, not normalized whitespace or decoded strings.</summary>
     private readonly record struct Field(int Start, int Length);
@@ -335,7 +339,8 @@ public sealed class ScriptParser
                 }
                 char? escaped = text[_cursor++] switch
                 {
-                    '\\' => '\\', '"' => '"', 'n' => '\n', 'r' => '\r', 't' => '\t', _ => null
+                    '\\' => '\\', '"' => '"', 'n' => '\n', 'r' => '\r', 't' => '\t',
+                    'f' => '\f', 'u' => ReadLineSeparator(), _ => null
                 };
                 if (!escaped.HasValue)
                 {
@@ -347,6 +352,19 @@ public sealed class ScriptParser
             }
             Fail(syntax, _cursor);
             return false;
+        }
+
+        // Only decode the additional separators written by Escape. Do not reinterpret
+        // unrelated text such as an unsupported Unicode escape in a hand-edited script.
+        private char? ReadLineSeparator()
+        {
+            if (text.Length - _cursor < 4) return null;
+            char? separator = text.Slice(_cursor, 4) switch
+            {
+                "0085" => '\u0085', "2028" => '\u2028', "2029" => '\u2029', _ => null
+            };
+            if (separator.HasValue) _cursor += 4;
+            return separator;
         }
 
         private AutomationAction? Image(bool click)
