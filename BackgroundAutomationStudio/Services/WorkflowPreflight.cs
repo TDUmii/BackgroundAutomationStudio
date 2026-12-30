@@ -7,7 +7,8 @@ internal static class WorkflowPreflight
 {
     // Preflight runs before launch and before the first key. Check every step, including function bodies.
     internal static void Validate(IReadOnlyList<AutomationAction> steps, WindowTarget? target,
-        (int Width, int Height)? liveSize, CancellationToken token = default, string? playbackMode = null)
+        (int Width, int Height)? liveSize, CancellationToken token = default, string? playbackMode = null,
+        StudioShortcuts? registeredShortcuts = null)
     {
         if (steps.Count == 0) throw new InvalidOperationException(L("Enable at least one step.", "Hãy bật ít nhất một bước."));
         var inspected = new HashSet<AutomationAction>(ReferenceEqualityComparer.Instance);
@@ -22,6 +23,7 @@ internal static class WorkflowPreflight
                 if (source is KeyPressAction press) GameInputDispatcher.ResolveChord(press.KeyName);
                 if (source is GamePointerAction gesture) PointerKeyRules.Validate(gesture, token, playbackMode);
                 if (source is IVisualKeyWait) VisualKeyWait.Validate(source, playbackMode);
+                if (playbackMode == PlaybackModes.GameForeground) registeredShortcuts?.ValidateForeground(source, token);
                 if (source is ImageScanAction image)
                 {
                     CheckRegion(image.RegionX, image.RegionY, image.RegionWidth, image.RegionHeight);

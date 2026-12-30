@@ -37,7 +37,8 @@ internal sealed class RecorderTimeline
     internal bool Full { get; private set; }
 
     internal RecorderTimeline(string mode, bool includeMoves, WindowTarget? reference, AppSettings settings,
-        RecorderMetrics metrics, Action<AutomationAction>? onRecorded = null, int maxActions = ProjectIntegrity.MaximumActions)
+        RecorderMetrics metrics, Action<AutomationAction>? onRecorded = null, int maxActions = ProjectIntegrity.MaximumActions,
+        StudioShortcuts? registeredShortcuts = null)
     {
         _game = PlaybackModes.IsGame(mode);
         RecordDragPath = _game && settings.RecordDragPath;
@@ -55,7 +56,7 @@ internal sealed class RecorderTimeline
             throw new InvalidOperationException(LocalizationService.Language == "vi"
                 ? "Hãy chọn lại cửa sổ để ghi nhận kích thước gốc trước khi ghi."
                 : "Reselect the window to capture a valid reference size before recording.");
-        _keyboard = new RecorderKeyboard(_game, settings, (action, start, end) =>
+        _keyboard = new RecorderKeyboard(_game, registeredShortcuts ?? new StudioShortcuts(settings), (action, start, end) =>
         {
             if (_press == null) Commit(action, start, end);
             else if (_duringPress.Count < _maxActions - _steps.Count - _gestureCost) _duringPress.Buffer(action, start, end);

@@ -19,6 +19,7 @@ public sealed partial class MainViewModel
     private long _currentIteration;
     private string _runSummary = string.Empty;
     private bool _lastRunFailed;
+    private bool _showingPause;
     private bool _stopAvailable = true;
     private long _lastProgressAt;
     private readonly Stopwatch _elapsed = new();
@@ -50,6 +51,8 @@ public sealed partial class MainViewModel
     internal void SetShortcutAvailability(bool runAvailable, bool pauseAvailable, bool recordAvailable)
     {
         _stopAvailable = runAvailable;
+        _recorder.RegisteredShortcuts = new StudioShortcuts(_settings?.Current ?? new AppSettings(),
+            runAvailable, pauseAvailable, recordAvailable);
         if (!runAvailable)
             StatusText = L("Run/Stop is unavailable. Pick a free shortcut in Settings before starting.",
                 "Phím Chạy/Dừng đang bận. Hãy đổi phím trong Cài đặt trước khi chạy.");
@@ -73,6 +76,7 @@ public sealed partial class MainViewModel
         _currentStep = 0;
         _currentIteration = 0;
         _lastProgressAt = 0;
+        _showingPause = false;
         LastRunFailed = false;
         OnPropertyChanged(nameof(ActiveStepLabel));
         IsRunning = true;
@@ -211,9 +215,10 @@ public sealed partial class MainViewModel
         (int Width, int Height)? size, CancellationToken token)
     {
         var mode = IsPreview ? Project.GameLock?.Mode : ActiveMode;
+        var shortcuts = IsPreview ? null : _recorder.RegisteredShortcuts;
         if (steps.Count > 1000 || steps.Any(step => step is ImageScanAction))
-            return Task.Run(() => WorkflowPreflight.Validate(steps, target, size, token, mode), token);
-        WorkflowPreflight.Validate(steps, target, size, token, mode);
+            return Task.Run(() => WorkflowPreflight.Validate(steps, target, size, token, mode, shortcuts), token);
+        WorkflowPreflight.Validate(steps, target, size, token, mode, shortcuts);
         return Task.CompletedTask;
     }
 
@@ -240,7 +245,10 @@ public sealed partial class MainViewModel
         if (update.Status is { } status)
         {
             StatusText = status;
-            if (update.Paused) RunSummary = status;
+            // An automatic resume can occur in the middle of the same long
+            // wait. Restore the summary now, even when no new step has started.
+            if (update.Paused || _showingPause && update.Step == 0) RunSummary = status;
+            _showingPause = update.Paused;
         }
     }
 

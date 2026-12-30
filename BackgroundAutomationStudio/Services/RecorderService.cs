@@ -33,6 +33,10 @@ public sealed class RecorderService : IDisposable
     private DispatcherTimer? _dragSampler;
     internal const int DragSampleIntervalMs = 20;
 
+    // Set by Studio after each hotkey registration. The current recording
+    // keeps its own snapshot even if another registration happens later.
+    internal StudioShortcuts RegisteredShortcuts { get; set; } = StudioShortcuts.None;
+
     internal const int PointerMoveSampleMilliseconds = 32;
     internal const int PointerMoveMinimumDistance = 2;
     public bool IsRecording { get; private set; }
@@ -80,7 +84,7 @@ public sealed class RecorderService : IDisposable
         var mode = PlaybackModes.Normalize(_playbackModeProvider?.Invoke() ?? settings.PlaybackMode);
         var path = _recordPointerPathProvider?.Invoke() ?? settings.RecordPointerPath;
         _timeline = new RecorderTimeline(mode, path, reference, settings, RecorderMetrics.Read(),
-            action => ActionRecorded?.Invoke(this, action), Math.Min(maximumSteps, ProjectIntegrity.MaximumActions));
+            action => ActionRecorded?.Invoke(this, action), Math.Min(maximumSteps, ProjectIntegrity.MaximumActions), RegisteredShortcuts);
         try
         {
             var module = NativeMethods.GetModuleHandle(null);

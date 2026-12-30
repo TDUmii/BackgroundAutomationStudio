@@ -423,9 +423,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void TogglePause()
     {
         if (!_runner.IsRunning) return;
-        if (IsPaused) { _runner.Resume(); IsPaused = false; }
-        else { _runner.Pause(); IsPaused = true; }
-        Report(IsPaused ? L("Paused", "Đang tạm dừng") : L("Resumed", "Đã tiếp tục"));
+        if (!IsPaused)
+        {
+            _runner.Pause();
+            IsPaused = true;
+            Report(L("Paused", "Đang tạm dừng"));
+            return;
+        }
+
+        // PauseButtonText tracks the manual gate. Releasing it cannot restore a
+        // minimized window or take focus back from the user's active application.
+        _runner.Resume();
+        IsPaused = false;
+        _showingPause = _runner.IsPaused;
+        Report(!_showingPause ? L("Resumed", "Đã tiếp tục")
+            : ActiveMode == PlaybackModes.GameForeground
+                ? L("Waiting for the game. Return to its window to continue.",
+                    "Đang chờ game. Hãy quay lại cửa sổ game để tiếp tục.")
+                : L("Waiting for the target. Restore its window to continue.",
+                    "Đang chờ cửa sổ đích. Hãy khôi phục cửa sổ để tiếp tục."));
     }
 
     private void AddAction(string type, bool? above, int? insertionIndex = null)

@@ -8,7 +8,7 @@ internal sealed class RecorderKeyboard
 {
     private readonly bool _game;
     private readonly Action<AutomationAction, long, long> _commit;
-    private readonly HashSet<(uint Modifiers, uint Key)> _studioShortcuts = [];
+    private readonly StudioShortcuts _studioShortcuts;
     private readonly Dictionary<int, long> _modifiers = [];
     private readonly HashSet<int> _consumed = [];
     private readonly HashSet<int> _ignoredUntilUp = [];
@@ -23,13 +23,11 @@ internal sealed class RecorderKeyboard
     private bool _previousWasPointer;
     private int[]? _largestChord;
 
-    public RecorderKeyboard(bool game, AppSettings settings, Action<AutomationAction, long, long> commit)
+    public RecorderKeyboard(bool game, StudioShortcuts shortcuts, Action<AutomationAction, long, long> commit)
     {
         _game = game;
         _commit = commit;
-        foreach (var shortcut in new[] { settings.RunHotkey, settings.PauseHotkey, settings.RecordHotkey })
-            if (!string.IsNullOrWhiteSpace(shortcut) && HotkeyParser.TryParse(shortcut, out var flags, out var key))
-                _studioShortcuts.Add((flags & 0xF, key));
+        _studioShortcuts = shortcuts;
     }
 
     public void IgnoreHeldKey(int key) => _ignoredUntilUp.Add(key);
@@ -71,7 +69,7 @@ internal sealed class RecorderKeyboard
         }
 
         var flags = ModifierFlags();
-        if (down && (_studioShortcuts.Contains((flags, (uint)key))
+        if (down && (_studioShortcuts.Contains(flags, (uint)key)
             || ((flags & 1) != 0 && key is 0x09 or 0x1B)
             || ((flags & 2) != 0 && key == 0x1B)))
         {
@@ -115,7 +113,7 @@ internal sealed class RecorderKeyboard
     {
         uint flags = 0;
         foreach (var key in _modifiers.Keys)
-            flags |= KeyNames.MessageKey((ushort)key) switch { 0x12 => 1u, 0x11 => 2u, 0x10 => 4u, _ => 0u };
+            flags |= StudioShortcuts.Modifier((ushort)key);
         return flags;
     }
 
