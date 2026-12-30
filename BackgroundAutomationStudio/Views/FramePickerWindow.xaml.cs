@@ -108,7 +108,7 @@ public partial class FramePickerWindow : Window
             {
                 EmptyText.Text = L("Checking this frame...", "Đang kiểm tra ảnh chụp...");
                 var action = _action.Clone();
-                preview = await Task.Run(() => FramePickerSession.Preview(action, _target, frame), token).WaitAsync(token);
+                preview = await Task.Run(() => FramePickerSession.Preview(action, _target, frame, token), token).WaitAsync(token);
                 token.ThrowIfCancellationRequested();
             }
             PresentFrame(frame, image, preview);

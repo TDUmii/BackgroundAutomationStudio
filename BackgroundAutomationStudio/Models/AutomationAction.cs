@@ -256,13 +256,29 @@ public abstract class ImageScanAction : AutomationAction
     protected string ImageSummary(string behavior) => $"{behavior}  {SimilarityPercent}%  {(UsesFullClient ? "Full client" : $"{RegionWidth} x {RegionHeight} at {RegionX},{RegionY}")}";
 }
 
-public sealed class WaitForImageAction : ImageScanAction
+/// <summary>Only a wait may keep keys down. Click actions must finish matching before input.</summary>
+public interface IVisualKeyWait
+{
+    string? HoldKeys { get; set; }
+    int TimeoutMilliseconds { get; }
+    int PollIntervalMilliseconds { get; }
+    bool WaitForDisappear { get; }
+}
+
+public sealed class WaitForImageAction : ImageScanAction, IVisualKeyWait
 {
     private bool _waitForDisappear;
+    private string? _holdKeys;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HoldKeys
+    {
+        get => _holdKeys;
+        set { if (SetProperty(ref _holdKeys, string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant())) OnPropertyChanged(nameof(Summary)); }
+    }
     public bool WaitForDisappear { get => _waitForDisappear; set { if (SetProperty(ref _waitForDisappear, value)) OnPropertyChanged(nameof(Summary)); } }
     public override string ActionType => "Wait for Image";
-    public override string Summary => ImageSummary(WaitForDisappear ? "Disappear" : "Appear");
-    public override AutomationAction Clone() { var action = new WaitForImageAction { WaitForDisappear = WaitForDisappear }; CopyImageScanTo(action); return action; }
+    public override string Summary => (HoldKeys == null ? "" : $"{HoldKeys}  ·  ") + ImageSummary(WaitForDisappear ? "Disappear" : "Appear");
+    public override AutomationAction Clone() { var action = new WaitForImageAction { WaitForDisappear = WaitForDisappear, HoldKeys = HoldKeys }; CopyImageScanTo(action); return action; }
 }
 
 public sealed class ClickImageAction : ImageScanAction
@@ -351,13 +367,20 @@ public abstract class ColorScanAction : AutomationAction
     }
 }
 
-public sealed class WaitForColorAction : ColorScanAction
+public sealed class WaitForColorAction : ColorScanAction, IVisualKeyWait
 {
     private bool _waitForDisappear;
+    private string? _holdKeys;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HoldKeys
+    {
+        get => _holdKeys;
+        set { if (SetProperty(ref _holdKeys, string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant())) OnPropertyChanged(nameof(Summary)); }
+    }
     public bool WaitForDisappear { get => _waitForDisappear; set { if (SetProperty(ref _waitForDisappear, value)) OnPropertyChanged(nameof(Summary)); } }
     public override string ActionType => "Wait for Color";
-    public override string Summary => ColorSummary(WaitForDisappear ? "Disappear" : "Appear");
-    public override AutomationAction Clone() { var action = new WaitForColorAction { WaitForDisappear = WaitForDisappear }; CopyColorScanTo(action); return action; }
+    public override string Summary => (HoldKeys == null ? "" : $"{HoldKeys}  ·  ") + ColorSummary(WaitForDisappear ? "Disappear" : "Appear");
+    public override AutomationAction Clone() { var action = new WaitForColorAction { WaitForDisappear = WaitForDisappear, HoldKeys = HoldKeys }; CopyColorScanTo(action); return action; }
 }
 
 public sealed class ClickColorAction : ColorScanAction

@@ -44,7 +44,10 @@ internal readonly record struct FrameSelection(POINT Start, POINT End)
         Math.Abs(Start.X - End.X) + 1, Math.Abs(Start.Y - End.Y) + 1);
 }
 
-internal sealed record FramePreview(string Message, bool Satisfied, POINT? Point = null, Int32Rect? Match = null, Int32Rect? Region = null);
+internal sealed record FramePreview(string Message, bool Satisfied, POINT? Point = null, Int32Rect? Match = null, Int32Rect? Region = null)
+{
+    internal MatchObservation? Observation { get; init; }
+}
 
 /// <summary>Selection changes are applied to the editor's working copy only after the user accepts.</summary>
 internal static class FramePickerSession
@@ -160,8 +163,10 @@ internal static class FramePickerSession
             (color.RegionX, color.RegionY, color.RegionWidth, color.RegionHeight) = (rect.X, rect.Y, rect.Width, rect.Height);
     }
 
-    internal static FramePreview Preview(AutomationAction source, WindowTarget target, CapturedClientFrame frame)
+    internal static FramePreview Preview(AutomationAction source, WindowTarget target, CapturedClientFrame frame,
+        CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var action = ClientGeometry.Adapt(source, target, frame.Width, frame.Height);
         if (action is PointerAction point)
         {
@@ -180,18 +185,25 @@ internal static class FramePickerSession
         var match = action switch
         {
             ImageScanAction image => VisualMatchingService.FindInPng(frame.Png, image.TemplatePng, region.X, region.Y, region.Width, region.Height,
-                image.SimilarityPercent / 100d, image.TemplateScaleX, image.TemplateScaleY),
+                image.SimilarityPercent / 100d, image.TemplateScaleX, image.TemplateScaleY, token),
             ColorScanAction color => VisualMatchingService.FindColorInPng(frame.Png, color.ColorHex, color.Tolerance, color.MinimumPixels,
-                region.X, region.Y, region.Width, region.Height),
+                region.X, region.Y, region.Width, region.Height, token),
             _ => throw new InvalidOperationException()
         };
 
+        token.ThrowIfCancellationRequested();
         var disappear = action is WaitForImageAction { WaitForDisappear: true } or WaitForColorAction { WaitForDisappear: true };
-        var result = match.Found
-            ? disappear ? L("Still visible", "Vẫn còn hiển thị") : L("Match found", "Đã tìm thấy")
-            : disappear ? L("Absent in this frame", "Không có trong ảnh này") : L("No match", "Không tìm thấy");
-        if (action is ImageScanAction scan) result += $"   {match.Similarity:P1} / {scan.SimilarityPercent}%";
-        if (!match.Found) return new FramePreview(result, disappear, Region: outline);
+        var result = (match.Found, disappear) switch
+        {
+            (true, true) => L("Still visible", "Vẫn còn hiển thị"),
+            (true, false) => L("Match found", "Đã tìm thấy"),
+            (false, true) => L("Disappearance condition met", "Đã đạt điều kiện biến mất"),
+            _ when match.Observation?.HasCandidate == true => L("Below threshold", "Chưa đạt ngưỡng"),
+            _ => L("No match", "Không tìm thấy")
+        };
+        var evidence = MatchObservation.Describe(match);
+        if (evidence.Length != 0) result += "   " + evidence;
+        if (!match.Found) return new FramePreview(result, disappear, Region: outline) { Observation = match.Observation };
 
         var at = new POINT(match.CenterX, match.CenterY);
         if (action is ClickImageAction or ClickColorAction)
@@ -204,6 +216,6 @@ internal static class FramePickerSession
         Int32Rect? matched = action is ImageScanAction
             ? new Int32Rect(match.CenterX - match.Width / 2, match.CenterY - match.Height / 2, match.Width, match.Height)
             : null;
-        return new FramePreview(result, !disappear, at, matched, outline);
+        return new FramePreview(result, !disappear, at, matched, outline) { Observation = match.Observation };
     }
 }

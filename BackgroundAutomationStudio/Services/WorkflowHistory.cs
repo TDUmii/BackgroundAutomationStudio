@@ -182,7 +182,7 @@ public sealed class WorkflowHistory
     {
         public readonly AutomationAction Value = value;
         public int References;
-        public readonly long Bytes = 192L + 2L * value.Note.Length + (value switch
+        public readonly long Bytes = 192L + 2L * value.Note.Length + 2L * ((value as IVisualKeyWait)?.HoldKeys?.Length ?? 0) + (value switch
         {
             ImageScanAction image => image.TemplatePng.LongLength + 2L * image.TemplateName.Length,
             TypeTextAction text => 2L * text.Text.Length,
@@ -229,8 +229,7 @@ public sealed class WorkflowHistory
 
     private static bool SameMatchBehavior(AutomationAction left, AutomationAction right) => (left, right) switch
     {
-        (WaitForImageAction a, WaitForImageAction b) => a.WaitForDisappear == b.WaitForDisappear,
-        (WaitForColorAction a, WaitForColorAction b) => a.WaitForDisappear == b.WaitForDisappear,
+        (IVisualKeyWait a, IVisualKeyWait b) => a.WaitForDisappear == b.WaitForDisappear && a.HoldKeys == b.HoldKeys,
         (ClickImageAction a, ClickImageAction b) => a.RightClick == b.RightClick && a.OffsetX == b.OffsetX && a.OffsetY == b.OffsetY,
         (ClickColorAction a, ClickColorAction b) => a.RightClick == b.RightClick && a.OffsetX == b.OffsetX && a.OffsetY == b.OffsetY,
         _ => false

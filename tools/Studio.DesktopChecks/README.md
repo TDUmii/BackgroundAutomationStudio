@@ -12,7 +12,7 @@ $checks = '.\artifacts\desktop-checks\bin\Studio.DesktopChecks\release\Studio.De
 & $checks --self-test
 ```
 
-No arguments, `--self-test` and `--headless` have the same effect. The verifier receives synthetic message samples, including intentionally wrong scan codes, missing releases, incorrect characters, swapped coordinates and input on the wrong window. Curve checks also reject a clipped corner, a missing button flag, a short dwell, a mistimed key transition and movement after button-up. This mode creates no windows, registers no hotkeys, sends no input and captures no screen pixels.
+No arguments, `--self-test` and `--headless` have the same effect. The verifier receives synthetic message samples, including intentionally wrong scan codes, missing releases, incorrect characters, swapped coordinates and input on the wrong window. Curve checks also reject a clipped corner, a missing button flag, a short dwell, a mistimed key transition and movement after button-up. Visual wait checks round-trip the test scripts and reject missing prechecks, incorrect physical keyboard state, unexpected receiver messages, late progression and print fallbacks. This mode creates no windows, registers no hotkeys, sends no input and captures no screen pixels.
 
 An exit code of zero and the following marker confirm that the verifier passed.
 
@@ -70,6 +70,32 @@ This mode opens only the owned fixture pair and verifies two covered Windows Gra
 
 ```text
 DESKTOP_CHECKS_OK mode=covered-capture passed=2 elapsed_ms=...
+```
+
+## Wait for a color or image with arrow keys held
+
+This independent opt-in suite sends real **Up + Right** key events in the foreground and then posts the same chord to the fully covered private receiver. No mouse event, recorder hook or game is needed. Leave both keyboard and pointer idle and use the same emergency stop keys as for the standard live checks. The 90-second safety deadline still applies.
+
+```powershell
+& $checks --live --visual-keys
+```
+
+The receiver paints or hides the green patch and multicolor tile only when both arrow downs have arrived. It repaints the initial state on release. The image template is cropped from a real, unobstructed receiver frame. Both game modes run the production script parser, runner, color and image matchers. The live checks verify these outcomes.
+
+| Case | Required evidence |
+| --- | --- |
+| Bound window | A visual workflow aimed at the second, unbound private window is rejected before activation or the first row. |
+| Satisfied waits | Color and image APPEAR and DISAPPEAR each finish on one usable frame, with no key event. |
+| Receiver reaction | Both matchers see an unsatisfied frame before any key is sent. The change to a satisfied frame happens while both arrows are held. Scan codes, reverse-order release, final pixels and progression to a harmless final WAIT must agree. |
+| Physical state | Foreground scans see both arrows physically pressed during the hold. Covered scans see no physical arrow input. The cover keeps foreground focus and the cursor stays fixed. |
+| Timeout | A missing color expires after repeated valid negative frames. A failed capture cannot stand in for this timeout. The receiver releases both arrows and the final WAIT never starts. |
+| Cancellation and pause | The harness withholds the return of a real positive match while cancelling or rapidly pausing and resuming. Both keys must be released before the result is allowed to return. Its late arrival cannot advance the workflow. |
+| Focus and geometry | Foreground focus switches only to the private cover. Windows may deliver the two releases there. Under the cover, Stop and a separate seven-pixel width reduction of the private receiver must each interrupt a pending match without advancing. The receiver is destroyed after the last check. |
+
+Covered checks require actual `Windows.Graphics.Capture` frames and sample both known regions before and after the gesture. The matcher does not expose its backend name per scan. The harness checks that the cover owns both regions and remains foreground, and rejects any receiver `WM_PRINT` or `WM_PRINTCLIENT` request during the case. It also requires a valid match observation from the production matcher for each completed scan. No captured image is written to disk. The owner check does not attempt HWND recycling or transfer a window to a different process.
+
+```text
+DESKTOP_CHECKS_OK mode=visual-keys passed=22 elapsed_ms=...
 ```
 
 ## Exercise the recorder hooks

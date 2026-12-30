@@ -5,7 +5,7 @@ namespace BackgroundAutomationStudio.Services;
 internal enum ScriptIssue
 {
     DuplicateDelay, InvalidDelay, MissingStep, UnknownCommand, PointArguments, XCoordinate, YCoordinate, NegativeMove, NegativePointer,
-    WaitNumber, NegativeWait, KeyRequired, UnsupportedKey, HoldArguments, HoldDuration,
+    WaitNumber, NegativeWait, KeyRequired, UnsupportedKey, HoldArguments, HoldDuration, WaitHoldKeys, WaitHoldTimeout,
     DuplicateContinue, ContinueRequiresHold, ContinueArgument,
     PointerKeys, DuplicatePointerKeys, PointerStepRequired, DragStepRequired, DragKeyTime, DragKeyUnchanged,
     DragPointArguments, DragPointTime, DragPointLimit, DragPointRequired,
@@ -55,6 +55,10 @@ internal static class ScriptDiagnosticText
             ScriptIssue.UnsupportedKey => ($"Unsupported key{detail}", $"Không hỗ trợ phím hoặc tổ hợp{detail}. Ví dụ hợp lệ: W, SHIFT+W"),
             ScriptIssue.HoldArguments => ("Expected a key name and hold duration in milliseconds", "Cần tên phím và thời gian giữ tính bằng mili giây"),
             ScriptIssue.HoldDuration => ("Hold duration must be a positive number", "Thời gian giữ phím phải là số nguyên lớn hơn 0"),
+            ScriptIssue.WaitHoldKeys => ("After HOLD, enter one valid chord such as SHIFT+W",
+                "Sau HOLD, hãy nhập tổ hợp phím hợp lệ, chẳng hạn SHIFT+W"),
+            ScriptIssue.WaitHoldTimeout => ("When holding keys, the timeout must exceed the scan interval",
+                "Khi giữ phím, thời gian chờ phải lớn hơn chu kỳ quét"),
             ScriptIssue.DragArguments => ("Expected start X/Y, end X/Y, and duration", "Cần X, Y đầu, X, Y cuối và thời gian kéo"),
             ScriptIssue.DragNumbers => ("Drag values must be numbers", "Các tọa độ và thời gian kéo phải là số nguyên"),
             ScriptIssue.DragCoordinates => ("Drag coordinates cannot be negative", "Tọa độ kéo không được âm"),

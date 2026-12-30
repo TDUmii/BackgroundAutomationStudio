@@ -41,6 +41,7 @@ internal static class ProjectIntegrity
             var containers = 0;
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var fields = new HashSet<string>?[ProjectService.JsonOptions.MaxDepth + 1];
+            var waits = new WaitFields[fields.Length];
             fields[1] = names;
             var validateRegionValue = false;
             var ticks = 0;
@@ -63,7 +64,9 @@ internal static class ProjectIntegrity
                     var depth = reader.CurrentDepth + 1;
                     if (depth >= fields.Length) throw Invalid("Project nesting is too deep.", "Dự án lồng quá nhiều cấp.");
                     (fields[depth] ??= new(StringComparer.OrdinalIgnoreCase)).Clear();
+                    waits[depth] = default;
                 }
+                else if (reader.TokenType == JsonTokenType.EndObject) waits[reader.CurrentDepth + 1].Validate();
                 else if (reader.TokenType == JsonTokenType.PropertyName)
                 {
                     var keys = fields[reader.CurrentDepth]!;
@@ -72,6 +75,9 @@ internal static class ProjectIntegrity
                     var name = reader.GetString()!;
                     if (!keys.Add(name))
                         throw Invalid("Invalid or duplicate project fields.", "Dự án có trường không hợp lệ hoặc bị trùng.");
+                    if (name == "$type" || name.Equals("timeoutMilliseconds", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("holdKeys", StringComparison.OrdinalIgnoreCase))
+                        waits[reader.CurrentDepth].Observe(name, reader);
                     // Model setters clamp numeric edits for the UI. A negative rectangle in a
                     // project must never be clamped to the full-window sentinel (0, 0).
                     validateRegionValue = name.StartsWith("region", StringComparison.OrdinalIgnoreCase) &&
@@ -143,6 +149,12 @@ internal static class ProjectIntegrity
                 token.ThrowIfCancellationRequested();
                 if (action == null) throw Invalid("The project contains an empty step.", "Dự án có bước bị trống.");
                 payload += action.Note.Length;
+                if (action is IVisualKeyWait { HoldKeys: { } chord })
+                {
+                    try { VisualKeyWait.Validate(action); }
+                    catch (InvalidOperationException error) { throw new InvalidDataException(error.Message, error); }
+                    payload += chord.Length;
+                }
                 if (action is GamePointerAction pointer)
                 {
                     try { PointerKeyRules.Validate(pointer, token); }
@@ -166,6 +178,39 @@ internal static class ProjectIntegrity
                 };
                 if (payload > MaximumFileBytes) throw TooLarge();
             }
+        }
+    }
+
+    // Inspect the three original fields before the model supplies a default or clamps an
+    // edited timeout. Never silently drop a key hold on an unsupported action type.
+    private struct WaitFields
+    {
+        private bool _wait, _keys, _timeout;
+
+        internal void Observe(string name, Utf8JsonReader lookahead)
+        {
+            if (name == "$type")
+                _wait = lookahead.Read() && lookahead.TokenType == JsonTokenType.String &&
+                    (lookahead.ValueTextEquals("waitForColor"u8) || lookahead.ValueTextEquals("waitForImage"u8));
+            else if (name.Equals("timeoutMilliseconds", StringComparison.OrdinalIgnoreCase))
+                _timeout = lookahead.Read() && lookahead.TokenType == JsonTokenType.Number &&
+                    lookahead.TryGetInt32(out var timeout) && timeout is > 0 and <= 3_600_000;
+            else if (name.Equals("holdKeys", StringComparison.OrdinalIgnoreCase) && lookahead.Read() &&
+                lookahead.TokenType != JsonTokenType.Null)
+            {
+                if (lookahead.TokenType != JsonTokenType.String || lookahead.ValueSpan.Length > 6 * PointerKeyRules.MaxChordCharacters)
+                    throw Invalid("Invalid wait keys.", "Tổ hợp phím khi chờ không hợp lệ.");
+                _keys = !string.IsNullOrWhiteSpace(lookahead.GetString());
+            }
+        }
+
+        internal readonly void Validate()
+        {
+            if (!_keys) return;
+            if (!_wait) throw Invalid("Only image and color waits can use holdKeys.",
+                "Chỉ bước chờ ảnh hoặc chờ màu mới được dùng holdKeys.");
+            if (!_timeout) throw Invalid("A wait with held keys needs an explicit timeout from 1 to 3600000 ms.",
+                "Khi giữ phím lúc chờ, hãy ghi rõ thời gian chờ từ 1 đến 3600000 mili giây.");
         }
     }
 

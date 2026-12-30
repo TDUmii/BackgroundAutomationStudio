@@ -197,15 +197,7 @@ public static class GameInputDispatcher
         InputPause pause, Func<bool> ready, Func<CancellationToken, Task> waitUntilReady,
         Action<AutomationAction> reportNext, CancellationToken token, int pressDuration, WindowTarget? reference)
     {
-        (Action Down, Action Up) Bind(HeldGameInput _, ushort key)
-        {
-            // Retain the scan used for each down. The target's keyboard layout may
-            // change before the corresponding up, or even between two segments.
-            var scan = MapScanCode(target, key);
-            var down = KeyboardInput(key, scan, false);
-            var up = KeyboardInput(key, scan, true);
-            return (() => SendChecked(down), () => SendChecked(up));
-        }
+        (Action Down, Action Up) Bind(HeldGameInput _, ushort key) => BindGameKey(target, key);
         GamePointerGesture BindPointer(GamePointerAction row, HeldGameInput held)
         {
             var client = ForegroundClient.Read(target);
@@ -292,7 +284,17 @@ public static class GameInputDispatcher
         KeyNames.TryResolve(keyName, out var keys) ? keys : throw new InvalidOperationException(L(
             $"Unsupported or duplicate key in \"{keyName}\".", $"Tổ hợp \"{keyName}\" có phím không hỗ trợ hoặc bị lặp."));
 
-    private static bool IsDown(ushort key) => (NativeMethods.GetAsyncKeyState(key) & 0x8000) != 0;
+    internal static bool IsDown(ushort key) => (NativeMethods.GetAsyncKeyState(key) & 0x8000) != 0;
+
+    internal static (Action Down, Action Up) BindGameKey(IntPtr target, ushort key)
+    {
+        // Retain the scan used for each down. The target's keyboard layout may
+        // change before the corresponding up, or even between two segments.
+        var scan = MapScanCode(target, key);
+        var down = KeyboardInput(key, scan, false);
+        var up = KeyboardInput(key, scan, true);
+        return (() => SendChecked(down), () => SendChecked(up));
+    }
 
     internal static uint MapScanCode(IntPtr target, ushort key) =>
         MapVirtualKeyEx(key, MapVkToScanEx, NativeMethods.GetKeyboardLayout(NativeMethods.GetWindowThreadProcessId(target, out _)));

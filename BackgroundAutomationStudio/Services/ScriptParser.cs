@@ -114,9 +114,9 @@ public sealed class ScriptParser
                 MovePointerAction a => $"MOVE {a.ClientX} {a.ClientY}",
                 CallFunctionAction a => $"CALL \"{Escape(a.FunctionName)}\"",
                 WaitAction a => $"WAIT {a.Milliseconds}",
-                WaitForImageAction a => $"WAIT_IMAGE {a.SimilarityPercent} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.WaitForDisappear ? "DISAPPEAR" : "APPEAR")} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight} \"{Escape(a.TemplateName)}\" {Convert.ToBase64String(a.TemplatePng)}",
+                WaitForImageAction a => $"WAIT_IMAGE {a.SimilarityPercent} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.WaitForDisappear ? "DISAPPEAR" : "APPEAR")} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight}{WaitKeys(a)} \"{Escape(a.TemplateName)}\" {Convert.ToBase64String(a.TemplatePng)}",
                 ClickImageAction a => $"CLICK_IMAGE {a.SimilarityPercent} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.RightClick ? "RIGHT" : "LEFT")} {a.OffsetX} {a.OffsetY} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight} \"{Escape(a.TemplateName)}\" {Convert.ToBase64String(a.TemplatePng)}",
-                WaitForColorAction a => $"WAIT_COLOR {a.ColorHex} {a.Tolerance} {a.MinimumPixels} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.WaitForDisappear ? "DISAPPEAR" : "APPEAR")} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight}",
+                WaitForColorAction a => $"WAIT_COLOR {a.ColorHex} {a.Tolerance} {a.MinimumPixels} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.WaitForDisappear ? "DISAPPEAR" : "APPEAR")} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight}{WaitKeys(a)}",
                 ClickColorAction a => $"CLICK_COLOR {a.ColorHex} {a.Tolerance} {a.MinimumPixels} {a.TimeoutMilliseconds} {a.PollIntervalMilliseconds} {(a.RightClick ? "RIGHT" : "LEFT")} {a.OffsetX} {a.OffsetY} {a.RegionX} {a.RegionY} {a.RegionWidth} {a.RegionHeight}",
                 _ => throw new InvalidOperationException(LocalizationService.Language == "vi"
                     ? $"Chưa hỗ trợ thao tác {action.GetType().Name}." : $"Unsupported action {action.GetType().Name}.")
@@ -124,6 +124,13 @@ public sealed class ScriptParser
             lines.Add(action.Enabled ? line : $"# DISABLED {line}");
         }
         return string.Join(Environment.NewLine, lines);
+    }
+
+    private static string WaitKeys(AutomationAction action)
+    {
+        if (action is not IVisualKeyWait { HoldKeys: { } chord }) return string.Empty;
+        VisualKeyWait.Validate(action);
+        return $" HOLD {KeyNames.NormalizeChord(chord)}";
     }
 
     private static string Escape(string text) => text.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
@@ -355,6 +362,8 @@ public sealed class ScriptParser
             var offsetY = 0;
             if (click && !Offsets(4, ScriptIssue.ImageOffset, out offsetX, out offsetY)) return null;
             if (!Region(regionStart, true, out var area)) return null;
+            string? keys = null;
+            if (!click && !ReadWaitKeys(true, timeout, poll, out keys)) return null;
             if (!ReadQuoted(syntax, true, out var name)) return null;
             if (_cursor < text.Length && !char.IsWhiteSpace(text[_cursor])) return Fail(syntax, _cursor);
             SkipSpace();
@@ -362,7 +371,7 @@ public sealed class ScriptParser
 
             ImageScanAction action = click
                 ? new ClickImageAction { RightClick = alternate, OffsetX = offsetX, OffsetY = offsetY }
-                : new WaitForImageAction { WaitForDisappear = alternate };
+                : new WaitForImageAction { WaitForDisappear = alternate, HoldKeys = keys };
             action.SimilarityPercent = similarity;
             action.TimeoutMilliseconds = timeout;
             action.PollIntervalMilliseconds = poll;
@@ -409,7 +418,7 @@ public sealed class ScriptParser
         private AutomationAction? Color(bool click)
         {
             var regionStart = click ? 8 : 6;
-            if (!Fields(regionStart + 4, click ? ScriptIssue.ClickColorArguments : ScriptIssue.WaitColorArguments)) return null;
+            if (!Fields(regionStart + 4, click ? ScriptIssue.ClickColorArguments : ScriptIssue.WaitColorArguments, allowTail: !click)) return null;
             if (FieldText(0).Length is not (6 or 7) || !ColorScanAction.TryParseColor(FieldText(0).ToString(), out _, out _, out _))
                 return InvalidField(ScriptIssue.ColorFormat, 0);
             if (!Number(FieldText(1), out var tolerance)) return InvalidField(ScriptIssue.ColorNumbers, 1);
@@ -422,10 +431,12 @@ public sealed class ScriptParser
             var offsetY = 0;
             if (click && !Offsets(6, ScriptIssue.ColorOffset, out offsetX, out offsetY)) return null;
             if (!Region(regionStart, false, out var area)) return null;
+            string? keys = null;
+            if (!click && !ReadWaitKeys(false, timeout, poll, out keys)) return null;
 
             ColorScanAction action = click
                 ? new ClickColorAction { RightClick = alternate, OffsetX = offsetX, OffsetY = offsetY }
-                : new WaitForColorAction { WaitForDisappear = alternate };
+                : new WaitForColorAction { WaitForDisappear = alternate, HoldKeys = keys };
             action.ColorHex = FieldText(0).ToString();
             action.Tolerance = tolerance;
             action.MinimumPixels = minimum;
@@ -433,6 +444,39 @@ public sealed class ScriptParser
             action.PollIntervalMilliseconds = poll;
             (action.RegionX, action.RegionY, action.RegionWidth, action.RegionHeight) = area;
             return action;
+        }
+
+        private bool ReadWaitKeys(bool image, int timeout, int poll, out string? keys)
+        {
+            keys = null;
+            if (_cursor == text.Length || image && text[_cursor] == '"') return true;
+            var marker = Word();
+            if (!text.Slice(marker.Start, marker.Length).Equals("HOLD", StringComparison.OrdinalIgnoreCase))
+            {
+                Fail(image ? ScriptIssue.WaitImageArguments : ScriptIssue.WaitColorArguments, marker.Start);
+                return false;
+            }
+            var tail = text[_cursor..];
+            var end = image ? tail.IndexOf('"') : tail.Length;
+            if (end < 0 || image && end > 0 && !char.IsWhiteSpace(tail[end - 1]))
+            {
+                Fail(ScriptIssue.WaitImageArguments, _cursor + (end < 0 ? tail.Length : end));
+                return false;
+            }
+            var chord = tail[..end].TrimEnd();
+            if (chord.Length is 0 or > PointerKeyRules.MaxChordCharacters || !KeyNames.IsSupported(chord.ToString()))
+            {
+                Fail(ScriptIssue.WaitHoldKeys, _cursor);
+                return false;
+            }
+            if (timeout <= poll)
+            {
+                InvalidField(ScriptIssue.WaitHoldTimeout, image ? 1 : 3);
+                return false;
+            }
+            keys = KeyNames.NormalizeChord(chord.ToString());
+            _cursor += end;
+            return true;
         }
 
         private bool Mode(int index, bool click, ScriptIssue issue, out bool alternate)

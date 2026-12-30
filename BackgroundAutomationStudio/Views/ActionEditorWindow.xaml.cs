@@ -142,6 +142,8 @@ public partial class ActionEditorWindow : Window
         TextBox? first = null;
         foreach (var field in FindVisualChildren<TextBox>(EditorBody))
         {
+            if (AutomationProperties.GetAutomationId(field) == "VisualHoldKeys")
+                field.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
             if (field.Tag is not string tag) continue;
             var rule = FrameNumberRule.For(tag);
             field.ClearValue(BorderBrushProperty);
@@ -160,6 +162,19 @@ public partial class ActionEditorWindow : Window
             first.Focus();
             first.SelectAll();
             return ShowError($"{AutomationProperties.GetName(first)}. {first.ToolTip}");
+        }
+        if (Action is IVisualKeyWait)
+        {
+            try { VisualKeyWait.Validate(Action); }
+            catch (InvalidOperationException invalidWait)
+            {
+                var keys = FindVisualChildren<TextBox>(EditorBody)
+                    .FirstOrDefault(field => AutomationProperties.GetAutomationId(field) == "VisualHoldKeys");
+                keys?.BringIntoView();
+                keys?.Focus();
+                keys?.SelectAll();
+                return ShowError(invalidWait.Message);
+            }
         }
         if (Action is Models.DragAction drag && !CommitDragPath(drag)) return false;
         CommitRgbChannels();

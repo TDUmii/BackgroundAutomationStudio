@@ -23,6 +23,7 @@ internal sealed class TestWindow : IDisposable
     private readonly bool _cover;
     private readonly uint _thread;
     private bool _disposed;
+    private VisualCue? _cue;
 
     public IntPtr Handle { get; }
     public int Activations { get; private set; }
@@ -78,6 +79,30 @@ internal sealed class TestWindow : IDisposable
             throw new InvalidOperationException("Windows refused to activate the private test window. Run from the active desktop.");
     }
 
+    public void ShowCue(VisualCue? cue)
+    {
+        Evidence.Require(!_cover && Owned, "Only the private receiver can display a visual key cue.");
+        _cue = cue;
+        RedrawCue();
+    }
+
+    private void RedrawCue()
+    {
+        if (!InvalidateRect(Handle, IntPtr.Zero, false) || !UpdateWindow(Handle))
+            throw new Win32Exception();
+    }
+
+    public void ShrinkCoveredReceiver()
+    {
+        // Only used as the final covered interruption. Do not move or activate
+        // any window. The fixture is destroyed after the release is verified.
+        const uint noMoveNoOrderNoActivate = 0x0002 | 0x0004 | 0x0010 | 0x0200;
+        Evidence.Require(!_cover && Owned && !Foreground && _cue is { Phase: 1 },
+            "The private covered receiver was not holding the visual chord.");
+        if (!SetWindowPos(Handle, IntPtr.Zero, 0, 0, Width - 7, Height, noMoveNoOrderNoActivate))
+            throw new Win32Exception();
+    }
+
     private IntPtr Receive(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam)
     {
         try
@@ -86,12 +111,17 @@ internal sealed class TestWindow : IDisposable
             {
                 case 0x000F: // WM_PAINT
                     var dc = BeginPaint(hwnd, out var paint);
-                    try { Draw(dc, _cover); }
+                    try
+                    {
+                        Draw(dc, _cover, _cue?.Visible ?? true);
+                        _cue?.Painted();
+                    }
                     finally { EndPaint(hwnd, ref paint); }
                     return IntPtr.Zero;
                 case 0x0317: // WM_PRINT
                 case 0x0318: // WM_PRINTCLIENT
-                    Draw(wParam, _cover);
+                    _cue?.RecordPrint();
+                    Draw(wParam, _cover, _cue?.Visible ?? true);
                     return IntPtr.Zero;
                 case 0x0014: // WM_ERASEBKGND
                     return new IntPtr(1);
@@ -113,7 +143,12 @@ internal sealed class TestWindow : IDisposable
                 case NativeMethods.WmLButtonUp:
                     if (message == NativeMethods.WmKeyDown && wParam.ToInt32() == 0x1B) _stop.Cancel();
                     if (_events.Count > 256) _stop.Cancel();
-                    else _events.Add(new Receipt(_cover, message, wParam.ToInt32(), lParam.ToInt64(), Environment.TickCount64));
+                    else
+                    {
+                        var edge = new Receipt(_cover, message, wParam.ToInt32(), lParam.ToInt64(), Environment.TickCount64);
+                        _events.Add(edge);
+                        if (_cue?.Receive(edge) == true) RedrawCue();
+                    }
                     return IntPtr.Zero;
             }
             return DefWindowProc(hwnd, message, wParam, lParam);
@@ -126,7 +161,7 @@ internal sealed class TestWindow : IDisposable
         }
     }
 
-    private static void Draw(IntPtr dc, bool cover)
+    private static void Draw(IntPtr dc, bool cover, bool show)
     {
         static uint Color(int rgb) => (uint)(((rgb & 0xff) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 0xff));
         void Fill(int x, int y, int width, int height, int rgb)
@@ -143,7 +178,7 @@ internal sealed class TestWindow : IDisposable
         SetTextColor(dc, Color(0xFFFFFF));
         Label(24, 24, cover ? "Studio desktop checks  /  Foreground guard" : "Studio desktop checks  /  Private input target");
         Label(24, 52, "Leave the keyboard and mouse idle. Press Esc to stop.");
-        if (cover) return;
+        if (cover || !show) return;
         Fill(64, 115, 104, 70, 0x15CD8A);
         Fill(TileX, TileY, TileWidth, TileHeight, 0x267FA8);
         Fill(282, 113, 74, 64, 0xF7BD36);
@@ -195,6 +230,9 @@ internal sealed class TestWindow : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr RemoveProp(IntPtr hwnd, string key);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr LoadCursor(IntPtr instance, IntPtr cursor);
     [DllImport("user32.dll")] private static extern bool UpdateWindow(IntPtr hwnd);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool InvalidateRect(IntPtr hwnd, IntPtr rect, bool erase);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr BeginPaint(IntPtr hwnd, out Paint paint);
     [DllImport("user32.dll")] private static extern bool EndPaint(IntPtr hwnd, ref Paint paint);
     [DllImport("user32.dll")] private static extern int FillRect(IntPtr dc, ref RECT rect, IntPtr brush);

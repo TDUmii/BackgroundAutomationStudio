@@ -115,6 +115,7 @@ internal static class Evidence
         Reject(() => VerifyClicks(clicks, (112, 289)));
         Reject(() => VerifyClicks([clicks[0] with { Cover = true }, clicks[1]], (289, 112)));
         CurveEvidence.SelfTest(Reject);
+        VisualKeyEvidence.SelfTest(chord, Reject);
         Console.WriteLine("PASS verifier   chord order, scan bits, Unicode, destination, click coordinates and timed drag evidence");
     }
 }

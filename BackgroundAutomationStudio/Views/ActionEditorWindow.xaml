@@ -167,9 +167,17 @@
                 </StackPanel>
                 <StackPanel Grid.Column="2">
                     <TextBlock Text="{DynamicResource MinimumPixels}" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Text="{Binding MinimumPixels, UpdateSourceTrigger=Explicit}" Tag="Minimum" AutomationProperties.Name="{DynamicResource MinimumPixels}"/>
+                    <TextBox Text="{Binding MinimumPixels, UpdateSourceTrigger=Explicit}" Tag="Minimum" AutomationProperties.Name="{DynamicResource MinimumPixels}"
+                             AutomationProperties.HelpText="{DynamicResource ConnectedColorHelp}"/>
                 </StackPanel>
             </Grid>
+            <TextBlock Text="{DynamicResource ConnectedColorHelp}" Style="{StaticResource HelpText}" Margin="0,5,0,0"/>
+        </StackPanel></DataTemplate>
+        <DataTemplate x:Key="VisualHoldFields"><StackPanel Margin="0,14,0,0">
+            <TextBlock Text="{DynamicResource HoldUntilMatch}" Style="{StaticResource FieldLabel}"/>
+            <TextBox Text="{Binding HoldKeys, UpdateSourceTrigger=LostFocus}" CharacterCasing="Upper" FontFamily="Consolas"
+                     AutomationProperties.AutomationId="VisualHoldKeys" AutomationProperties.Name="{DynamicResource HoldUntilMatch}"/>
+            <TextBlock Text="{DynamicResource HoldUntilMatchHelp}" Style="{StaticResource HelpText}" Margin="0,5,0,0"/>
         </StackPanel></DataTemplate>
         <DataTemplate x:Key="ImageScanFields"><StackPanel>
             <TextBlock Text="{DynamicResource ImageTemplate}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -208,6 +216,7 @@
             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ImageScanFields}"/>
             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ScanFields}"/>
             <CheckBox Content="{DynamicResource WaitForDisappear}" IsChecked="{Binding WaitForDisappear}" Margin="0,14,0,0"/>
+            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource VisualHoldFields}"/>
         </StackPanel></DataTemplate>
         <DataTemplate DataType="{x:Type models:ClickImageAction}"><StackPanel>
             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ImageScanFields}"/>
@@ -219,6 +228,7 @@
             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ColorScanFields}"/>
             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ScanFields}"/>
             <CheckBox Content="{DynamicResource WaitForColorDisappear}" IsChecked="{Binding WaitForDisappear}" Margin="0,14,0,0"/>
+            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource VisualHoldFields}"/>
         </StackPanel></DataTemplate>
         <DataTemplate DataType="{x:Type models:ClickColorAction}"><StackPanel>
             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ColorScanFields}"/>

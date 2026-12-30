@@ -6,7 +6,7 @@ using BackgroundAutomationStudio.Native;
 
 namespace BackgroundAutomationStudio.Services;
 
-public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
+public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IDisposable
 {
     private readonly IWindowManager _windowManager;
     private readonly Func<string> _playbackModeProvider;
@@ -43,6 +43,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             if (action is KeyPressAction key) GameInputDispatcher.ResolveChord(key.KeyName);
             if (action is KeyHoldAction hold) GameInputDispatcher.ResolveChord(hold.KeyName);
             if (action is GamePointerAction gesture) PointerKeyRules.Validate(gesture, cancellationToken, playbackMode);
+            if (action is IVisualKeyWait) VisualKeyWait.Validate(action, playbackMode);
             if (action is ImageScanAction image) ValidateImageAction(image);
             if (action is ColorScanAction color) ValidateColorAction(color);
         }
@@ -139,8 +140,24 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                         Func<CancellationToken, Task> ensureReady = WaitUntilReady;
                         if (source is ImageScanAction or ColorScanAction)
                         {
-                            var visual = await ResolveVisualAsync(hwnd, source, target, IsReady, WaitUntilReady, token);
-                            if (visual == null) continue;
+                            VisualKeyWait.Delivery? keyWait = null;
+                            if (source is IVisualKeyWait { HoldKeys: not null })
+                            {
+                                var gap = RepeatGap(lastGamePress, source, gamePressDuration, Stopwatch.GetElapsedTime(releasedAt));
+                                if (gap > 0) await DelayWithPauseAsync(gap, WaitUntilReady, token);
+                                await WaitUntilReady(token);
+                                keyWait = BindVisualWait(window, gameForeground);
+                            }
+                            var visual = await ResolveVisualAsync(hwnd, source, target, IsReady, WaitUntilReady, token, keyWait);
+                            if (visual == null)
+                            {
+                                if (keyWait?.Pressed == true)
+                                {
+                                    lastGamePress = source;
+                                    releasedAt = Stopwatch.GetTimestamp();
+                                }
+                                continue;
+                            }
                             action = visual.Action;
                             validateMatch = () => visual.Validate(IsReady(), _pauseGate.Epoch,
                                 ClientGeometry.ReadSize(hwnd), Stopwatch.GetTimestamp());
@@ -228,6 +245,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         {
             KeyPressAction tap => tap.KeyName,
             KeyHoldAction hold => hold.KeyName,
+            IVisualKeyWait wait => wait.HoldKeys,
             _ => null
         };
 
@@ -235,6 +253,9 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         var sameButton = previous is ClickAction or DoubleClickAction && next is ClickAction or DoubleClickAction
             || previous is RightClickAction && next is RightClickAction;
         var sameChord = Chord(previous) is { } chord && string.Equals(chord, Chord(next), StringComparison.OrdinalIgnoreCase);
+        if (!sameChord && (previous is IVisualKeyWait || next is IVisualKeyWait) &&
+            KeyNames.TryResolve(Chord(previous), out var before) && KeyNames.TryResolve(Chord(next), out var after))
+            sameChord = before.Select(KeyNames.PhysicalKey).Intersect(after.Select(KeyNames.PhysicalKey)).Any();
         if (!sameButton && !sameChord) return 0;
         var minimumGap = Math.Clamp(pressDuration / 2, 10, 40);
         return Math.Max(0, minimumGap - (int)elapsed.TotalMilliseconds);
@@ -309,7 +330,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
     }
 
     private async Task<VisualClick?> ResolveVisualAsync(IntPtr hwnd, AutomationAction source, WindowTarget target,
-        Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+        Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token, VisualKeyWait.Delivery? keyWait = null)
     {
         var (timeout, poll) = source switch
         {
@@ -318,6 +339,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             _ => throw new InvalidOperationException("Expected a visual action.")
         };
         var disappear = source is WaitForImageAction { WaitForDisappear: true } or WaitForColorAction { WaitForDisappear: true };
+        token.ThrowIfCancellationRequested();
         var timeoutMessage = source is ImageScanAction
             ? L(disappear ? $"Image did not disappear within {timeout:N0} ms." : $"Image was not found within {timeout:N0} ms.",
                 disappear ? $"Ảnh không biến mất trong {timeout:N0} mili giây." : $"Không tìm thấy ảnh trong {timeout:N0} mili giây.")
@@ -352,7 +374,14 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             return result;
         }
 
-        var match = await WaitForMatchAsync(timeout, poll, disappear, timeoutMessage, Scan, isReady, waitUntilReady, token);
+        var evidence = new VisualWaitEvidence();
+        if (keyWait != null)
+        {
+            await VisualKeyWait.PlayAsync((IVisualKeyWait)source, timeoutMessage, Scan, isReady, _pauseGate, keyWait, token, evidence: evidence)
+                .ConfigureAwait(false);
+            return null;
+        }
+        var match = await WaitForMatchAsync(timeout, poll, disappear, timeoutMessage, Scan, isReady, waitUntilReady, token, evidence);
         if (adapted is WaitForImageAction or WaitForColorAction) return null;
         if (size != ClientGeometry.ReadSize(hwnd))
             throw new InvalidOperationException(L("The target was resized after matching.", "Cửa sổ đích đã đổi kích thước sau khi tìm thấy điểm."));
@@ -378,7 +407,8 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
     }
 
     internal static async Task<VisualMatchResult> WaitForMatchAsync(int timeout, int poll, bool disappear, string timeoutMessage,
-        Func<CancellationToken, VisualMatchResult?> scan, Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token)
+        Func<CancellationToken, VisualMatchResult?> scan, Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady,
+        CancellationToken token, VisualWaitEvidence? evidence = null)
     {
         var remaining = TimeSpan.FromMilliseconds(timeout);
         Exception? captureFailure = null;
@@ -400,7 +430,9 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                 // the remaining time must never authorize a later click, even if its token won the race.
                 if (!ScanWithinDeadline(timeout, remaining, Stopwatch.GetElapsedTime(started))) break;
                 // A paused scan, changed client or unavailable frame never counts as disappearance.
-                if (isReady() && match is not null && match.Found != disappear) return match;
+                if (!isReady()) match = null;
+                evidence?.Observe(match);
+                if (match is not null && match.Found != disappear) return match;
                 captureFailure = null;
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested && scanCts.IsCancellationRequested)
@@ -410,6 +442,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             catch (VisualCaptureException ex) when (ex.IsTransient)
             {
                 captureFailure = ex;
+                evidence?.Observe(null);
             }
             remaining -= Stopwatch.GetElapsedTime(started);
             var delay = Math.Min(poll, (int)Math.Floor(remaining.TotalMilliseconds));
@@ -418,7 +451,8 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             remaining -= TimeSpan.FromMilliseconds(delay);
         } while (remaining > TimeSpan.Zero);
         token.ThrowIfCancellationRequested();
-        throw new TimeoutException(captureFailure is null ? timeoutMessage : $"{timeoutMessage} {captureFailure.Message}", captureFailure);
+        throw new TimeoutException(captureFailure is null ? evidence?.Explain(timeoutMessage) ?? timeoutMessage :
+            $"{timeoutMessage} {captureFailure.Message}", captureFailure);
     }
 
     internal static bool ScanWithinDeadline(int timeout, TimeSpan remaining, TimeSpan elapsed) =>
@@ -803,20 +837,8 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             if (GetKeyboardRecipient(window.Handle) != recipient)
                 throw new InvalidOperationException(L("The keyboard target changed during the hold.", "Điều khiển nhận phím đã thay đổi trong lúc giữ phím."));
         }
-        (Action Down, Action Up) Bind(HeldGameInput held, ushort key)
-        {
-            var scan = GameInputDispatcher.MapScanCode(recipient, key);
-            bool AltDown() => held.OwnsKey(0xA4) || held.OwnsKey(0xA5);
-            return (() =>
-            {
-                window.EnsureRecipient(recipient);
-                PostKeyMessage(recipient, key, scan, false, AltDown());
-            }, () =>
-            {
-                window.EnsureRecipient(recipient);
-                PostKeyMessage(recipient, key, scan, true, KeyNames.IsAlt(key) || AltDown());
-            });
-        }
+        (Action Down, Action Up) Bind(HeldGameInput held, ushort key) =>
+            BindPostedGameKey(recipient, held, key, () => window.EnsureRecipient(recipient));
         return GameHoldSequence.PlayAsync(segments, _pauseGate, ready, waitUntilReady, reportNext, Bind, token,
             verifyRecipient: VerifyRecipient, bindPointer: (row, held) => BindPostedPointer(window, reference, row, held, pressDuration));
     }

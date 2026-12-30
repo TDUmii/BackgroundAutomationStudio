@@ -4,6 +4,7 @@ using BackgroundAutomationStudio.Services.Steam;
 
 namespace BackgroundAutomationStudio.Tests;
 
+[Collection("Input and capture timing")]
 public sealed class SteamHandoffTests
 {
     private static readonly SteamGame Game = new(48321, "Orbital Racers", @"D:\Fixture\Orbital");

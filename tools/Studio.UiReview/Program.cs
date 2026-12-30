@@ -106,6 +106,12 @@ internal static class Program
                 Render(new ActionEditorWindow(drag, null, actionPicker, windows), root, $"{language}-drag", 570, 850, log);
                 Render(new ActionEditorWindow(new ClickAction { ClientX = 120, ClientY = 240, HeldKeys = "SHIFT" },
                     null, actionPicker, windows), root, $"{language}-modified-click", 540, 714, log);
+                Render(new ActionEditorWindow(new WaitForColorAction
+                {
+                    ColorHex = "#2ADD8E", MinimumPixels = 48, Tolerance = 8, TimeoutMilliseconds = 6500,
+                    PollIntervalMilliseconds = 120, RegionX = 410, RegionY = 170, RegionWidth = 120, RegionHeight = 72,
+                    HoldKeys = "RIGHT"
+                }, null, actionPicker, windows), root, $"{language}-hold-color", 578, 900, log);
                 var steam = new SteamLibraryWindow(new SteamGameService(windows), null);
                 steam.ShowTitles([
                     new(12345, "Sandbox - Training arena", @"C:\Synthetic\Arena"),

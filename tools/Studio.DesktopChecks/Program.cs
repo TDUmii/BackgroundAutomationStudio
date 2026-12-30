@@ -9,12 +9,13 @@ namespace Studio.DesktopChecks;
 internal static class Program
 {
     private const string Usage = """
-        Studio.DesktopChecks [--self-test | --headless | --live [--recorder | --covered-capture]]
+        Studio.DesktopChecks [--self-test | --headless | --live [--recorder | --covered-capture | --visual-keys]]
         Default and --headless check the verifier only. No windows, captures or input.
         --live creates two test windows and exercises the real Studio runner and capture path.
         --live --recorder runs only the recorder checks. It installs temporary recording hooks,
         sends test keystrokes and performs three mouse drags inside the private test window.
         --live --covered-capture checks cold and warm covered captures only. No input is sent.
+        --live --visual-keys runs held color/image waits using real arrow keys and a covered receiver.
         Leave the desktop idle. Escape, Ctrl+Shift+F7 or Ctrl+C stops the live check.
         This tool accepts no window handle, project, script or external target.
         """;
@@ -24,7 +25,8 @@ internal static class Program
     {
         Console.OutputEncoding = Encoding.UTF8;
         if (args is ["--help"] or ["-h"]) { Console.WriteLine(Usage); return 0; }
-        if (args is not ([] or ["--self-test"] or ["--headless"] or ["--live"] or ["--live", "--recorder"] or ["--live", "--covered-capture"]))
+        if (args is not ([] or ["--self-test"] or ["--headless"] or ["--live"] or
+            ["--live", "--recorder" or "--covered-capture" or "--visual-keys"]))
         {
             Console.Error.WriteLine(Usage);
             return 64;
@@ -39,10 +41,12 @@ internal static class Program
 
         var recorder = args is ["--live", "--recorder"];
         var captureOnly = args is ["--live", "--covered-capture"];
-        var mode = recorder ? "recorder" : captureOnly ? "covered-capture" : "live";
+        var visualKeys = args is ["--live", "--visual-keys"];
+        var mode = recorder ? "recorder" : captureOnly ? "covered-capture" : visualKeys ? "visual-keys" : "live";
         Console.WriteLine("LIVE CHECKS on two private windows. Stop with Escape, Ctrl+Shift+F7 or Ctrl+C.");
         if (recorder) Console.WriteLine("RECORDER real hooks, temporary test hotkeys and three mouse drags. Keep the desktop idle.");
         if (captureOnly) Console.WriteLine("CAPTURE ONLY cold and warm covered WGC frames. No input is sent.");
+        if (visualKeys) Console.WriteLine("VISUAL KEYS real UP+RIGHT, receiver-driven color and image changes, no pointer input.");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         Console.CancelKeyPress += (_, args) => { args.Cancel = true; stop.Cancel(); };
         var dispatcher = Dispatcher.CurrentDispatcher;
@@ -60,7 +64,7 @@ internal static class Program
                 if (!hotkey.Register(sink.Handle, "CTRL+SHIFT+F7"))
                     throw new InvalidOperationException("Ctrl+Shift+F7 is already in use. No live input started.");
                 var checks = new LiveChecks(stop);
-                await checks.RunAsync(recorder ? sink.Handle : null, captureOnly);
+                await checks.RunAsync(recorder ? sink.Handle : null, captureOnly, visualKeys);
                 Console.WriteLine($"DESKTOP_CHECKS_OK mode={mode} passed={checks.Passed} elapsed_ms={timer.ElapsedMilliseconds}");
                 result = 0;
             }

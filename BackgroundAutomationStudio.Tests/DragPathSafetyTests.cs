@@ -7,6 +7,7 @@ using BackgroundAutomationStudio.Services;
 
 namespace BackgroundAutomationStudio.Tests;
 
+[Collection("Input and capture timing")]
 public sealed class DragPathSafetyTests
 {
     private static DragAction Make(params DragWaypoint[] points) => new()
