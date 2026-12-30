@@ -55,6 +55,7 @@
             </Setter>
         </Style>
         <infra:ColorHexToBrushConverter x:Key="ColorHexToBrush"/>
+        <infra:ColorHueConverter x:Key="ColorHue"/>
         <Style x:Key="FieldLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
             <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
             <Setter Property="Margin" Value="0,0,0,5"/>
@@ -159,7 +160,7 @@
                 </UniformGrid>
             </Grid>
             <Grid Margin="0,8,0,0">
-                <Border Height="8" Margin="6,0" CornerRadius="4" IsHitTestVisible="False">
+                <Border Height="9" Margin="10,0" CornerRadius="4" IsHitTestVisible="False">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
                             <GradientStop Color="#FF0000" Offset="0"/><GradientStop Color="#FFFF00" Offset="0.166"/>
@@ -169,8 +170,44 @@
                         </LinearGradientBrush>
                     </Border.Background>
                 </Border>
-                <Slider Height="24" Minimum="0" Maximum="359" SmallChange="1" LargeChange="15" IsMoveToPointEnabled="True"
-                        ValueChanged="ColorHueSlider_ValueChanged" ToolTip="{DynamicResource ColorStripHelp}" AutomationProperties.Name="{DynamicResource TargetColor}"/>
+                <Slider Height="26" Minimum="0" Maximum="359" SmallChange="1" LargeChange="15" IsMoveToPointEnabled="True"
+                        Value="{Binding ColorHex, Mode=TwoWay, Converter={StaticResource ColorHue}, UpdateSourceTrigger=PropertyChanged}"
+                        TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.AutomationId="ColorHue"
+                        ToolTip="{DynamicResource ColorStripHelp}" AutomationProperties.HelpText="{DynamicResource ColorStripHelp}"
+                        AutomationProperties.Name="{DynamicResource ChooseHue}">
+                    <Slider.Template>
+                        <ControlTemplate TargetType="Slider">
+                            <Border x:Name="HueFocus" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent">
+                                <Track x:Name="PART_Track">
+                                    <Track.DecreaseRepeatButton>
+                                        <RepeatButton Command="Slider.DecreaseLarge" Background="Transparent" Style="{StaticResource PathRail}"/>
+                                    </Track.DecreaseRepeatButton>
+                                    <Track.Thumb>
+                                        <Thumb Width="18" Cursor="Hand" Focusable="False">
+                                            <Thumb.Template>
+                                                <ControlTemplate TargetType="Thumb">
+                                                    <Grid Background="Transparent">
+                                                        <Ellipse Width="18" Height="18" Fill="#161B21"/>
+                                                        <Ellipse Width="14" Height="14" Stroke="White" StrokeThickness="2"
+                                                                 Fill="{Binding ColorHex, Converter={StaticResource ColorHexToBrush}}"/>
+                                                    </Grid>
+                                                </ControlTemplate>
+                                            </Thumb.Template>
+                                        </Thumb>
+                                    </Track.Thumb>
+                                    <Track.IncreaseRepeatButton>
+                                        <RepeatButton Command="Slider.IncreaseLarge" Background="Transparent" Style="{StaticResource PathRail}"/>
+                                    </Track.IncreaseRepeatButton>
+                                </Track>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="HueFocus" Property="BorderBrush" Value="#AFCBFF"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Slider.Template>
+                </Slider>
             </Grid>
             <Grid Margin="0,8,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>

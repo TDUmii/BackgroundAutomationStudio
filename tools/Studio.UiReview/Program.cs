@@ -200,12 +200,15 @@ internal static class Program
                 Render(new ActionEditorWindow(drag, null, actionPicker, windows), root, $"{language}-drag", 570, 850, log);
                 Render(new ActionEditorWindow(new ClickAction { ClientX = 120, ClientY = 240, HeldKeys = "SHIFT" },
                     null, actionPicker, windows), root, $"{language}-modified-click", 540, 714, log);
-                Render(new ActionEditorWindow(new WaitForColorAction
+                var holdColor = new WaitForColorAction
                 {
                     ColorHex = "#2ADD8E", MinimumPixels = 48, Tolerance = 8, TimeoutMilliseconds = 6500,
                     PollIntervalMilliseconds = 120, RegionX = 410, RegionY = 170, RegionWidth = 120, RegionHeight = 72,
                     HoldKeys = "RIGHT"
-                }, null, actionPicker, windows), root, $"{language}-hold-color", 578, 900, log);
+                };
+                var holdEditor = new ActionEditorWindow(holdColor, null, actionPicker, windows);
+                Render(holdEditor, root, $"{language}-hold-color", 578, 900, log);
+                VerifyHue(holdEditor, holdColor);
                 var confirmedClick = new ClickColorAction
                 {
                     ColorHex = "#FFB53E", MinimumPixels = 300, Tolerance = 8, Confirmations = 3,
@@ -214,7 +217,7 @@ internal static class Program
                 };
                 var confirmEditor = new ActionEditorWindow(confirmedClick, null, actionPicker, windows);
                 Render(confirmEditor, root, $"{language}-confirm", 540, 850, log);
-                var countBox = FindConfirmationBox((FrameworkElement)confirmEditor.Content) ??
+                var countBox = FindControl<ComboBox>((FrameworkElement)confirmEditor.Content, "ScanConfirmations") ??
                     throw new InvalidOperationException("Missing visual confirmation control.");
                 if (countBox.SelectedItem is not 3 || countBox.Items.Count != 5)
                     throw new InvalidOperationException("The confirmation count was not displayed.");
@@ -466,17 +469,34 @@ internal static class Program
             throw new InvalidOperationException($"Unexpected effect of fix for {state}.");
     }
 
-    // Render the real VM halfway through a run. This provider cannot resolve a
-    // native window and the runner only publishes events to the view model.
-    private static ComboBox? FindConfirmationBox(DependencyObject parent)
+    private static T? FindControl<T>(DependencyObject parent, string id) where T : DependencyObject
     {
-        if (parent is ComboBox combo && System.Windows.Automation.AutomationProperties.GetAutomationId(combo) == "ScanConfirmations")
-            return combo;
+        if (parent is T found && AutomationProperties.GetAutomationId(found) == id) return found;
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-            if (FindConfirmationBox(VisualTreeHelper.GetChild(parent, i)) is { } found) return found;
+            if (FindControl<T>(VisualTreeHelper.GetChild(parent, i), id) is { } child) return child;
         return null;
     }
 
+    private static void VerifyHue(ActionEditorWindow editor, WaitForColorAction action)
+    {
+        var slider = FindControl<Slider>(editor.EditorBody, "ColorHue")
+            ?? throw new InvalidOperationException("Missing color hue slider.");
+        if (slider.Value != 154 || action.ColorHex != "#2ADD8E" || !editor.ValidateFields() || action.ColorHex != "#2ADD8E")
+            throw new InvalidOperationException("Rendering or saving must preserve sampled colors and their actual hue.");
+        action.ColorHex = "#808080";
+        if (slider.Value != 0 || action.ColorHex != "#808080") throw new InvalidOperationException("Lost the sampled gray.");
+        action.ColorHex = "#CC82CC";
+        if (slider.Value != 300 || action.ColorHex != "#CC82CC") throw new InvalidOperationException("Lost the new tint.");
+        action.ColorHex = "#CC";
+        if (slider.Value != 300 || action.ColorHex != "#CC" || editor.ValidateFields())
+            throw new InvalidOperationException("Partial hex input must not overwrite the color.");
+        slider.SetCurrentValue(Slider.ValueProperty, 240d);
+        if (action.ColorHex != "#0000FF" || !editor.ValidateFields() || action.ColorHex != "#0000FF")
+            throw new InvalidOperationException("An intentional hue edit must update the exact color and RGB fields.");
+    }
+
+    // Render the real VM halfway through a run. This provider cannot resolve a
+    // native window and the runner only publishes events to the view model.
     private static void ReviewPlayback(string language, string root, SettingsService settings, List<string> log)
     {
         var windows = new PreviewWindows();

@@ -141,7 +141,7 @@ public partial class ActionEditorWindow : Window
         if (!_closed) DialogResult = true;
     }
 
-    private bool ValidateFields()
+    internal bool ValidateFields()
     {
         ClearError();
         if (Action is ColorScanAction { HasValidColor: false })
@@ -358,23 +358,6 @@ public partial class ActionEditorWindow : Window
         _closed = true;
         _lifetime.Cancel();
         _lifetime.Dispose();
-    }
-
-    private void ColorHueSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (Action is not ColorScanAction color) return;
-        var hue = Math.Clamp(e.NewValue, 0, 359);
-        var sector = hue / 60d;
-        var index = (int)Math.Floor(sector) % 6;
-        var fraction = sector - Math.Floor(sector);
-        var rising = (int)Math.Round(255 * fraction);
-        var falling = 255 - rising;
-        (int r, int g, int b) = index switch
-        {
-            0 => (255, rising, 0), 1 => (falling, 255, 0), 2 => (0, 255, rising),
-            3 => (0, falling, 255), 4 => (rising, 0, 255), _ => (255, 0, falling)
-        };
-        color.ColorHex = $"#{r:X2}{g:X2}{b:X2}";
     }
 
     private static IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
