@@ -99,7 +99,7 @@ Chọn **Tệp → Ví dụ Steam · PICO PARK Classic** để mở bản sao c�
 
 - Dùng đúng **PICO PARK:Classic Edition**, AppID `461040`, điều khiển mặc định, vùng chơi 1280 × 720 và chế độ **2 - Game ở phía trước**.
 - Bắt đầu khi game đang đóng hoặc ở màn hình tiêu đề ban đầu. Mẫu điều khiển hai người chơi cục bộ ở màn 1-1 và có thể làm thay đổi kỷ lục trên máy.
-- Kiểm tra 28 bước nhận diện màu khi áp dụng cho máy khác. Nếu giao diện, thời gian tải hoặc cấu hình phím khác, quay lại bước báo lỗi và lấy mẫu mới. Không tăng số lượt lặp khi chưa xác nhận một lượt chạy trọn vẹn.
+- Trong 28 bước nhận diện màu, ba bước đầu và hai bước cuối yêu cầu 3 lần xác nhận liên tiếp. Các bước điều khiển nhân vật giữ nguyên nhịp. Kiểm tra lại vùng quét khi dùng máy khác. Nếu giao diện, thời gian tải hoặc cấu hình phím khác, quay lại bước báo lỗi và lấy mẫu mới. Không tăng số lượt lặp khi chưa xác nhận một lượt chạy trọn vẹn.
 
 ## Khi kết quả khác dự kiến
 

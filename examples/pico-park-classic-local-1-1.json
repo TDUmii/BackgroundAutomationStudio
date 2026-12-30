@@ -17,9 +17,9 @@
   "repeatMode": "Count",
   "repeatCount": 1,
   "actions": [
-    {"$type": "waitForColor", "colorHex": "#FF864D", "tolerance": 7, "minimumPixels": 5000, "timeoutMilliseconds": 30000, "pollIntervalMilliseconds": 250, "regionX": 150, "regionY": 314, "regionWidth": 960, "regionHeight": 26, "note": "Wait for the title stripe and the idle local lineup."},
-    {"$type": "waitForColor", "colorHex": "#7FBFFF", "tolerance": 8, "minimumPixels": 460, "timeoutMilliseconds": 12000, "pollIntervalMilliseconds": 165, "regionX": 516, "regionY": 615, "regionWidth": 54, "regionHeight": 60},
-    {"$type": "waitForColor", "colorHex": "#FF8C8C", "tolerance": 8, "minimumPixels": 460, "timeoutMilliseconds": 12000, "pollIntervalMilliseconds": 165, "regionX": 710, "regionY": 615, "regionWidth": 56, "regionHeight": 60},
+    {"$type": "waitForColor", "colorHex": "#FF864D", "tolerance": 7, "minimumPixels": 5000, "timeoutMilliseconds": 30000, "pollIntervalMilliseconds": 250, "regionX": 150, "regionY": 314, "regionWidth": 960, "regionHeight": 26, "note": "Wait for the title stripe and the idle local lineup.", "confirmations": 3},
+    {"$type": "waitForColor", "colorHex": "#7FBFFF", "tolerance": 8, "minimumPixels": 460, "timeoutMilliseconds": 12000, "pollIntervalMilliseconds": 165, "regionX": 516, "regionY": 615, "regionWidth": 54, "regionHeight": 60, "confirmations": 3},
+    {"$type": "waitForColor", "colorHex": "#FF8C8C", "tolerance": 8, "minimumPixels": 460, "timeoutMilliseconds": 12000, "pollIntervalMilliseconds": 165, "regionX": 710, "regionY": 615, "regionWidth": 56, "regionHeight": 60, "confirmations": 3},
     {"$type": "wait", "milliseconds": 400},
     {"$type": "keyHold", "keyName": "ENTER", "milliseconds": 110},
     {"$type": "waitForColor", "colorHex": "#FF864D", "tolerance": 10, "minimumPixels": 450, "timeoutMilliseconds": 6000, "pollIntervalMilliseconds": 140, "regionX": 292, "regionY": 399, "regionWidth": 12, "regionHeight": 180, "note": "Only advance when Local Play is visible."},
@@ -69,7 +69,7 @@
     {"$type": "keyHold", "keyName": "LCTRL+W+UP", "milliseconds": 215},
     {"$type": "waitForColor", "colorHex": "#FF864D", "tolerance": 9, "minimumPixels": 170, "timeoutMilliseconds": 5500, "pollIntervalMilliseconds": 130, "regionX": 551, "regionY": 331, "regionWidth": 47, "regionHeight": 61, "note": "Check the result banner and verify the return to the stage chooser."},
     {"$type": "waitForColor", "colorHex": "#FF864D", "tolerance": 9, "minimumPixels": 170, "timeoutMilliseconds": 2500, "pollIntervalMilliseconds": 130, "regionX": 694, "regionY": 331, "regionWidth": 45, "regionHeight": 61},
-    {"$type": "waitForColor", "colorHex": "#FF864D", "tolerance": 9, "minimumPixels": 510, "timeoutMilliseconds": 10000, "pollIntervalMilliseconds": 185, "regionX": 141, "regionY": 201, "regionWidth": 16, "regionHeight": 202},
-    {"$type": "waitForColor", "colorHex": "#E0E000", "tolerance": 10, "minimumPixels": 65, "timeoutMilliseconds": 4500, "pollIntervalMilliseconds": 145, "regionX": 154, "regionY": 219, "regionWidth": 50, "regionHeight": 44}
+    {"$type": "waitForColor", "colorHex": "#FF864D", "tolerance": 9, "minimumPixels": 510, "timeoutMilliseconds": 10000, "pollIntervalMilliseconds": 185, "regionX": 141, "regionY": 201, "regionWidth": 16, "regionHeight": 202, "confirmations": 3},
+    {"$type": "waitForColor", "colorHex": "#E0E000", "tolerance": 10, "minimumPixels": 65, "timeoutMilliseconds": 4500, "pollIntervalMilliseconds": 145, "regionX": 154, "regionY": 219, "regionWidth": 50, "regionHeight": 44, "confirmations": 3}
   ]
 }

@@ -27,6 +27,14 @@ public sealed class SteamExampleTests
         Assert.Empty(example.Functions);
         Assert.Equal(54, example.Actions.Count);
         Assert.Equal(28, example.Actions.OfType<WaitForColorAction>().Count());
+        // Confirm stable title and result screens without changing movement timing.
+        for (var i = 0; i < example.Actions.Count; i++)
+        {
+            if (i is 0 or 1 or 2 or 52 or 53)
+                Assert.Equal(3, Assert.IsType<WaitForColorAction>(example.Actions[i]).Confirmations);
+            else if (example.Actions[i] is VisualScanAction check)
+                Assert.Equal(1, check.Confirmations);
+        }
         Assert.Equal(12, example.Actions.Count(step => step.Note.Length > 0));
         Assert.StartsWith(language == "vi" ? "Chờ" : "Wait", example.Actions[0].Note);
         Assert.All(example.Actions, step => Assert.True(step is WaitForColorAction or KeyHoldAction or WaitAction));

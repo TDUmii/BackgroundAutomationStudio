@@ -34,7 +34,7 @@ Steam discovery uses the installed library manifests. Studio checks the AppID, t
 
 ### A real two-player example
 
-Choose **File → Steam example · PICO PARK Classic** to inspect the [54-step project](examples/pico-park-classic-local-1-1.json). Opening the example does not start a game. It targets **PICO PARK:Classic Edition** (Steam AppID `461040`) in foreground mode 2. It was exercised in a local two-player stage 1-1 run with default controls, a 1280 × 720 client and the game closed or at its initial title screen. The route uses 28 color checks. It can change your local best time.
+Choose **File → Steam example · PICO PARK Classic** to inspect the [54-step project](examples/pico-park-classic-local-1-1.json). Opening the example does not start a game. It targets **PICO PARK:Classic Edition** (Steam AppID `461040`) in foreground mode 2. It was exercised in a local two-player stage 1-1 run with default controls, a 1280 × 720 client and the game closed or at its initial title screen. The route uses 28 color checks. The first three and last two require three consecutive observations so that a single flash cannot advance those steps. The movement sequence keeps its original timing. Playing can change your local best time.
 
 A different title screen, key mapping, save state, language, timing or aspect ratio can invalidate the route. Review the first color checks and make a copy before adapting it. A queued background click is no guarantee of a game response. In a separate Poly Bridge test the game did not react to a queued click, while foreground controls worked.
 
