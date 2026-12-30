@@ -118,6 +118,16 @@ dotnet run --project .\tools\Studio.GameProbe -c Release -- 461040 --project .\e
 
 See the separate verification guides for [practice room checks](tools/Studio.PracticeChecks/README.md), [editor checks](tools/Studio.ShellChecks/README.md), [desktop input checks](tools/Studio.DesktopChecks/README.md) and [capture endurance](tools/Studio.CaptureSoak/README.md). Their live modes are opt-in. Read the conditions for physical input before using them.
 
+### Test the editor while the desktop is in use
+
+```powershell
+dotnet run --project .\tools\Studio.UiReview -c Release -- --workflow
+```
+
+This check exercises the WPF editor in memory with a temporary two-step project. It switches languages, searches for actions and steps, toggles blocks and verifies undo, redo and the original file. It never shows Studio, connects to Steam, sends physical input or registers shortcuts. Look for `OFFSCREEN_WORKFLOW_OK`. It covers the controls and bindings inside the process. It cannot verify the operating system's automation bridge or the packaged startup path.
+
+To test a complete published EXE without using your own screen, run **Build and test** manually in GitHub Actions. Supply the stable tag and the EXE's trusted SHA-256. The manual job checks the version and digest, then runs the [packaged editor checks](tools/Studio.ShellChecks/README.md) in both languages on hosted Windows. Pushes and pull requests only run the noninteractive checks.
+
 ### Build the bilingual offline guide
 
 ```powershell

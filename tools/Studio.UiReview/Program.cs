@@ -20,11 +20,12 @@ using BackgroundAutomationStudio.Views;
 
 namespace Studio.UiReview;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args is ["--workflow"]) return ReviewWorkflow();
         var root = Path.GetFullPath(args.FirstOrDefault() ?? "artifacts/ui-review");
         Directory.CreateDirectory(root);
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };

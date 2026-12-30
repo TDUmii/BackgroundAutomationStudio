@@ -12,6 +12,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Guide\index.html" LogicalName="Guide.index.html" />
     <EmbeddedResource Include="Guide\topics.json" LogicalName="Guide.topics.json" />
+    <EmbeddedResource Include="..\..\BackgroundAutomationStudio\App.xaml" LogicalName="Review.App.xaml" />
     <ProjectReference Include="..\..\BackgroundAutomationStudio\BackgroundAutomationStudio.csproj" />
   </ItemGroup>
 </Project>

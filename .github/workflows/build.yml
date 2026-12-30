@@ -4,12 +4,23 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Published stable tag, for example v3.1.0'
+        required: true
+        type: string
+      exe_sha256:
+        description: 'Trusted SHA-256 of BackgroundAutomationStudio.exe'
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   windows:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - name: Check out source
@@ -58,6 +69,10 @@ jobs:
       - name: Render English and Vietnamese windows without registering input hooks
         run: dotnet run --project .\tools\Studio.UiReview\Studio.UiReview.csproj -c Release -- .\artifacts\ui-review
 
+      - name: Exercise bilingual editor interactions without showing a window
+        timeout-minutes: 3
+        run: dotnet run --project .\tools\Studio.UiReview\Studio.UiReview.csproj -c Release --no-build -- --workflow
+
       - name: Build and inspect the committed Windows x64 bundle without launching Studio
         shell: pwsh
         run: |
@@ -66,3 +81,37 @@ jobs:
           $line = (Get-Content -LiteralPath $package.ChecksumFile -Raw).TrimEnd()
           $digest = (Get-FileHash -LiteralPath $package.Executable -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($line -cne "$digest  BackgroundAutomationStudio.exe") { throw 'Bad checksum file' }
+
+  release-editor:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Test a verified public release in preview on hosted Windows
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          EXE_SHA256: ${{ inputs.exe_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Requires a GitHub-hosted runner.' }
+          if ($env:RELEASE_TAG -cnotmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\z' -or
+              $env:EXE_SHA256 -notmatch '\A[0-9a-f]{64}\z') { throw 'Invalid release tag or digest.' }
+          $dir = [IO.Directory]::CreateTempSubdirectory('studio-release-')
+          $exe = Join-Path $dir.FullName 'BackgroundAutomationStudio.exe'
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/BackgroundAutomationStudio.exe"
+          Invoke-WebRequest -Uri $url -OutFile $exe -TimeoutSec 120
+          $version = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
+          if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $env:EXE_SHA256 -or
+              $version -cnotmatch ('\A' + [regex]::Escape($env:RELEASE_TAG.Substring(1)) + '\+[0-9a-f]{40}\z')) {
+            throw 'The release does not match the requested version and SHA-256.'
+          }
+          Write-Host "Release $version"
+          dotnet run --project .\tools\Studio.ShellChecks -c Release -- --live --chooser --find --language both --exe $exe --sha256 $env:EXE_SHA256
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged UI verification failed.' }

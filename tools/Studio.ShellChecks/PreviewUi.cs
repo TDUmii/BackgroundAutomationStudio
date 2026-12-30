@@ -142,11 +142,14 @@ internal sealed partial class PreviewUi
     internal void Until(string expected, Func<bool> condition, string? diagnosticId = null)
     {
         var timer = Stopwatch.StartNew();
+        var observations = 0;
+        var unavailable = 0;
         do
         {
             Guard();
+            observations++;
             try { if (condition()) return; }
-            catch (ElementNotAvailableException) { /* Allow one tab's peer tree to replace another. */ }
+            catch (ElementNotAvailableException) { unavailable++; } // A tab can replace its peer tree.
             Pause();
         }
         while (timer.Elapsed < TimeSpan.FromSeconds(8));
@@ -159,9 +162,14 @@ internal sealed partial class PreviewUi
             {
                 var info = element.Current;
                 detail = $" Peer={info.ControlType.ProgrammaticName}, enabled={info.IsEnabled}, offscreen={info.IsOffscreen}.";
+                // Do not write observed text, project paths or user input into the log.
+                if (info.ControlType == ControlType.Edit &&
+                    element.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern) && pattern is ValuePattern field)
+                    detail += $" ValueLength={field.Current.Value.Length}, readOnly={field.Current.IsReadOnly}.";
             }
         }
-        throw new TimeoutException("Expected " + expected + "." + detail);
+        throw new TimeoutException($"Expected {expected}.{detail} Observations={observations}, " +
+            $"unavailable={unavailable}, elapsed_ms={timer.ElapsedMilliseconds}.");
     }
 
     private AutomationElement Require(string id)
@@ -182,9 +190,9 @@ internal sealed partial class PreviewUi
     }
 
     internal void ExpectValue(string id, string expected) =>
-        Until($"{id} value '{expected.ReplaceLineEndings(" | ")}'", () =>
+        Until($"{id} to match the fixture ({expected.Length} characters)", () =>
             Find(id) is { } item && item.TryGetCurrentPattern(ValuePattern.Pattern, out var value) &&
-            ((ValuePattern)value).Current.Value.ReplaceLineEndings("\n").TrimEnd('\n') == expected);
+            ((ValuePattern)value).Current.Value.ReplaceLineEndings("\n").TrimEnd('\n') == expected, id);
 
     internal void ExpectRows(int count)
     {
