@@ -11,6 +11,7 @@ public interface IDialogService
 {
     string? OpenProject();
     string? SaveProject(string suggestedName);
+    string? SaveRunReport() => null;
     WindowTarget? SelectSteamGame(ISteamGameService steam, WindowTarget? previous);
     RecordChoice ChooseRecordMode();
     AutomationAction? EditAction(AutomationAction action, WindowTarget? target, IEnumerable<AutomationFunction>? functions = null, bool isNew = false);
@@ -38,6 +39,17 @@ public sealed class DialogService(WindowPickerService picker, IWindowManager win
     public string? SaveProject(string suggestedName)
     {
         var dialog = new SaveFileDialog { Title = LocalizationService.Get("SaveProjectDialog"), Filter = LocalizationService.Get("ProjectFilter"), DefaultExt = ".json", AddExtension = true, FileName = Sanitize(suggestedName) };
+        return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
+    }
+
+    public string? SaveRunReport()
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = LocalizationService.Get("ExportReport"), Filter = LocalizationService.Get("ReportFilter"),
+            DefaultExt = ".json", AddExtension = true, OverwritePrompt = true,
+            FileName = $"Studio-run-{DateTime.Now:yyyyMMdd-HHmmss}.json"
+        };
         return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
     }
 

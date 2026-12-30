@@ -66,6 +66,17 @@ public sealed partial class MainViewModel
         IsRunning = true;
         IsPaused = false;
         _elapsed.Restart();
+        var report = new RunReportRecorder(scope switch
+        {
+            RunScope.Check => RunReportScope.Check,
+            RunScope.FromSelection => RunReportScope.FromSelection,
+            RunScope.Selected => RunReportScope.Selected,
+            _ => RunReportScope.Workflow
+        }, IsPreview ? Project.GameLock?.Mode ?? ActiveMode : ActiveMode, Project.Target, IsPreview);
+        var source = _runner as IRunSignalSource;
+        if (source != null) source.PlaybackSignal += report.Signal;
+        _inProgressReport = report;
+        SetLastReport(null);
         try
         {
             IEnumerable<AutomationAction> rows = scope switch
@@ -74,7 +85,10 @@ public sealed partial class MainViewModel
                 RunScope.FromSelection => SelectedAction == null ? [] : Actions.Skip(Actions.IndexOf(SelectedAction)),
                 _ => Actions
             };
-            _plan = WorkflowFunctionExpander.Plan(rows, Functions);
+            var first = scope is RunScope.Selected or RunScope.FromSelection && SelectedAction != null
+                ? Actions.IndexOf(SelectedAction) + 1 : 1;
+            _plan = WorkflowFunctionExpander.Plan(report.TrackRows(rows, first), Functions);
+            report.SetPlan(_plan, Actions);
             var steps = _plan.Steps;
             var options = scope is RunScope.Workflow or RunScope.Check ? CreateRunOptions() : PlaybackRunOptions.Count(1);
             var target = Project.Target;
@@ -89,6 +103,7 @@ public sealed partial class MainViewModel
             await InspectAsync(steps, target, null, token);
 
             if (!check && !GameModeMatches) throw new InvalidOperationException(GameModeMismatchHint);
+            report.EnterPhase(RunPhase.Attach);
             if (!check && target is { IsSteam: true })
             {
                 Report(L("Connecting to Steam", "Đang kết nối Steam") + $"  -  {TargetName}");
@@ -97,6 +112,7 @@ public sealed partial class MainViewModel
                     seconds => StatusText = RunSummary = L($"Waiting for game startup - {seconds} s",
                         $"Đợi game khởi động - {seconds} giây"), token);
                 token.ThrowIfCancellationRequested();
+                report.SteamAttached(connection.LaunchRequested);
                 target = connection.Target;
                 SetTarget(target, markModified: !profile.HasReferenceSize && target.HasReferenceSize);
                 Report(L("Connected to ", "Đã kết nối với ") + TargetName);
@@ -105,8 +121,10 @@ public sealed partial class MainViewModel
             var hwnd = IsPreview || target == null ? IntPtr.Zero : _windowManager.Resolve(target);
             if (hwnd != IntPtr.Zero && !NativeMethods.IsIconic(hwnd))
             {
+                report.EnterPhase(RunPhase.ClientPreflight);
                 var size = ClientGeometry.ReadSize(hwnd);
                 await InspectAsync(steps, target, size, token);
+                report.BoundsChecked();
                 if (target is { HasReferenceSize: true, ScaleToClient: false } &&
                     (target.ReferenceClientWidth, target.ReferenceClientHeight) != size)
                     Report(L($"Target is {size.Width} × {size.Height}. Absolute pixels are active.",
@@ -121,25 +139,30 @@ public sealed partial class MainViewModel
                 Report(L($"{steps.Count} enabled steps. {verification}. No input sent.",
                     $"{steps.Count} bước đang bật. {verification}. Chưa gửi thao tác.") +
                     (!GameModeMatches && !IsPreview ? " " + GameModeMismatchHint : ""));
+                report.Finish(RunEnd.Checked);
                 return;
             }
 
             if (target == null) return;
             if (Project.GameLock?.Matches(target, ActiveMode) == false)
                 throw new InvalidOperationException(GameModeMismatchHint);
+            report.EnterPhase(RunPhase.Playback);
             var playback = _runner.RunAsync(target, steps, options, token);
             RaiseCommandStates();
             await playback;
             token.ThrowIfCancellationRequested();
+            report.Finish(RunEnd.Completed);
             RunSummary = StatusText;
             AppendLog(StatusText, clearStep: true);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
+            report.Finish(RunEnd.Cancelled);
             Report(L("Stopped", "Đã dừng"));
         }
         catch (Exception ex)
         {
+            report.Finish(RunEnd.Failed, ex);
             LastRunFailed = true;
             if (!IsPreview && IsSteamTarget && Project.Target is { } steam && _windowManager.Resolve(steam) == IntPtr.Zero)
             {
@@ -147,11 +170,17 @@ public sealed partial class MainViewModel
                 NotifyTarget();
             }
             if (_currentRow != null) SelectedAction = _currentRow;
+            else if (report.Totals.SourceRow is int row && row > 0 && row <= Actions.Count)
+                SelectedAction = Actions[row - 1];
             var detail = _currentStep == 0 ? ex.Message : $"{ActiveStepLabel} - {ex.Message}";
             Report(detail, error: true);
         }
         finally
         {
+            if (source != null) source.PlaybackSignal -= report.Signal;
+            report.Finish(RunEnd.NotRun);
+            _inProgressReport = null;
+            SetLastReport(report);
             _elapsed.Stop();
             if (_currentRow != null) _currentRow.IsCurrent = false;
             _currentRow = null;
@@ -203,6 +232,7 @@ public sealed partial class MainViewModel
         _currentRow = plan.SourceRows[_planIndex];
         _currentRow.IsCurrent = true;
         _currentStep = _planIndex + 1;
+        _inProgressReport?.StepStarted(_currentIteration, _currentStep);
         _planIndex = _currentStep % plan.Steps.Count;
         OnPropertyChanged(nameof(ActiveStepLabel));
         var name = Infrastructure.ActionTypeLocalizationConverter.Translate(current.ActionType);

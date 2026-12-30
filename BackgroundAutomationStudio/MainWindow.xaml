@@ -382,16 +382,29 @@
                 <TabItem Header="{DynamicResource RunHistory}" x:Name="LogTab">
                     <Grid Margin="8">
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-                        <DockPanel Margin="0,0,0,12">
-                            <Button Content="{DynamicResource ClearLog}" Command="{Binding ClearLogCommand}" DockPanel.Dock="Right" Margin="10,0,0,0"/>
-                            <TextBlock Text="{DynamicResource LogPrivacy}" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
-                        </DockPanel>
+                        <StackPanel Margin="0,0,0,12">
+                            <DockPanel>
+                                <Button Content="{DynamicResource ClearLog}" Command="{Binding ClearLogCommand}" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,7"/>
+                                <Button x:Name="ExportReportButton" Content="{DynamicResource ExportReport}" Command="{Binding ExportReportCommand}"
+                                    ToolTip="{DynamicResource ReportTip}" AutomationProperties.HelpText="{DynamicResource ReportTip}"
+                                    DockPanel.Dock="Right" Margin="10,0,0,0" Padding="11,7" Background="#213B64" BorderBrush="#426CA8"/>
+                                <TextBlock Text="{DynamicResource LogPrivacy}" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <Border Margin="0,12,0,0" Background="#141A22" Padding="13,11" CornerRadius="7"
+                                    BorderThickness="1" BorderBrush="#303F53" Visibility="{Binding HasReport, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel>
+                                    <TextBlock x:Name="ReportTitleText" Text="{Binding ReportTitle}" Foreground="#AFC9FF" FontWeight="SemiBold" FontSize="14"/>
+                                    <TextBlock x:Name="ReportDetailText" Text="{Binding ReportDetail}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                               Foreground="{StaticResource TextSecondary}" LineHeight="18"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
                         <ListBox Grid.Row="1" ItemsSource="{Binding RunLog}" Background="Transparent" BorderThickness="0"
-                            HorizontalContentAlignment="Stretch" AutomationProperties.Name="{DynamicResource RunHistory}" VirtualizingPanel.VirtualizationMode="Recycling">
+                            HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{DynamicResource RunHistory}" VirtualizingPanel.VirtualizationMode="Recycling">
                             <ListBox.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/></ListBox.Resources>
                             <ListBox.ItemTemplate><DataTemplate>
                                 <Grid Margin="2,7">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="88"/><ColumnDefinition Width="84"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="78"/><ColumnDefinition Width="68"/><ColumnDefinition/></Grid.ColumnDefinitions>
                                     <TextBlock Text="{Binding Time}" Foreground="{StaticResource TextSecondary}" FontFamily="Consolas"/>
                                     <TextBlock Grid.Column="1" Text="{Binding Step}" Foreground="#AFC9FF" FontFamily="Consolas"/>
                                     <TextBlock Grid.Column="2" Text="{Binding Message}" TextWrapping="Wrap">

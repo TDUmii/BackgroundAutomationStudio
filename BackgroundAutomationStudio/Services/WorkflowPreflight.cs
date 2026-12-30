@@ -56,7 +56,7 @@ internal static class WorkflowPreflight
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or OverflowException)
             {
-                throw new InvalidOperationException(L($"Step {i + 1} - {ex.Message}", $"Bước {i + 1} - {ex.Message}"), ex);
+                throw RunReportRecorder.AtStep(new InvalidOperationException(L($"Step {i + 1} - {ex.Message}", $"Bước {i + 1} - {ex.Message}"), ex), i + 1);
             }
         }
 

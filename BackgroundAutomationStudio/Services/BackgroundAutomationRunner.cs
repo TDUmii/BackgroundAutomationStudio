@@ -6,7 +6,7 @@ using BackgroundAutomationStudio.Native;
 
 namespace BackgroundAutomationStudio.Services;
 
-public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IDisposable
+public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRunSignalSource, IDisposable
 {
     private readonly IWindowManager _windowManager;
     private readonly Func<string> _playbackModeProvider;
@@ -28,6 +28,12 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IDis
     public bool IsPaused => IsRunning && (!_pauseGate.IsSet || _autoFocusPaused);
     public event EventHandler<AutomationAction?>? CurrentActionChanged;
     public event EventHandler<string>? StatusChanged;
+    private event Action<RunSignal>? Signal;
+    event Action<RunSignal>? IRunSignalSource.PlaybackSignal
+    {
+        add => Signal += value;
+        remove => Signal -= value;
+    }
 
     public async Task RunAsync(WindowTarget target, IReadOnlyList<AutomationAction> actions, PlaybackRunOptions options, CancellationToken cancellationToken = default)
     {
@@ -83,6 +89,11 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IDis
             var name = Infrastructure.ActionTypeLocalizationConverter.Translate(step.ActionType);
             StatusChanged?.Invoke(this, L($"{engineLabel} - Run {label} - {name}", $"{engineLabel} - Lượt {label} - {name}"));
         }
+        void NextLinkedStep(AutomationAction step)
+        {
+            Signal?.Invoke(RunSignal.InputSubmitted);
+            ReportStep(step);
+        }
         _autoFocusPaused = false;
         try
         {
@@ -136,6 +147,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IDis
                         if (source is WaitAction wait)
                         {
                             await DelayWithPauseAsync(wait.Milliseconds, WaitUntilReady, token);
+                            Signal?.Invoke(RunSignal.WaitCompleted);
                             continue;
                         }
                         AutomationAction action;
@@ -149,9 +161,13 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IDis
                                 var gap = RepeatGap(lastGamePress, source, gamePressDuration, Stopwatch.GetElapsedTime(releasedAt));
                                 if (gap > 0) await DelayWithPauseAsync(gap, WaitUntilReady, token);
                                 await WaitUntilReady(token);
-                                keyWait = BindVisualWait(window, gameForeground);
+                                keyWait = BindVisualWait(window, gameForeground) with
+                                {
+                                    Started = () => Signal?.Invoke(RunSignal.HoldStarted)
+                                };
                             }
                             var visual = await ResolveVisualAsync(hwnd, source, target, IsReady, WaitUntilReady, token, keyWait);
+                            Signal?.Invoke(RunSignal.VisualGatePassed);
                             if (visual == null)
                             {
                                 if (keyWait?.Pressed == true)
@@ -184,9 +200,9 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IDis
                             GameHoldSequence.Read(enabled, step, token) is { } segments)
                         {
                             if (gameForeground)
-                                await GameInputDispatcher.PlayLinkedHoldsAsync(hwnd, segments, _pauseGate, IsReady, WaitUntilReady, ReportStep, token, gamePressDuration, target);
+                                await GameInputDispatcher.PlayLinkedHoldsAsync(hwnd, segments, _pauseGate, IsReady, WaitUntilReady, NextLinkedStep, token, gamePressDuration, target);
                             else
-                                await PostLinkedHoldsAsync(window, segments, IsReady, WaitUntilReady, ReportStep, token, gamePressDuration, target);
+                                await PostLinkedHoldsAsync(window, segments, IsReady, WaitUntilReady, NextLinkedStep, token, gamePressDuration, target);
                             token.ThrowIfCancellationRequested();
                             step += segments.Count - 1;
                             action = segments[^1].Row;
@@ -204,6 +220,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IDis
                         {
                             await DispatchBackgroundAsync(window, action, playbackMode, gamePressDuration, IsReady, ensureReady, token, validateMatch);
                         }
+                        Signal?.Invoke(RunSignal.InputSubmitted);
                         lastGamePress = action;
                         releasedAt = Stopwatch.GetTimestamp();
                     }
@@ -223,10 +240,12 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IDis
         catch (GameInputInterruptedException interruption) when (interruption.ManualPause && !token.IsCancellationRequested)
         {
             // A deliberate pause in a one-shot gesture is a safe stop, never a completed run.
+            Signal?.Invoke(RunSignal.PausedMidAction);
             StatusChanged?.Invoke(this, interruption.Message);
         }
         catch (Exception error) when (token.IsCancellationRequested && error is OperationCanceledException or GameInputInterruptedException)
         {
+            Signal?.Invoke(schedule?.IsCancellationRequested == true ? RunSignal.ScheduleReached : RunSignal.Stopped);
             StatusChanged?.Invoke(this, schedule?.IsCancellationRequested == true
                 ? L($"Schedule reached - stopped after {completedRuns} complete run(s)", $"Đã đến lịch dừng - kết thúc sau {completedRuns} lần chạy hoàn chỉnh")
                 : L("Workflow stopped", "Đã dừng quy trình"));

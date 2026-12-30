@@ -80,7 +80,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RunStepCommand = new AsyncRelayCommand(_ => PlayAsync(RunScope.Selected), _ => CanPlay && SelectedAction?.Enabled == true);
         RunFromCommand = new AsyncRelayCommand(_ => PlayAsync(RunScope.FromSelection), _ => CanPlay && SelectedAction != null);
         CheckCommand = new AsyncRelayCommand(_ => PlayAsync(RunScope.Check), _ => CanEditWorkflow && ScheduleError.Length == 0 && Actions.Count > 0);
-        ClearLogCommand = new RelayCommand(_ => { RunLog.Clear(); RunSummary = string.Empty; LastRunFailed = false; RaiseCommandStates(); }, _ => IsIdle && RunLog.Count > 0);
+        ExportReportCommand = new AsyncRelayCommand(_ => ExportReportAsync(), _ => IsIdle && HasReport && !IsPreview);
+        ClearLogCommand = new RelayCommand(_ => { SetLastReport(null); RunLog.Clear(); RunSummary = string.Empty; LastRunFailed = false; RaiseCommandStates(); }, _ => IsIdle && RunLog.Count > 0);
         RestoreScriptCommand = new RelayCommand(_ =>
         {
             SyncScriptFromVisual();
@@ -240,6 +241,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void RefreshLanguage()
     {
         OnPropertyChanged(nameof(EditorLanguage));
+        RefreshReportText();
         if (ScriptErrors.Length > 0)
             ScriptErrors = string.Join(Environment.NewLine, _scriptParser.Parse(ScriptText).Errors);
         if (FunctionErrors.Length > 0 && _functionDraftDirty)
@@ -311,6 +313,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _currentRow = null;
         _steamConnected = false;
         LastRunFailed = false;
+        SetLastReport(null);
         RunLog.Clear();
         RunSummary = string.Empty;
         _actionClipboard = null;
@@ -627,6 +630,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanChangeGameLock));
         OnPropertyChanged(nameof(CanRecord));
         OnPropertyChanged(nameof(CanPlay));
-        foreach (var command in new ICommand[] { PracticeCommand, OpenGameExampleCommand, UseGameModeCommand, SteamCommand, CheckCommand, RunStepCommand, RunFromCommand, ClearLogCommand, RestoreScriptCommand, SampleCommand, NewCommand, OpenCommand, SaveCommand, SaveAsCommand, SelectWindowCommand, StartRecordCommand, StopRecordCommand, CancelRecordCommand, RunCommand, PauseCommand, StopRunCommand, EditCommand, DeleteCommand, ClearAllCommand, UndoCommand, RedoCommand, DuplicateCommand, CopyCommand, CutCommand, PasteCommand, ToggleEnabledCommand, MoveUpCommand, MoveDownCommand, InsertAboveCommand, InsertBelowCommand, AddActionCommand, ManageFunctionsCommand, NewFunctionCommand, SaveFunctionCommand, DeleteFunctionCommand, CloseFunctionPanelCommand }) if (command is RelayCommand relay) relay.RaiseCanExecuteChanged(); else if (command is AsyncRelayCommand asyncRelay) asyncRelay.RaiseCanExecuteChanged(); }
+        foreach (var command in new ICommand[] { PracticeCommand, OpenGameExampleCommand, UseGameModeCommand, SteamCommand, CheckCommand, RunStepCommand, RunFromCommand, ExportReportCommand, ClearLogCommand, RestoreScriptCommand, SampleCommand, NewCommand, OpenCommand, SaveCommand, SaveAsCommand, SelectWindowCommand, StartRecordCommand, StopRecordCommand, CancelRecordCommand, RunCommand, PauseCommand, StopRunCommand, EditCommand, DeleteCommand, ClearAllCommand, UndoCommand, RedoCommand, DuplicateCommand, CopyCommand, CutCommand, PasteCommand, ToggleEnabledCommand, MoveUpCommand, MoveDownCommand, InsertAboveCommand, InsertBelowCommand, AddActionCommand, ManageFunctionsCommand, NewFunctionCommand, SaveFunctionCommand, DeleteFunctionCommand, CloseFunctionPanelCommand }) if (command is RelayCommand relay) relay.RaiseCanExecuteChanged(); else if (command is AsyncRelayCommand asyncRelay) asyncRelay.RaiseCanExecuteChanged(); }
     public void Dispose() { _pickCancellation?.Cancel(); StopRun(); EndPractice(); _recordTimer.Stop(); _coordinateOverlay.Dispose(); _recorder.Dispose(); _runner.Stop(); if (_runner is IDisposable disposable) disposable.Dispose(); _windowPicker.Dispose(); }
 }

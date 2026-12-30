@@ -11,6 +11,7 @@ internal static class VisualKeyWait
     internal sealed record Delivery(GameHoldSequence.BindKey Bind, Action Verify, Func<ushort, bool>? IsDown = null)
     {
         internal bool Pressed { get; set; }
+        internal Action? Started { get; init; }
     }
 
     // Limit abandoned native matchers as well as capture workers. A timed-out matcher never
@@ -194,8 +195,12 @@ internal static class VisualKeyWait
                     }
                     if (Remaining() <= poll) throw Timeout();
                     Verify();
-                    GameHoldSequence.Transition(held, keys, delivery.Bind, delivery.IsDown, inputToken);
-                    delivery.Pressed = held.Started;
+                    try { GameHoldSequence.Transition(held, keys, delivery.Bind, delivery.IsDown, inputToken); }
+                    finally
+                    {
+                        delivery.Pressed = held.Started;
+                        if (delivery.Pressed) delivery.Started?.Invoke();
+                    }
                     Verify();
                 }
                 await DelayAsync(poll).ConfigureAwait(false);

@@ -95,9 +95,9 @@ internal static class Program
                     if (state == "functions") vm.ManageFunctionsCommand.Execute(null);
                     if (state == "history")
                     {
-                        vm.RunLog.Add(new RunEntry("18:04:25", "1 / 3", language == "vi" ? "Đã hết thời gian chờ màu." : "Color match timed out.", true));
-                        vm.RunLog.Add(new RunEntry("18:04:20", "1 / 3", LocalizationService.Get("WaitForColor")));
-                        vm.RunLog.Add(new RunEntry("18:04:19", "1 / 2", LocalizationService.Get("KeyHold")));
+                        vm.CheckCommand.Execute(null);
+                        if (!vm.HasReport || vm.LastRunFailed)
+                            throw new InvalidOperationException("Offline preflight did not produce its report.");
                     }
                     if (state == "invalid") { vm.RepeatMode = RepeatModes.UntilTime; vm.ScheduleValue = "26:33"; }
                     if (state == "script") vm.ScriptText += "\nHOLD W+ 120";
