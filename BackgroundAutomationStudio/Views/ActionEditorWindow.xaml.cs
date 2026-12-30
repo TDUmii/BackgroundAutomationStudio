@@ -23,6 +23,8 @@ public partial class ActionEditorWindow : Window
     private bool _closed;
     private readonly PointerGestureDraft? _gesture;
     public AutomationAction Action { get; }
+    public static IReadOnlyList<int> ConfirmationChoices { get; } =
+        Array.AsReadOnly(Enumerable.Range(1, VisualConfirmation.Maximum).ToArray());
 
     public ActionEditorWindow(AutomationAction action, WindowTarget? target, WindowPickerService picker, IWindowManager windowManager)
     {
@@ -33,6 +35,12 @@ public partial class ActionEditorWindow : Window
         _windowManager = windowManager;
         // DialogService still shares its picker with other dialogs. This editor does not install
         // a hook or forward the selection click into the game.
+        Resources["ConfirmScanLabel"] = L("Checks in a row", "Số lần liên tiếp");
+        Resources["ConfirmScanHelp"] = action is ClickImageAction or ClickColorAction
+            ? L("Use 2 or more to ignore flashes. The center must stay within 4 px of the first match on each axis.",
+                "Chọn từ 2 lần để bỏ qua tín hiệu lóe lên. Tâm mục tiêu chỉ được lệch tối đa 4 px mỗi trục so với lần đầu.")
+            : L("Use 2 or more to ignore flashes. Keep 1 when holding keys so they release on the first match.",
+                "Chọn từ 2 lần để bỏ qua tín hiệu lóe lên. Khi giữ phím, chọn 1 để nhả ngay khi đạt điều kiện.");
         Resources["FramePickPoint"] = L("Pick from window", "Chọn trên ảnh chụp");
         Resources["FramePickDrag"] = L("Pick both endpoints from the window", "Chọn hai đầu đường kéo trên ảnh chụp");
         Resources["FrameDragPath"] = L("Drag path", "Đường kéo");
@@ -162,6 +170,18 @@ public partial class ActionEditorWindow : Window
             first.Focus();
             first.SelectAll();
             return ShowError($"{AutomationProperties.GetName(first)}. {first.ToolTip}");
+        }
+        if (Action is VisualScanAction)
+        {
+            try { VisualConfirmation.Validate(Action); }
+            catch (InvalidOperationException invalidCount)
+            {
+                var count = FindVisualChildren<ComboBox>(EditorBody)
+                    .FirstOrDefault(field => AutomationProperties.GetAutomationId(field) == "ScanConfirmations");
+                count?.BringIntoView();
+                count?.Focus();
+                return ShowError(invalidCount.Message);
+            }
         }
         if (Action is IVisualKeyWait)
         {

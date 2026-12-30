@@ -63,6 +63,11 @@ internal sealed partial class LiveChecks
                 initial.Thread == thread && NativeMethods.GetForegroundWindow() != room, "quiet-room-mismatch");
             var project = PracticeRoomProject.Create(actual, PlaybackModes.GameBackground, plan.Vi);
             QuietEvidence.Literal(project.Actions);
+            // Only the three passive checks can demand a streak. A held gate must
+            // release the key on the very first matching observation.
+            foreach (var i in new[] { 1, 4, 5 })
+                ((ColorScanAction)project.Actions[i]).Confirmations = plan.Confirmations;
+            QuietEvidence.Literal(project.Actions, plan.Confirmations);
             cover = new QuietCover(initial.Outer, marker, stop);
             var windows = new QuietWindows(child, initial, cover, project.Target!, marker, stop);
             using var done = new CancellationTokenSource();
@@ -77,7 +82,7 @@ internal sealed partial class LiveChecks
                 for (var iteration = 1; iteration <= plan.Iterations; iteration++)
                 {
                     windows.Check();
-                    QuietEvidence.Literal(project.Actions);
+                    QuietEvidence.Literal(project.Actions, plan.Confirmations);
                     var proof = new Evidence(project.Actions);
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
                     deadline.CancelAfter(TimeSpan.FromSeconds(43));
@@ -89,7 +94,7 @@ internal sealed partial class LiveChecks
                     {
                         if (action == null) return;
                         windows.Check();
-                        QuietEvidence.Literal(project.Actions);
+                        QuietEvidence.Literal(project.Actions, plan.Confirmations);
                         proof.Advance(action);
                         report.Advance();
                     };
@@ -113,6 +118,7 @@ internal sealed partial class LiveChecks
                     var endFrame = await QuietEvidence.CaptureAsync(windows, deadline.Token);
                     Evidence.ConfirmWitness(endFrame, background: true, complete: true);
                     Console.WriteLine($"PASS quiet_iteration={iteration} steps=6 wgc_scans={proof.Scans} " +
+                        $"confirmed={proof.Streak(2)},{proof.Streak(5)},{proof.Streak(6)} held={proof.Streak(3)} " +
                         $"reset=blue drive=green route=amber finish=green beacon=green elapsed_ms={Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0}");
                 }
                 windows.Check();

@@ -11,7 +11,7 @@ using Studio.ShellChecks;
 
 namespace Studio.PracticeChecks;
 
-internal sealed record Plan(Options Package, bool Background, int Iterations, bool Quiet = false)
+internal sealed record Plan(Options Package, bool Background, int Iterations, bool Quiet = false, int Confirmations = 1)
 {
     internal const string Usage = """
         Studio.PracticeChecks [--headless]
@@ -19,7 +19,7 @@ internal sealed record Plan(Options Package, bool Background, int Iterations, bo
         Studio.PracticeChecks --live --mode background|foreground --exe <absolute Studio exe> --sha256 <digest>
                               [--iterations 1..10] [--language vi|en]
         Studio.PracticeChecks --live --quiet --mode background --exe <absolute Studio exe> --sha256 <digest>
-                              [--iterations 1..10] [--language vi|en]
+                              [--iterations 1..10] [--language vi|en] [--confirmations 1..5]
         Default/headless use only local test data. Inspection does not start the supplied executable.
         Live requires a trusted single-file release. For ordinary live checks leave the desktop idle.
         Background takes focus on a private guard. Foreground moves the real cursor. Escape or Ctrl+C stops.
@@ -33,14 +33,14 @@ internal sealed record Plan(Options Package, bool Background, int Iterations, bo
     internal static Plan? Parse(string[] args)
     {
         if (args is [] or ["--headless"]) return null;
-        if (args.Length is < 5 or > 12 || args[0] is not ("--inspect" or "--live"))
+        if (args.Length is < 5 or > 14 || args[0] is not ("--inspect" or "--live"))
             throw new ArgumentException(Usage);
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         var quiet = false;
         for (var i = 1; i < args.Length; i++)
         {
             if (args[i] == "--quiet" && !quiet && args[0] == "--live") { quiet = true; continue; }
-            if (i + 1 >= args.Length || args[i] is not ("--mode" or "--iterations" or "--exe" or "--sha256" or "--language") ||
+            if (i + 1 >= args.Length || args[i] is not ("--mode" or "--iterations" or "--exe" or "--sha256" or "--language" or "--confirmations") ||
                 !values.TryAdd(args[i], args[i + 1])) throw new ArgumentException(Usage);
             i++;
         }
@@ -51,9 +51,11 @@ internal sealed record Plan(Options Package, bool Background, int Iterations, bo
             language is not ("vi" or "en") || inspect && values.Count != 2 ||
             !inspect && mode is not ("background" or "foreground") || quiet && mode != "background" ||
             !int.TryParse(values.GetValueOrDefault("--iterations", "1"), NumberStyles.None, CultureInfo.InvariantCulture, out var count) ||
-            count is < 1 or > 10) throw new ArgumentException(Usage);
+            count is < 1 or > 10 || !quiet && values.ContainsKey("--confirmations") ||
+            !int.TryParse(values.GetValueOrDefault("--confirmations", "1"), NumberStyles.None, CultureInfo.InvariantCulture, out var checks) ||
+            checks is < 1 or > 5) throw new ArgumentException(Usage);
         var package = Options.Parse([args[0], "--exe", path, "--sha256", hash, "--language", language])!;
-        return new(package, mode == "background", count, quiet);
+        return new(package, mode == "background", count, quiet, checks);
     }
 
     internal ProcessStartInfo Child(string session, int pid, long ticks)

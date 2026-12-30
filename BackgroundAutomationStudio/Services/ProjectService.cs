@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.IO;
 using BackgroundAutomationStudio.Models;
 
@@ -11,6 +12,20 @@ public sealed class ProjectService
 {
     public static JsonSerializerOptions JsonOptions { get; } = new()
     {
+        // Keep the original wire format for ordinary single-observation projects.
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers =
+            {
+                static info =>
+                {
+                    if (!typeof(VisualScanAction).IsAssignableFrom(info.Type)) return;
+                    foreach (var property in info.Properties)
+                        if (property.Name == "confirmations")
+                            property.ShouldSerialize = static (_, count) => count is not 1;
+                }
+            }
+        },
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         MaxDepth = 32,

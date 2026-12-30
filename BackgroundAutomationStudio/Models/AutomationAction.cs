@@ -215,37 +215,31 @@ public sealed class WaitAction : AutomationAction
     public override AutomationAction Clone() { var a = new WaitAction { Milliseconds = Milliseconds }; CopyCommonTo(a); return a; }
 }
 
-public abstract class ImageScanAction : AutomationAction
+/// <summary>Shared client geometry and polling contract for the four visual steps.</summary>
+public abstract class VisualScanAction : AutomationAction
 {
-    private string _templateName = string.Empty;
-    private byte[] _templatePng = [];
-    private int _similarityPercent = 88;
     private int _timeoutMilliseconds = 10000;
     private int _pollIntervalMilliseconds = 150;
     private int _regionX;
     private int _regionY;
     private int _regionWidth;
     private int _regionHeight;
+    private int _confirmations = 1;
 
-    public string TemplateName { get => _templateName; set { if (SetProperty(ref _templateName, value?.Trim() ?? string.Empty)) OnPropertyChanged(nameof(Summary)); } }
-    public byte[] TemplatePng { get => _templatePng; set { if (SetProperty(ref _templatePng, value ?? [])) { OnPropertyChanged(nameof(Summary)); OnPropertyChanged(nameof(HasTemplate)); } } }
-    public int SimilarityPercent { get => _similarityPercent; set { if (SetProperty(ref _similarityPercent, Math.Clamp(value, 1, 100))) OnPropertyChanged(nameof(Summary)); } }
     public int TimeoutMilliseconds { get => _timeoutMilliseconds; set { if (SetProperty(ref _timeoutMilliseconds, Math.Clamp(value, 0, 3_600_000))) OnPropertyChanged(nameof(Summary)); } }
     public int PollIntervalMilliseconds { get => _pollIntervalMilliseconds; set { if (SetProperty(ref _pollIntervalMilliseconds, Math.Clamp(value, 50, 10_000))) OnPropertyChanged(nameof(Summary)); } }
     public int RegionX { get => _regionX; set => SetProperty(ref _regionX, Math.Max(0, value)); }
     public int RegionY { get => _regionY; set => SetProperty(ref _regionY, Math.Max(0, value)); }
     public int RegionWidth { get => _regionWidth; set { if (SetProperty(ref _regionWidth, Math.Max(0, value))) OnPropertyChanged(nameof(Summary)); } }
     public int RegionHeight { get => _regionHeight; set { if (SetProperty(ref _regionHeight, Math.Max(0, value))) OnPropertyChanged(nameof(Summary)); } }
-    [JsonIgnore] public bool HasTemplate => TemplatePng.Length > 0;
-    [JsonIgnore] public double TemplateScaleX { get; set; } = 1;
-    [JsonIgnore] public double TemplateScaleY { get; set; } = 1;
+    // Preserve invalid imported values until validation. Silently clamping a count
+    // would allow a workflow to proceed on weaker evidence than its author requested.
+    public int Confirmations { get => _confirmations; set { if (SetProperty(ref _confirmations, value)) OnPropertyChanged(nameof(Summary)); } }
     [JsonIgnore] public bool UsesFullClient => RegionWidth == 0 || RegionHeight == 0;
 
-    protected void CopyImageScanTo(ImageScanAction target)
+    protected void CopyScanTo(VisualScanAction target)
     {
-        target.TemplateName = TemplateName;
-        target.TemplatePng = TemplatePng.ToArray();
-        target.SimilarityPercent = SimilarityPercent;
+        target.Confirmations = Confirmations;
         target.TimeoutMilliseconds = TimeoutMilliseconds;
         target.PollIntervalMilliseconds = PollIntervalMilliseconds;
         target.RegionX = RegionX;
@@ -253,6 +247,28 @@ public abstract class ImageScanAction : AutomationAction
         target.RegionWidth = RegionWidth;
         target.RegionHeight = RegionHeight;
         CopyCommonTo(target);
+    }
+}
+
+public abstract class ImageScanAction : VisualScanAction
+{
+    private string _templateName = string.Empty;
+    private byte[] _templatePng = [];
+    private int _similarityPercent = 88;
+
+    public string TemplateName { get => _templateName; set { if (SetProperty(ref _templateName, value?.Trim() ?? string.Empty)) OnPropertyChanged(nameof(Summary)); } }
+    public byte[] TemplatePng { get => _templatePng; set { if (SetProperty(ref _templatePng, value ?? [])) { OnPropertyChanged(nameof(Summary)); OnPropertyChanged(nameof(HasTemplate)); } } }
+    public int SimilarityPercent { get => _similarityPercent; set { if (SetProperty(ref _similarityPercent, Math.Clamp(value, 1, 100))) OnPropertyChanged(nameof(Summary)); } }
+    [JsonIgnore] public bool HasTemplate => TemplatePng.Length > 0;
+    [JsonIgnore] public double TemplateScaleX { get; set; } = 1;
+    [JsonIgnore] public double TemplateScaleY { get; set; } = 1;
+
+    protected void CopyImageScanTo(ImageScanAction target)
+    {
+        target.TemplateName = TemplateName;
+        target.TemplatePng = TemplatePng.ToArray();
+        target.SimilarityPercent = SimilarityPercent;
+        CopyScanTo(target);
     }
 
     protected string ImageSummary(string behavior) => $"{behavior}  {SimilarityPercent}%  {(UsesFullClient ? "Full client" : $"{RegionWidth} x {RegionHeight} at {RegionX},{RegionY}")}";
@@ -296,17 +312,11 @@ public sealed class ClickImageAction : ImageScanAction
     public override AutomationAction Clone() { var action = new ClickImageAction { OffsetX = OffsetX, OffsetY = OffsetY, RightClick = RightClick }; CopyImageScanTo(action); return action; }
 }
 
-public abstract class ColorScanAction : AutomationAction
+public abstract class ColorScanAction : VisualScanAction
 {
     private string _colorHex = "#FF3B30";
     private int _tolerance = 18;
     private int _minimumPixels = 9;
-    private int _timeoutMilliseconds = 10000;
-    private int _pollIntervalMilliseconds = 150;
-    private int _regionX;
-    private int _regionY;
-    private int _regionWidth;
-    private int _regionHeight;
 
     public string ColorHex
     {
@@ -322,13 +332,6 @@ public abstract class ColorScanAction : AutomationAction
     [JsonIgnore] public int Blue { get => GetChannel(2); set => SetChannel(2, value); }
     public int Tolerance { get => _tolerance; set { if (SetProperty(ref _tolerance, Math.Clamp(value, 0, 255))) OnPropertyChanged(nameof(Summary)); } }
     public int MinimumPixels { get => _minimumPixels; set { if (SetProperty(ref _minimumPixels, Math.Clamp(value, 1, 1_000_000))) OnPropertyChanged(nameof(Summary)); } }
-    public int TimeoutMilliseconds { get => _timeoutMilliseconds; set { if (SetProperty(ref _timeoutMilliseconds, Math.Clamp(value, 0, 3_600_000))) OnPropertyChanged(nameof(Summary)); } }
-    public int PollIntervalMilliseconds { get => _pollIntervalMilliseconds; set { if (SetProperty(ref _pollIntervalMilliseconds, Math.Clamp(value, 50, 10_000))) OnPropertyChanged(nameof(Summary)); } }
-    public int RegionX { get => _regionX; set => SetProperty(ref _regionX, Math.Max(0, value)); }
-    public int RegionY { get => _regionY; set => SetProperty(ref _regionY, Math.Max(0, value)); }
-    public int RegionWidth { get => _regionWidth; set { if (SetProperty(ref _regionWidth, Math.Max(0, value))) OnPropertyChanged(nameof(Summary)); } }
-    public int RegionHeight { get => _regionHeight; set { if (SetProperty(ref _regionHeight, Math.Max(0, value))) OnPropertyChanged(nameof(Summary)); } }
-    [JsonIgnore] public bool UsesFullClient => RegionWidth == 0 || RegionHeight == 0;
     [JsonIgnore] public bool HasValidColor => TryParseColor(ColorHex, out _, out _, out _);
 
     public static bool TryParseColor(string? value, out byte red, out byte green, out byte blue)
@@ -343,9 +346,7 @@ public abstract class ColorScanAction : AutomationAction
     protected void CopyColorScanTo(ColorScanAction target)
     {
         target.ColorHex = ColorHex; target.Tolerance = Tolerance; target.MinimumPixels = MinimumPixels;
-        target.TimeoutMilliseconds = TimeoutMilliseconds; target.PollIntervalMilliseconds = PollIntervalMilliseconds;
-        target.RegionX = RegionX; target.RegionY = RegionY; target.RegionWidth = RegionWidth; target.RegionHeight = RegionHeight;
-        CopyCommonTo(target);
+        CopyScanTo(target);
     }
 
     protected string ColorSummary(string behavior) => $"{behavior}  {ColorHex}  ±{Tolerance}  {(UsesFullClient ? "Full client" : $"{RegionWidth} x {RegionHeight} at {RegionX},{RegionY}")}";

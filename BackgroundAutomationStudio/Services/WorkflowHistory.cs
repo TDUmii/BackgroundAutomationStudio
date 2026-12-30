@@ -201,6 +201,8 @@ public sealed class WorkflowHistory
     {
         if (left.Id != right.Id || left.GetType() != right.GetType() || left.Enabled != right.Enabled ||
             left.DelayBefore != right.DelayBefore || left.Note != right.Note) return false;
+        if (left is VisualScanAction visual && right is VisualScanAction compared &&
+            visual.Confirmations != compared.Confirmations) return false;
         if (left is GamePointerAction pointer && right is GamePointerAction other &&
             (pointer.HeldKeys != other.HeldKeys || pointer.ContinueKeys != other.ContinueKeys)) return false;
         return (left, right) switch

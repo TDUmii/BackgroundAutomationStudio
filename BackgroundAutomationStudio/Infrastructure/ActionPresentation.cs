@@ -41,6 +41,8 @@ public sealed class ActionPresentation : IMultiValueConverter
             CallFunctionAction { FunctionName.Length: 0 } => L("Choose a function", "Chọn hàm"),
             _ => action.Summary
         };
+        if (action is VisualScanAction { Confirmations: > 1 } scan)
+            body = L($"{scan.Confirmations} checks", $"{scan.Confirmations} lần") + "   ·   " + body;
         if (action is IVisualKeyWait { HoldKeys: { } held })
             body = $"{L("Hold", "Giữ")} {held}   ·   {body}";
         if (action is DragAction { Waypoints.Count: > 0 } path)

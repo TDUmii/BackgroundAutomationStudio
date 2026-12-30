@@ -13,6 +13,7 @@ public sealed class ScriptParser
         var vi = string.Equals(language, "vi", StringComparison.OrdinalIgnoreCase);
         var result = new ScriptParseResult();
         var pointerKeys = new PointerKeyDirectives(result, vi);
+        var confirmation = new ConfirmationDirective();
         var pendingNote = string.Empty;
         var pendingDelay = 0;
         var delayLine = 0;
@@ -44,7 +45,7 @@ public sealed class ScriptParser
                 continue;
             }
 
-            if (raw[0] == '#' && pointerKeys.Read(raw, line, first)) continue;
+            if (raw[0] == '#' && (confirmation.Read(raw, line, first, result, vi) || pointerKeys.Read(raw, line, first))) continue;
             const string marker = "# CONTINUE_KEYS";
             if (raw.StartsWith(marker, StringComparison.OrdinalIgnoreCase) &&
                 (raw.Length == marker.Length || char.IsWhiteSpace(raw[marker.Length])))
@@ -68,6 +69,7 @@ public sealed class ScriptParser
             var statement = new Statement(raw, first, line, vi, result, fields);
             var action = statement.Read();
             pointerKeys.Apply(action, invalidStatement: action == null);
+            action = confirmation.Apply(action, result, vi);
             if (action is not null)
             {
                 action.Enabled = !disabled;
@@ -87,6 +89,7 @@ public sealed class ScriptParser
         }
         if (delayLine != 0) result.Errors.Add(ScriptDiagnosticText.Create(delayLine, delayColumn, ScriptIssue.MissingStep, vi));
         pointerKeys.Apply(null);
+        confirmation.RequireVisual(result, vi);
         if (continueLine != 0) result.Errors.Add(ScriptDiagnosticText.Create(continueLine, continueColumn, ScriptIssue.ContinueRequiresHold, vi));
         return result;
     }
@@ -100,6 +103,11 @@ public sealed class ScriptParser
             if (action.DelayBefore > 0) lines.Add($"# DELAY {action.DelayBefore}");
             if (action is KeyHoldAction { ContinueKeys: true }) lines.Add("# CONTINUE_KEYS");
             if (action is GamePointerAction pointer) PointerKeyDirectives.Write(pointer, lines);
+            if (action is VisualScanAction visual)
+            {
+                VisualConfirmation.Validate(visual);
+                if (visual.Confirmations > 1) lines.Add($"# CONFIRM {visual.Confirmations}");
+            }
             // Match EnumerateLines above, including FF, NEL and the Unicode line/paragraph
             // separators. No fragment of a note or bare token can become another command.
             if (!string.IsNullOrWhiteSpace(action.Note)) lines.Add($"# NOTE {action.Note.ReplaceLineEndings(" ")}");

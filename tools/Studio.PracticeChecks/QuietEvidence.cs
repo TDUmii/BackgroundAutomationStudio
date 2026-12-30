@@ -12,9 +12,9 @@ internal sealed class QuietEvidence(QuietWindows windows, Evidence proof, IReadO
 {
     internal int Frames { get; private set; }
 
-    internal static void Literal(IReadOnlyList<AutomationAction> steps)
+    internal static void Literal(IReadOnlyList<AutomationAction> steps, int confirmations = 1)
     {
-        Require(steps.Count == 6 && steps.All(row => row.Enabled && row.DelayBefore == 0) &&
+        Require(confirmations is >= 1 and <= 5 && steps.Count == 6 && steps.All(row => row.Enabled && row.DelayBefore == 0) &&
             steps[0] is KeyPressAction { KeyName: "R" } &&
             steps[1] is WaitForColorAction { HoldKeys: null, WaitForDisappear: false, ColorHex: "#68A5FF" } &&
             steps[2] is WaitForColorAction { HoldKeys: "RIGHT", WaitForDisappear: false, ColorHex: "#46E6A1" } &&
@@ -31,6 +31,7 @@ internal sealed class QuietEvidence(QuietWindows windows, Evidence proof, IReadO
         foreach (var i in new[] { 1, 2, 4, 5 })
         {
             var scan = (ColorScanAction)steps[i];
+            Require(scan.Confirmations == (i == 2 ? 1 : confirmations), "quiet-confirmations");
             var expected = i switch
             {
                 1 => (574, 120, 86, 36, 9, 240, 9000, 120),

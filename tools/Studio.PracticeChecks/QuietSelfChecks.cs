@@ -24,6 +24,12 @@ internal static class QuietSelfChecks
         Require(quiet is { Quiet: true, Background: true, Iterations: 10 } &&
             quiet.Engine == PlaybackModes.GameBackground && !Plan.Parse(ordinary)!.Quiet &&
             Plan.Parse([.. ordinary, "--quiet"])!.Quiet, "quiet-cli");
+        Require(quiet.Confirmations == 1 && Plan.Parse([.. ordinary, "--quiet", "--confirmations", "5"])!.Confirmations == 5,
+            "quiet-confirmation-cli");
+        Reject(() => Plan.Parse([.. ordinary, "--confirmations", "2"]));
+        foreach (var invalid in new[] { "-1", "0", "6", "2.5", "NaN", "3 ", " 3" })
+            Reject(() => Plan.Parse([.. ordinary, "--quiet", "--confirmations", invalid]));
+        Reject(() => Plan.Parse([.. ordinary, "--quiet", "--confirmations", "2", "--confirmations", "2"]));
         Require(Plan.Parse(["--live", "--mode", "foreground", "--exe", path, "--sha256", hash])
             is { Quiet: false, Background: false }, "ordinary-foreground-changed");
         var pid = Environment.ProcessId == 17 ? 18 : 17;
@@ -86,6 +92,27 @@ internal static class QuietSelfChecks
             WindowClassName = "Room", WindowTitle = PracticeRoomProject.WindowTitle(session, true) };
         IReadOnlyList<AutomationAction> Fixture() => PracticeRoomProject.Create(target, PlaybackModes.GameBackground, true).Actions;
         QuietEvidence.Literal(Fixture());
+        var guarded = Fixture();
+        foreach (var i in new[] { 1, 4, 5 }) ((ColorScanAction)guarded[i]).Confirmations = 3;
+        QuietEvidence.Literal(guarded, 3);
+        Reject(() => QuietEvidence.Literal(guarded));
+        Reject(() => QuietEvidence.Literal(guarded, 0));
+        var streak = new Evidence(guarded);
+        streak.Advance(guarded[0]);
+        streak.Advance(guarded[1]);
+        streak.Match(PracticeRoom.Ready, true);
+        streak.Match(PracticeRoom.Ready, true);
+        Reject(() => streak.Advance(guarded[2]));
+        streak.Match(PracticeRoom.Ready, false);
+        streak.Match(PracticeRoom.Ready, true);
+        Reject(() => streak.Advance(guarded[2]));
+        streak.Match(PracticeRoom.Ready, true);
+        streak.Match(PracticeRoom.Ready, true);
+        Require(streak.Streak(2) == 3, "quiet-streak-reset");
+        streak.Advance(guarded[2]);
+        ((ColorScanAction)guarded[2]).Confirmations = 2;
+        Reject(() => QuietEvidence.Literal(guarded, 3));
+        Reject(() => new Evidence(guarded));
         foreach (var alter in new Action<IReadOnlyList<AutomationAction>>[]
         {
             actions => ((KeyPressAction)actions[0]).KeyName = "LEFT",

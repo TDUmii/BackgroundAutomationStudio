@@ -34,6 +34,8 @@ For a local unlocked Windows desktop, use a trusted single-file build that inclu
 if ($LASTEXITCODE -ne 0) { throw 'Quiet practice checks failed' }
 ```
 
+For a repeated visual check, add `--confirmations 3` to the quiet command. Values from 1 to 5 are accepted in quiet mode only. The checker requires that many consecutive positive observations of the blue reset, the amber click target and the green finish. A miss resets the relevant count. The held Right key still releases on the first valid green observation. The line `confirmed=3,3,3 held=1` shows the independent evidence counts for those four gates. The default is 1 and uses the unmodified bundled practice plan.
+
 The checker starts only its own verified practice child, with a fresh session GUID and the parent process ID and start time. The quiet window starts outside the virtual desktop, skips the taskbar and uses the no-activate tool-window styles. A disabled, non-activating private cover is placed at the bottom of the normal z-order. The child accepts its initial move behind the matching cover only after verifying the parent and per-session marker. Both surfaces are real windows. The cover may be visible in an exposed part of the desktop or if higher windows are moved. Windows may display its capture indicator.
 
 Keyboard and mouse activity in other applications are not sampled. Changes from one unrelated foreground window to another are allowed. Quiet mode does not register a hotkey, install global hooks, request foreground, restore a user's previous foreground window, reposition the pointer or wait for an idle keyboard. Use **Ctrl+C in the checker's console** to cancel. Escape in another application has no effect. The deadline is 45 seconds for startup plus 45 seconds per iteration.

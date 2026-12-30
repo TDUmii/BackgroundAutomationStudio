@@ -7,6 +7,7 @@ internal enum ScriptIssue
     DuplicateDelay, InvalidDelay, MissingStep, UnknownCommand, PointArguments, XCoordinate, YCoordinate, NegativeMove, NegativePointer,
     WaitNumber, NegativeWait, KeyRequired, UnsupportedKey, HoldArguments, HoldDuration, WaitHoldKeys, WaitHoldTimeout,
     DuplicateContinue, ContinueRequiresHold, ContinueArgument,
+    DuplicateConfirm, ConfirmCount, ConfirmVisual, ConfirmHold,
     PointerKeys, DuplicatePointerKeys, PointerStepRequired, DragStepRequired, DragKeyTime, DragKeyUnchanged,
     DragPointArguments, DragPointTime, DragPointLimit, DragPointRequired,
     DragArguments, DragNumbers, DragCoordinates, DragDuration, ScrollArguments, ScrollNumbers, ScrollCoordinates, WheelDelta,
@@ -19,6 +20,15 @@ internal enum ScriptIssue
 /// <summary>All display messages are bounded. Do not pass arbitrary source lines or text payloads here.</summary>
 internal static class ScriptDiagnosticText
 {
+    internal static ScriptError ConfirmationTimeout(int line, int column, VisualScanAction visual, bool vietnamese)
+    {
+        var gap = (long)(visual.Confirmations - 1) * visual.PollIntervalMilliseconds;
+        var message = vietnamese
+            ? $"Với {visual.Confirmations} lần xác nhận, hãy đặt thời gian chờ trên {gap} ms và tính thêm thời gian chụp ảnh"
+            : $"For {visual.Confirmations} confirmations, use a timeout longer than {gap} ms and allow time to capture each frame";
+        return new ScriptError(line, message) { Column = column, Vietnamese = vietnamese };
+    }
+
     internal static ScriptError Create(int line, int column, ScriptIssue issue, bool vietnamese, ReadOnlySpan<char> identifier = default)
     {
         var detail = DisplayName(identifier);
@@ -26,6 +36,10 @@ internal static class ScriptDiagnosticText
         {
             ScriptIssue.DuplicateDelay => ("Only one delay is allowed before a step", "Mỗi bước chỉ được có một dòng # DELAY"),
             ScriptIssue.InvalidDelay => ("Step delay must be a non-negative number of milliseconds", "Sau # DELAY, hãy nhập số mili giây nguyên không âm"),
+            ScriptIssue.DuplicateConfirm => ("Only one # CONFIRM is allowed per step", "Mỗi bước chỉ được có một dòng # CONFIRM"),
+            ScriptIssue.ConfirmCount => ("Use # CONFIRM with one count from 1 to 5", "Sau # CONFIRM, hãy nhập một số nguyên từ 1 đến 5"),
+            ScriptIssue.ConfirmVisual => ("Follow # CONFIRM with an image or color wait or click", "Sau # CONFIRM cần có một bước chờ hoặc nhấp theo ảnh hay màu"),
+            ScriptIssue.ConfirmHold => ("Use one confirmation when holding keys during a visual wait", "Khi giữ phím trong lúc chờ, chỉ dùng một lần xác nhận"),
             ScriptIssue.MissingStep => ("A step must follow the delay", "Hãy thêm một thao tác sau # DELAY"),
             ScriptIssue.DuplicateContinue => ("Only one # CONTINUE_KEYS is allowed before a hold", "Mỗi lệnh HOLD chỉ được có một dòng # CONTINUE_KEYS"),
             ScriptIssue.ContinueRequiresHold => ("Use # CONTINUE_KEYS with HOLD or a pointer step with # WITH_KEYS", "Dùng # CONTINUE_KEYS cho HOLD hoặc thao tác chuột có # WITH_KEYS"),

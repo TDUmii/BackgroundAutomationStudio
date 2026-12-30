@@ -22,6 +22,7 @@ internal static class WorkflowPreflight
                 if (source is KeyHoldAction hold) GameInputDispatcher.ResolveChord(hold.KeyName);
                 if (source is KeyPressAction press) GameInputDispatcher.ResolveChord(press.KeyName);
                 if (source is GamePointerAction gesture) PointerKeyRules.Validate(gesture, token, playbackMode);
+                VisualConfirmation.Validate(source);
                 if (source is IVisualKeyWait) VisualKeyWait.Validate(source, playbackMode);
                 if (playbackMode == PlaybackModes.GameForeground) registeredShortcuts?.ValidateForeground(source, token);
                 if (source is ImageScanAction image)

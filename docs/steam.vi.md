@@ -79,6 +79,7 @@ Chọn **Thêm thao tác → Chờ màu** hoặc bước chờ ảnh. Dùng côn
 
 ![Cắt mẫu tín hiệu xanh và chọn vùng quét có khoảng đệm trong phòng tập](images/chon-vung.png)
 
+- Khi game chuyển cảnh có đèn lóe lên, đặt **Số lần liên tiếp** là 2 hoặc 3. Một lần quét không đạt sẽ bắt đầu lại chuỗi xác nhận. Khi giữ phím, chọn 1 để nhả ngay ở lần đạt đầu tiên. [Cách dùng và giới hạn](visual-key-waits.md#xac-nhan-lien-tiep).
 - Nếu nhiều vị trí có màu giống nhau, thu hẹp vùng quét hoặc dùng ảnh mẫu. Số điểm màu tối thiểu được tính trên một mảng liền nhau.
 - Sau khi nhấp, thêm một bước chờ dấu hiệu của màn tiếp theo. Điều này giúp phát hiện lúc game bỏ qua thao tác.
 - Nếu nút bấm dịch chuyển khi đổi kích thước, kiểm tra **Co giãn tọa độ**. Khung đen, tỉ lệ màn hình và cách game tự bố trí giao diện có thể làm lệch vị trí. Lấy mẫu lại khi bố cục thay đổi.

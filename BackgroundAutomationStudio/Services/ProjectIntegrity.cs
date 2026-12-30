@@ -64,7 +64,7 @@ internal static class ProjectIntegrity
             var containers = 0;
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var fields = new HashSet<string>?[ProjectService.JsonOptions.MaxDepth + 1];
-            var waits = new WaitFields[fields.Length];
+            var scans = new VisualFields[fields.Length];
             fields[1] = names;
             var validateRegionValue = false;
             var ticks = 0;
@@ -87,9 +87,9 @@ internal static class ProjectIntegrity
                     var depth = reader.CurrentDepth + 1;
                     if (depth >= fields.Length) throw Invalid("Project nesting is too deep.", "Dự án lồng quá nhiều cấp.");
                     (fields[depth] ??= new(StringComparer.OrdinalIgnoreCase)).Clear();
-                    waits[depth] = default;
+                    scans[depth] = default;
                 }
-                else if (reader.TokenType == JsonTokenType.EndObject) waits[reader.CurrentDepth + 1].Validate();
+                else if (reader.TokenType == JsonTokenType.EndObject) scans[reader.CurrentDepth + 1].Validate();
                 else if (reader.TokenType == JsonTokenType.PropertyName)
                 {
                     var keys = fields[reader.CurrentDepth]!;
@@ -99,8 +99,10 @@ internal static class ProjectIntegrity
                     if (!keys.Add(name))
                         throw Invalid("Invalid or duplicate project fields.", "Dự án có trường không hợp lệ hoặc bị trùng.");
                     if (name == "$type" || name.Equals("timeoutMilliseconds", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("pollIntervalMilliseconds", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("confirmations", StringComparison.OrdinalIgnoreCase) ||
                         name.Equals("holdKeys", StringComparison.OrdinalIgnoreCase))
-                        waits[reader.CurrentDepth].Observe(name, reader);
+                        scans[reader.CurrentDepth].Observe(name, reader);
                     // Model setters clamp numeric edits for the UI. A negative rectangle in a
                     // project must never be clamped to the full-window sentinel (0, 0).
                     validateRegionValue = name.StartsWith("region", StringComparison.OrdinalIgnoreCase) &&
@@ -184,6 +186,11 @@ internal static class ProjectIntegrity
                 token.ThrowIfCancellationRequested();
                 if (action == null) throw Invalid("The project contains an empty step.", "Dự án có bước bị trống.");
                 payload += action.Note.Length;
+                if (action is VisualScanAction)
+                {
+                    try { VisualConfirmation.Validate(action); }
+                    catch (InvalidOperationException error) { throw new InvalidDataException(error.Message, error); }
+                }
                 if (action is IVisualKeyWait { HoldKeys: { } chord })
                 {
                     try { VisualKeyWait.Validate(action); }
@@ -216,17 +223,31 @@ internal static class ProjectIntegrity
         }
     }
 
-    // Inspect the three original fields before the model supplies a default or clamps an
-    // edited timeout. Never silently drop a key hold on an unsupported action type.
-    private struct WaitFields
+    // Inspect opt-in scan metadata before UI setters clamp timings or supply defaults.
+    // Track presence per object, including disabled actions inside reusable functions.
+    private struct VisualFields
     {
-        private bool _wait, _keys, _timeout;
+        private bool _visual, _wait, _keys, _timeout, _poll;
+        private int _confirmations;
 
         internal void Observe(string name, Utf8JsonReader lookahead)
         {
             if (name == "$type")
-                _wait = lookahead.Read() && lookahead.TokenType == JsonTokenType.String &&
-                    (lookahead.ValueTextEquals("waitForColor"u8) || lookahead.ValueTextEquals("waitForImage"u8));
+            {
+                if (!lookahead.Read() || lookahead.TokenType != JsonTokenType.String) return;
+                _wait = lookahead.ValueTextEquals("waitForColor"u8) || lookahead.ValueTextEquals("waitForImage"u8);
+                _visual = _wait || lookahead.ValueTextEquals("clickColor"u8) || lookahead.ValueTextEquals("clickImage"u8);
+            }
+            else if (name.Equals("confirmations", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!lookahead.Read() || lookahead.TokenType != JsonTokenType.Number ||
+                    !lookahead.TryGetInt32(out _confirmations) || _confirmations is < 1 or > VisualConfirmation.Maximum)
+                    throw Invalid("Confirmations must be a whole number from 1 to 5.",
+                        "Số lần xác nhận phải là số nguyên từ 1 đến 5.");
+            }
+            else if (name.Equals("pollIntervalMilliseconds", StringComparison.OrdinalIgnoreCase))
+                _poll = lookahead.Read() && lookahead.TokenType == JsonTokenType.Number &&
+                    lookahead.TryGetInt32(out var poll) && poll is >= 50 and <= 10_000;
             else if (name.Equals("timeoutMilliseconds", StringComparison.OrdinalIgnoreCase))
                 _timeout = lookahead.Read() && lookahead.TokenType == JsonTokenType.Number &&
                     lookahead.TryGetInt32(out var timeout) && timeout is > 0 and <= 3_600_000;
@@ -241,6 +262,12 @@ internal static class ProjectIntegrity
 
         internal readonly void Validate()
         {
+            if (_confirmations != 0 && !_visual)
+                throw Invalid("Only image and color waits and clicks support confirmations.",
+                    "Chỉ bước chờ hoặc nhấp theo ảnh hay màu mới hỗ trợ xác nhận.");
+            if (_confirmations > 1 && (!_timeout || !_poll))
+                throw Invalid("Multiple confirmations need an explicit timeout of 1 to 3600000 ms and a scan interval of 50 to 10000 ms.",
+                    "Khi xác nhận nhiều lần, hãy ghi rõ thời gian chờ từ 1 đến 3600000 ms và chu kỳ quét từ 50 đến 10000 ms.");
             if (!_keys) return;
             if (!_wait) throw Invalid("Only image and color waits can use holdKeys.",
                 "Chỉ bước chờ ảnh hoặc chờ màu mới được dùng holdKeys.");

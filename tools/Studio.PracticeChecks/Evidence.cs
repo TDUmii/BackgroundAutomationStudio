@@ -12,6 +12,8 @@ internal sealed class Evidence
     private readonly IReadOnlyList<AutomationAction> _steps;
     private int _step;
     private int _matches;
+    private readonly int[] _streaks = new int[7];
+    internal int Streak(int step) => _streaks[step];
     private bool _negativeGate;
     internal int Step => Volatile.Read(ref _step);
     internal int Scans { get; private set; }
@@ -37,6 +39,7 @@ internal sealed class Evidence
         foreach (var i in new[] { 1, 2, 4, 5 })
         {
             var scan = (ColorScanAction)steps[i];
+            Require(scan.Confirmations is >= 1 and <= 5 && (i != 2 || scan.Confirmations == 1), "unexpected-confirmations");
             var center = i < 3 ? PracticeRoom.Signal : PracticeRoom.Lamp;
             Require(scan.RegionX + scan.RegionWidth / 2 == center.X && scan.RegionY + scan.RegionHeight / 2 == center.Y &&
                 scan.RegionWidth == (i < 3 ? 86 : 58) && scan.RegionHeight == (i < 3 ? 36 : 58) &&
@@ -61,9 +64,13 @@ internal sealed class Evidence
             string.Equals(color, scan.ColorHex, StringComparison.Ordinal), "unexpected-match");
         Scans++;
         if (step == 3 && !found) _negativeGate = true;
-        if (!found) return;
-        if (step == 3) Require(_negativeGate, "gate-already-open");
-        _matches |= 1 << step;
+        // Prove every required observation independently of the runner. Reset on a
+        // miss so an earlier completed streak cannot authorize a later failed scan.
+        _streaks[step] = found ? _streaks[step] + 1 : 0;
+        if (step == 3 && found) Require(_negativeGate, "gate-already-open");
+        var needed = ((ColorScanAction)_steps[step - 1]).Confirmations;
+        if (_streaks[step] >= needed) _matches |= 1 << step;
+        else _matches &= ~(1 << step);
     }
 
     internal void Finish()

@@ -16,6 +16,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
     private readonly InputPause _pauseGate = new();
     private CancellationTokenSource? _runCts;
     private volatile bool _autoFocusPaused;
+    private int _targetReadinessEpoch;
 
     public BackgroundAutomationRunner(IWindowManager windowManager, Func<string>? playbackModeProvider = null, Func<int>? gamePressDurationProvider = null, IVisualMatchingService? visualMatching = null)
         : this(windowManager, playbackModeProvider, gamePressDurationProvider, visualMatching, allowForegroundRecovery: true) { }
@@ -59,6 +60,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
             if (action is KeyPressAction key) GameInputDispatcher.ResolveChord(key.KeyName);
             if (action is KeyHoldAction hold) GameInputDispatcher.ResolveChord(hold.KeyName);
             if (action is GamePointerAction gesture) PointerKeyRules.Validate(gesture, cancellationToken, playbackMode);
+            VisualConfirmation.Validate(action);
             if (action is IVisualKeyWait) VisualKeyWait.Validate(action, playbackMode);
             if (action is ImageScanAction image) ValidateImageAction(image);
             if (action is ColorScanAction color) ValidateColorAction(color);
@@ -164,7 +166,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
                         AutomationAction action;
                         Action? validateMatch = null;
                         Func<CancellationToken, Task> ensureReady = WaitUntilReady;
-                        if (source is ImageScanAction or ColorScanAction)
+                        if (source is VisualScanAction visualStep)
                         {
                             VisualKeyWait.Delivery? keyWait = null;
                             if (source is IVisualKeyWait { HoldKeys: not null })
@@ -177,7 +179,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
                                     Started = () => Signal?.Invoke(RunSignal.HoldStarted)
                                 };
                             }
-                            var visual = await ResolveVisualAsync(hwnd, source, target, IsReady, WaitUntilReady, token, keyWait);
+                            var visual = await ResolveVisualAsync(hwnd, visualStep, target, IsReady, WaitUntilReady, token, keyWait);
                             Signal?.Invoke(RunSignal.VisualGatePassed);
                             if (visual == null)
                             {
@@ -379,15 +381,11 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         }
     }
 
-    private async Task<VisualClick?> ResolveVisualAsync(IntPtr hwnd, AutomationAction source, WindowTarget target,
+    private async Task<VisualClick?> ResolveVisualAsync(IntPtr hwnd, VisualScanAction source, WindowTarget target,
         Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady, CancellationToken token, VisualKeyWait.Delivery? keyWait = null)
     {
-        var (timeout, poll) = source switch
-        {
-            ImageScanAction image => (image.TimeoutMilliseconds, image.PollIntervalMilliseconds),
-            ColorScanAction color => (color.TimeoutMilliseconds, color.PollIntervalMilliseconds),
-            _ => throw new InvalidOperationException("Expected a visual action.")
-        };
+        var timeout = source.TimeoutMilliseconds;
+        var poll = source.PollIntervalMilliseconds;
         var disappear = source is WaitForImageAction { WaitForDisappear: true } or WaitForColorAction { WaitForDisappear: true };
         token.ThrowIfCancellationRequested();
         var timeoutMessage = source is ImageScanAction
@@ -436,7 +434,18 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
                 .ConfigureAwait(false);
             return null;
         }
-        var match = await WaitForMatchAsync(timeout, poll, disappear, timeoutMessage, Scan, isReady, waitUntilReady, token, evidence);
+        var confirmations = source.Confirmations;
+        if (confirmations > 1)
+            timeoutMessage = L($"Visual condition not confirmed within {timeout:N0} ms.",
+                $"Chưa xác nhận được điều kiện hình ảnh trong {timeout:N0} mili giây.");
+        VisualConfirmationContext ReadContext()
+        {
+            var client = ClientGeometry.ReadSize(hwnd);
+            var active = IsTargetWindow(hwnd, NativeMethods.GetForegroundWindow());
+            return new(_pauseGate.Epoch, Volatile.Read(ref _targetReadinessEpoch), active, client);
+        }
+        var match = await WaitForMatchAsync(timeout, poll, disappear, timeoutMessage, Scan, isReady, waitUntilReady, token,
+            evidence, confirmations, source is ClickImageAction or ClickColorAction, confirmations > 1 ? ReadContext : null);
         if (adapted is WaitForImageAction or WaitForColorAction) return null;
         if (size != ClientGeometry.ReadSize(hwnd))
             throw new InvalidOperationException(L("The target was resized after matching.", "Cửa sổ đích đã đổi kích thước sau khi tìm thấy điểm."));
@@ -463,14 +472,30 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
 
     internal static async Task<VisualMatchResult> WaitForMatchAsync(int timeout, int poll, bool disappear, string timeoutMessage,
         Func<CancellationToken, VisualMatchResult?> scan, Func<bool> isReady, Func<CancellationToken, Task> waitUntilReady,
-        CancellationToken token, VisualWaitEvidence? evidence = null)
+        CancellationToken token, VisualWaitEvidence? evidence = null, int confirmations = 1, bool stableCenter = false,
+        Func<VisualConfirmationContext>? readContext = null)
     {
+        var tracker = confirmations == 1 ? null : new VisualConfirmationTracker(confirmations, disappear, stableCenter);
         var remaining = TimeSpan.FromMilliseconds(timeout);
         Exception? captureFailure = null;
+
+        Task CheckReadiness(CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            // Reuse the existing pause-aware delay slices to notice a resize, minimize
+            // or change of focus between scans, even when it reverts before the next one.
+            if (tracker is { Current: > 0 } && (!isReady() || tracker.Changed(readContext?.Invoke())))
+            {
+                tracker.Reset(evidence);
+            }
+            return waitUntilReady(ct);
+        }
+
+        Func<CancellationToken, Task> ready = tracker == null ? waitUntilReady : CheckReadiness;
         do
         {
             token.ThrowIfCancellationRequested();
-            await waitUntilReady(token);
+            await ready(token);
             token.ThrowIfCancellationRequested();
             var started = Stopwatch.GetTimestamp();
             using var scanCts = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -479,18 +504,23 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
             var scanToken = scanCts.Token;
             try
             {
+                var context = tracker == null ? null : readContext?.Invoke();
                 var match = await Task.Run(() => scan(scanToken), scanToken).WaitAsync(scanToken);
                 scanToken.ThrowIfCancellationRequested();
                 // CancelAfter can itself run late on a busy system. A frame delivered outside
                 // the remaining time must never authorize a later click, even if its token won the race.
                 if (!ScanWithinDeadline(timeout, remaining, Stopwatch.GetElapsedTime(started))) break;
                 // A paused scan, changed client or unavailable frame never counts as disappearance.
-                if (!isReady()) match = null;
+                if (!isReady() || tracker != null && context != readContext?.Invoke()) match = null;
                 // Readiness may cross a stop or deadline while querying window ownership/focus.
                 scanToken.ThrowIfCancellationRequested();
                 if (!ScanWithinDeadline(timeout, remaining, Stopwatch.GetElapsedTime(started))) break;
-                evidence?.Observe(match);
-                if (match is not null && match.Found != disappear) return match;
+                if (tracker == null)
+                {
+                    evidence?.Observe(match);
+                    if (match is not null && match.Found != disappear) return match;
+                }
+                else if (tracker.Observe(match, context, evidence) && match != null) return match;
                 captureFailure = null;
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested && scanCts.IsCancellationRequested)
@@ -500,17 +530,19 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
             catch (VisualCaptureException ex) when (ex.IsTransient)
             {
                 captureFailure = ex;
+                tracker?.Reset();
                 evidence?.Observe(null);
             }
             remaining -= Stopwatch.GetElapsedTime(started);
             var delay = Math.Min(poll, (int)Math.Floor(remaining.TotalMilliseconds));
             if (delay <= 0) break;
             // Charge real scheduler time, excluding waits for manual resume or target focus.
-            remaining -= await DelayWithPauseAsync(delay, waitUntilReady, token);
+            remaining -= await DelayWithPauseAsync(delay, ready, token);
         } while (remaining > TimeSpan.Zero);
         token.ThrowIfCancellationRequested();
-        throw new TimeoutException(captureFailure is null ? evidence?.Explain(timeoutMessage) ?? timeoutMessage :
-            $"{timeoutMessage} {captureFailure.Message}", captureFailure);
+        var detail = captureFailure is null ? evidence?.Explain(timeoutMessage) ?? timeoutMessage :
+            $"{timeoutMessage} {captureFailure.Message}";
+        throw new TimeoutException(tracker?.Explain(detail) ?? detail, captureFailure);
     }
 
     internal static bool ScanWithinDeadline(int timeout, TimeSpan remaining, TimeSpan elapsed) =>
@@ -564,6 +596,8 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
                 (foreground && !IsTargetWindow(window.Handle, NativeMethods.GetForegroundWindow()));
             if (inactive && !_autoFocusPaused)
             {
+                // A restored target must start a new sequence of visual confirmations.
+                Interlocked.Increment(ref _targetReadinessEpoch);
                 _autoFocusPaused = true;
                 StatusChanged?.Invoke(this, foreground
                     ? L("Game macro auto-paused - return to the target to continue", "Macro game tự tạm dừng - quay lại cửa sổ đích để tiếp tục")

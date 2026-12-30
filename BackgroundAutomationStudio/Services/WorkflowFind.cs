@@ -72,6 +72,8 @@ internal static class WorkflowFind
             // Explicit allow-list. TypeTextAction.Text and ImageScanAction.TemplateName
             // can contain private data. Summary and ToString() are not search fields.
             if (row is IVisualKeyWait visual && Contains(visual.HoldKeys)) return true;
+            if (row is VisualScanAction { Confirmations: > 1 } scan &&
+                Contains($"CONFIRM {scan.Confirmations} · {scan.Confirmations} checks · {scan.Confirmations} lần liên tiếp")) return true;
             switch (row)
             {
                 case KeyPressAction key: return Contains(key.KeyName);

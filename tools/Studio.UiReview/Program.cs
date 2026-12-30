@@ -168,6 +168,21 @@ internal static class Program
                     PollIntervalMilliseconds = 120, RegionX = 410, RegionY = 170, RegionWidth = 120, RegionHeight = 72,
                     HoldKeys = "RIGHT"
                 }, null, actionPicker, windows), root, $"{language}-hold-color", 578, 900, log);
+                var confirmedClick = new ClickColorAction
+                {
+                    ColorHex = "#FFB53E", MinimumPixels = 300, Tolerance = 8, Confirmations = 3,
+                    TimeoutMilliseconds = 6000, PollIntervalMilliseconds = 120, RegionX = 589, RegionY = 259,
+                    RegionWidth = 58, RegionHeight = 58
+                };
+                var confirmEditor = new ActionEditorWindow(confirmedClick, null, actionPicker, windows);
+                Render(confirmEditor, root, $"{language}-confirm", 540, 850, log);
+                var countBox = FindConfirmationBox((FrameworkElement)confirmEditor.Content) ??
+                    throw new InvalidOperationException("Missing visual confirmation control.");
+                if (countBox.SelectedItem is not 3 || countBox.Items.Count != 5)
+                    throw new InvalidOperationException("The confirmation count was not displayed.");
+                countBox.SelectedItem = 4;
+                if (confirmedClick.Confirmations != 4)
+                    throw new InvalidOperationException("The confirmation count did not reach the draft.");
                 ReviewPlayback(language, root, settings, log);
                 ReviewFrameTools(language, root, log);
                 var steam = new SteamLibraryWindow(new SteamGameService(windows), null);
@@ -198,6 +213,15 @@ internal static class Program
 
     // Render the real VM halfway through a run. This provider cannot resolve a
     // native window and the runner only publishes events to the view model.
+    private static ComboBox? FindConfirmationBox(DependencyObject parent)
+    {
+        if (parent is ComboBox combo && System.Windows.Automation.AutomationProperties.GetAutomationId(combo) == "ScanConfirmations")
+            return combo;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            if (FindConfirmationBox(VisualTreeHelper.GetChild(parent, i)) is { } found) return found;
+        return null;
+    }
+
     private static void ReviewPlayback(string language, string root, SettingsService settings, List<string> log)
     {
         var windows = new PreviewWindows();
