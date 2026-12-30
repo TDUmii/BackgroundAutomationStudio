@@ -270,6 +270,7 @@ public sealed class VisualMatchingService : IVisualMatchingService
         using var opacity = new Mat();
         PrepareTemplate(source, template, opacity);
         using var searchGray = new Mat();
+        var uniform = search.Total() >= 256 * 1024 && IsSingleColor(search);
         var sizes = new HashSet<Size>();
         var best = VisualMatchResult.NotFound;
         var scored = false;
@@ -298,7 +299,12 @@ public sealed class VisualMatchingService : IVisualMatchingService
                     w < template.Width && h < template.Height ? InterpolationFlags.Area : InterpolationFlags.Linear);
             searchable = true;
             var needle = resize ? scaled : template;
-            var result = MatchScale(search, searchGray, needle, mask, region, threshold, token, best.Similarity, ref scored);
+            // If every pixel has the same RGB value, all placements at this scale are
+            // identical. Score the first with the usual matcher and keep the ROI offset.
+            using var single = uniform ? new Mat(search, new Rect(0, 0, size.Width, size.Height)) : null;
+            using var singleGray = uniform ? new Mat() : null;
+            var result = MatchScale(single ?? search, singleGray ?? searchGray, needle, mask, region, threshold,
+                token, best.Similarity, ref scored);
             if (result.Similarity > best.Similarity) best = result;
             if (best.Similarity == 1) break;
         }
@@ -309,6 +315,18 @@ public sealed class VisualMatchingService : IVisualMatchingService
         // Similarity remains useful below threshold, but candidate coordinates are not a click target.
         return best.Found ? best with { Observation = observation }
             : VisualMatchResult.NotFound with { Similarity = best.Similarity, Observation = observation };
+    }
+
+    private static bool IsSingleColor(Mat search)
+    {
+        if (search.Type() != MatType.CV_8UC3) return false;
+        var c = search.At<Vec3b>(0, 0);
+        if (!search.At<Vec3b>(search.Height / 2, search.Width / 2).Equals(c) ||
+            !search.At<Vec3b>(search.Height - 1, search.Width - 1).Equals(c)) return false;
+        // Probes can quickly disprove uniformity. Only a complete comparison can prove it.
+        var color = new Scalar(c.Item0, c.Item1, c.Item2);
+        using var same = search.InRange(color, color);
+        return Cv2.CountNonZero(same) == search.Total();
     }
 
     private static void PrepareTemplate(Mat source, Mat template, Mat opacity)

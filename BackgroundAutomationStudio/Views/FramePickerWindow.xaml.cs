@@ -29,6 +29,10 @@ public partial class FramePickerWindow : Window
     private bool _mouseDown;
     private bool _busy;
     private bool _closed;
+    private static readonly int?[] SearchMargins = [null, 24, 96, 192];
+    private int? SearchMargin => _mode is FramePickerMode.Template or FramePickerMode.Color &&
+        SearchRadius.SelectedIndex is >= 0 and < 4 ? SearchMargins[SearchRadius.SelectedIndex] : null;
+    internal bool AppliedSearchArea { get; private set; }
     private bool IsPreview => _mode == FramePickerMode.Preview;
     private bool TwoPoints => _mode is FramePickerMode.Drag or FramePickerMode.Template or FramePickerMode.Region;
     private static readonly Brush Ice = new SolidColorBrush(Color.FromRgb(158, 192, 255));
@@ -74,6 +78,18 @@ public partial class FramePickerWindow : Window
             AcceptButton.Visibility = Visibility.Collapsed;
             CancelButton.Content = L("Close", "Đóng");
             CancelButton.IsDefault = true;
+        }
+        if (mode is FramePickerMode.Template or FramePickerMode.Color)
+        {
+            SearchOptions.Visibility = Visibility.Visible;
+            SearchCaption.Text = L("Search region", "Vùng quét");
+            SearchRadius.Items.Add(L("Keep current region", "Giữ vùng hiện tại"));
+            foreach (var margin in SearchMargins.Skip(1))
+                SearchRadius.Items.Add(L($"Add {margin} px on each side", $"Thêm {margin} px mỗi cạnh"));
+            SearchRadius.SelectedIndex = 0;
+            SearchRadius.ToolTip = L("For a fixed button, limit matching to the dotted box. Leave moving cues a wider search area.",
+                "Với nút cố định, chỉ quét trong khung nét đứt. Nếu mục tiêu di chuyển, hãy chọn vùng rộng hơn.");
+            SearchSize.Text = L("Leave the current search region unchanged.", "Không thay đổi vùng quét đang dùng.");
         }
         AutomationProperties.SetName(Surface, Heading.Text);
         AutomationProperties.SetHelpText(Surface, Instructions.Text);
@@ -163,7 +179,7 @@ public partial class FramePickerWindow : Window
             e.Handled = true;
             if (!_busy) _ = RefreshFrameAsync();
         }
-        else if (e.Key == Key.Escape)
+        else if (e.Key == Key.Escape && !SearchRadius.IsDropDownOpen)
         {
             e.Handled = true;
             Close();
@@ -276,6 +292,32 @@ public partial class FramePickerWindow : Window
         return $"#{sample.R:X2}{sample.G:X2}{sample.B:X2}";
     }
 
+    private void SearchRadius_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_frame != null) Redraw();
+    }
+
+    private void ShowSearchArea(FrameSelection? selection)
+    {
+        if (SearchOptions.Visibility != Visibility.Visible || _frame == null) return;
+        if (SearchMargin is not { } margin)
+        {
+            SearchSize.Text = L("Leave the current search region unchanged.", "Không thay đổi vùng quét đang dùng.");
+            return;
+        }
+        if (!selection.HasValue || _target.ScaleToClient && !_target.HasReferenceSize)
+        {
+            SearchSize.Text = L("Select a cue to preview the region.", "Chọn mẫu để xem trước vùng quét.");
+            return;
+        }
+        var box = FrameSearchArea.Around(selection.Value, margin, _frame.Width, _frame.Height, _target).Visible;
+        DrawRect(box, dashed: true);
+        var fraction = box.Width * (double)box.Height / (_frame.Width * (double)_frame.Height);
+        var percent = fraction < .001 ? "<0.1%" : (fraction * 100).ToString("0.#") + "%";
+        SearchSize.Text = L($"{box.Width} × {box.Height} px   ·   {percent} of the window",
+            $"{box.Width} × {box.Height} px   ·   {percent} diện tích cửa sổ");
+    }
+
     private void Redraw()
     {
         Overlay.Children.Clear();
@@ -288,6 +330,7 @@ public partial class FramePickerWindow : Window
             return;
         }
         var selected = _selection ?? (_anchor is { } start ? new FrameSelection(start, _cursor) : (FrameSelection?)null);
+        ShowSearchArea(selected);
         if (selected is { } s)
         {
             if (_mode is FramePickerMode.Region or FramePickerMode.Template) DrawRect(s.Bounds);
@@ -364,7 +407,9 @@ public partial class FramePickerWindow : Window
                 template = await Task.Run(() => FramePickerSession.CropTemplate(frame, _target, chosen), token).WaitAsync(token);
             }
             token.ThrowIfCancellationRequested();
-            FramePickerSession.Apply(_action, _target, frame.Width, frame.Height, _mode, chosen, template, sample);
+            var margin = SearchMargin;
+            FramePickerSession.Apply(_action, _target, frame.Width, frame.Height, _mode, chosen, template, sample, margin);
+            AppliedSearchArea = margin.HasValue;
             DialogResult = true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -375,7 +420,7 @@ public partial class FramePickerWindow : Window
     private void SetBusy(bool busy)
     {
         _busy = busy;
-        RefreshButton.IsEnabled = Surface.IsEnabled = !busy;
+        RefreshButton.IsEnabled = Surface.IsEnabled = SearchRadius.IsEnabled = !busy;
         AcceptButton.IsEnabled = !busy && _selection is not null;
         if (busy) ErrorPanel.Visibility = Visibility.Collapsed;
     }
@@ -398,7 +443,7 @@ public partial class FramePickerWindow : Window
         if (Surface.IsMouseCaptured) Surface.ReleaseMouseCapture();
         Snapshot.Source = ZoomBrush.ImageSource = null;
         Overlay.Children.Clear();
-        Readout.Text = SourceInfo.Text = string.Empty;
+        Readout.Text = SourceInfo.Text = SearchSize.Text = string.Empty;
         SampleLine.Visibility = Magnifier.Visibility = Visibility.Collapsed;
     }
 

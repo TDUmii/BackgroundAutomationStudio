@@ -126,12 +126,15 @@ internal static class FramePickerSession
     }
 
     internal static void Apply(AutomationAction action, WindowTarget target, int width, int height, FramePickerMode mode,
-        FrameSelection selection, byte[]? template = null, Color? color = null)
+        FrameSelection selection, byte[]? template = null, Color? color = null, int? searchMargin = null)
     {
         GamePointer.ValidateBounds(selection.Start.X, selection.Start.Y, width, height);
         GamePointer.ValidateBounds(selection.End.X, selection.End.Y, width, height);
         var start = ClientGeometry.ToReference(selection.Start, target, width, height);
         var end = ClientGeometry.ToReference(selection.End, target, width, height);
+        // Compute the whole optional change before mutating the editor's working copy.
+        var area = searchMargin is { } margin && mode is FramePickerMode.Color or FramePickerMode.Template
+            ? FrameSearchArea.Around(selection, margin, width, height, target).Stored : (Int32Rect?)null;
         switch (mode, action)
         {
             case (FramePickerMode.Point, PointerAction pointer):
@@ -159,6 +162,7 @@ internal static class FramePickerSession
                 break;
             default: throw new InvalidOperationException(L("The selection does not match this action.", "Vùng chọn không phù hợp với thao tác này."));
         }
+        if (area is { } scope) SetRegion(action, scope);
     }
 
     internal static void SetRegion(AutomationAction action, Int32Rect rect)

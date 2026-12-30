@@ -130,6 +130,7 @@ internal static class Program
                     PollIntervalMilliseconds = 120, RegionX = 410, RegionY = 170, RegionWidth = 120, RegionHeight = 72,
                     HoldKeys = "RIGHT"
                 }, null, actionPicker, windows), root, $"{language}-hold-color", 578, 900, log);
+                ReviewFrameTools(language, root, log);
                 var steam = new SteamLibraryWindow(new SteamGameService(windows), null);
                 steam.ShowTitles([
                     new(12345, "Sandbox - Training arena", @"C:\Synthetic\Arena"),
@@ -154,6 +155,35 @@ internal static class Program
             return 0;
         }
         finally { bindings.Listeners.Remove(listener); }
+    }
+
+    private static void ReviewFrameTools(string language, string root, List<string> log)
+    {
+        const string fixtureId = "11111111111111111111111111111111";
+        var room = new PracticeRoomWindow(language == "vi", fixtureId);
+        Render(room, root, $"{language}-harbor", PracticeRoom.Width, PracticeRoom.Height, log);
+        var frame = new CapturedClientFrame(File.ReadAllBytes(Path.Combine(root, $"{language}-harbor.png")),
+            PracticeRoom.Width, PracticeRoom.Height, "Studio");
+        var image = FramePickerSession.DecodeFrame(frame);
+        var sample = PracticeRoom.Signal;
+        var target = new WindowTarget { ProcessName = language == "vi" ? "Cảng Đêm" : "Night Harbor" };
+        var region = new FrameSelection(new((int)sample.X - 42, (int)sample.Y - 17),
+            new((int)sample.X + 41, (int)sample.Y + 16));
+        foreach (var (mode, width, height) in new[] { (FramePickerMode.Template, 1000, 730), (FramePickerMode.Color, 660, 450) })
+        {
+            AutomationAction action = mode == FramePickerMode.Template ? new WaitForImageAction() : new WaitForColorAction();
+            var picker = new FramePickerWindow(action, target, mode,
+                _ => throw new InvalidOperationException("Offscreen reviews cannot request a real frame."));
+            if (picker.SearchRadius.SelectedIndex != 0) throw new InvalidOperationException("Scope changed without user action.");
+            var point = new BackgroundAutomationStudio.Native.POINT((int)sample.X, (int)sample.Y);
+            var chosen = mode == FramePickerMode.Template ? region : new FrameSelection(point, point);
+            picker.PresentFrame(frame, image, selection: chosen);
+            picker.SearchRadius.SelectedIndex = mode == FramePickerMode.Template ? 2 : 1;
+            Render(picker, root, $"{language}-scope-{mode.ToString().ToLowerInvariant()}", width, height, log);
+            if (picker.Surface.ActualHeight < 110 || picker.Snapshot.ActualWidth <= 0 ||
+                picker.SearchSize.Text.Length == 0 || !picker.AcceptButton.IsEnabled)
+                throw new InvalidOperationException("Search area visualization is incomplete.");
+        }
     }
 
     private static void Render(Window window, string root, string name, int width, int height, List<string> log)

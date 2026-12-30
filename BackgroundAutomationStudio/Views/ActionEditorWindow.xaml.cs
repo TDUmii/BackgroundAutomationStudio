@@ -254,7 +254,7 @@ public partial class ActionEditorWindow : Window
             var picker = new FramePickerWindow(Action, _target, mode, Capture) { Owner = this };
             if (picker.ShowDialog() == true)
             {
-                if (mode == FramePickerMode.Region) RefreshEdits("RegionX", "RegionY", "RegionWidth", "RegionHeight");
+                if (mode == FramePickerMode.Region || picker.AppliedSearchArea) RefreshEdits("RegionX", "RegionY", "RegionWidth", "RegionHeight");
                 if (mode == FramePickerMode.Point) RefreshEdits("ClientX", "ClientY");
                 if (mode == FramePickerMode.Drag)
                 {
