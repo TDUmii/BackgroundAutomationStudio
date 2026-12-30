@@ -10,8 +10,10 @@ public sealed class ActionPresentation : IMultiValueConverter
     public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
     {
         if (values.Length == 0 || values[0] is not AutomationAction action) return string.Empty;
-        return parameter as string == "Name" ? ActionTypeLocalizationConverter.Translate(action.ActionType)
-            : Describe(action, values.ElementAtOrDefault(1) as string == "vi");
+        var vi = values.ElementAtOrDefault(1) as string == "vi";
+        if (parameter as string != "Name") return Describe(action, vi);
+        if (action is DragAction { IsStationary: true }) return vi ? "Giữ chuột trái" : "Hold left button";
+        return ActionTypeLocalizationConverter.Translate(action.ActionType);
     }
 
     public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
@@ -32,6 +34,7 @@ public sealed class ActionPresentation : IMultiValueConverter
             ColorScanAction color => string.Join("   ",
                 color is ClickColorAction click ? Click(click.RightClick) : Wait(color is WaitForColorAction { WaitForDisappear: true }),
                 $"{color.ColorHex}  ±{color.Tolerance}", Region(color.RegionX, color.RegionY, color.RegionWidth, color.RegionHeight)),
+            DragAction { IsStationary: true } press => $"{press.StartX},{press.StartY}   ·   {press.Milliseconds:N0} ms",
             TypeTextAction { Text.Length: 0 } => L("Empty text", "Văn bản trống"),
             TypeTextAction text => Preview(text.Text),
             KeyHoldAction { ContinueKeys: true } hold => $"{hold.Summary}   ·   {L("Continue shared keys", "Nối phím chung")}",

@@ -15,9 +15,8 @@ public sealed partial class MainViewModel
     private CancellationTokenSource? _playCancellation;
     private TaskCompletionSource? _playCompletion;
     private WorkflowPlan? _plan;
-    private int _planIndex;
     private int _currentStep;
-    private int _currentIteration;
+    private long _currentIteration;
     private string _runSummary = string.Empty;
     private bool _lastRunFailed;
     private bool _stopAvailable = true;
@@ -59,7 +58,8 @@ public sealed partial class MainViewModel
         _playCompletion = completion;
         _playCancellation = cancel;
         var token = cancel.Token;
-        _currentStep = _currentIteration = _planIndex = 0;
+        _currentStep = 0;
+        _currentIteration = 0;
         _lastProgressAt = 0;
         LastRunFailed = false;
         OnPropertyChanged(nameof(ActiveStepLabel));
@@ -75,7 +75,6 @@ public sealed partial class MainViewModel
         }, IsPreview ? Project.GameLock?.Mode ?? ActiveMode : ActiveMode, Project.Target, IsPreview);
         var source = _runner as IRunSignalSource;
         if (source != null) source.PlaybackSignal += report.Signal;
-        _inProgressReport = report;
         SetLastReport(null);
         try
         {
@@ -147,9 +146,12 @@ public sealed partial class MainViewModel
             if (Project.GameLock?.Matches(target, ActiveMode) == false)
                 throw new InvalidOperationException(GameModeMismatchHint);
             report.EnterPhase(RunPhase.Playback);
-            var playback = _runner.RunAsync(target, steps, options, token);
-            RaiseCommandStates();
-            await playback;
+            using (new PlaybackProgress(_recordTimer.Dispatcher, _runner, steps.Count, report, RenderProgress))
+            {
+                var playback = _runner.RunAsync(target, steps, options, token);
+                RaiseCommandStates();
+                await playback;
+            }
             token.ThrowIfCancellationRequested();
             report.Finish(RunEnd.Completed);
             RunSummary = StatusText;
@@ -179,7 +181,6 @@ public sealed partial class MainViewModel
         {
             if (source != null) source.PlaybackSignal -= report.Signal;
             report.Finish(RunEnd.NotRun);
-            _inProgressReport = null;
             SetLastReport(report);
             _elapsed.Stop();
             if (_currentRow != null) _currentRow.IsCurrent = false;
@@ -218,22 +219,26 @@ public sealed partial class MainViewModel
         RunLog.Insert(0, entry);
     }
 
-    private void RunnerStatusChanged(object? sender, string status) => _recordTimer.Dispatcher.Invoke(() =>
+    private void RenderProgress(PlaybackProgress.Update update)
     {
-        StatusText = status;
-        if (_runner.IsPaused) RunSummary = status;
-    });
+        if (update.Step > 0 && _plan is { Steps.Count: > 0 } plan)
+            ShowStep(plan, update.Step, update.Iteration);
+        if (update.Inactive && _currentRow != null) _currentRow.IsCurrent = false;
+        if (update.Status is { } status)
+        {
+            StatusText = status;
+            if (update.Paused) RunSummary = status;
+        }
+    }
 
-    private void RunnerOnCurrentActionChanged(object? sender, AutomationAction? current) => _recordTimer.Dispatcher.Invoke(() =>
+    private void ShowStep(WorkflowPlan plan, int step, long iteration)
     {
         if (_currentRow != null) _currentRow.IsCurrent = false;
-        if (current == null || _plan is not { Steps.Count: > 0 } plan) return;
-        if (_planIndex == 0) _currentIteration++;
-        _currentRow = plan.SourceRows[_planIndex];
+        _currentRow = plan.SourceRows[step - 1];
         _currentRow.IsCurrent = true;
-        _currentStep = _planIndex + 1;
-        _inProgressReport?.StepStarted(_currentIteration, _currentStep);
-        _planIndex = _currentStep % plan.Steps.Count;
+        _currentStep = step;
+        _currentIteration = iteration;
+        var current = plan.Steps[step - 1];
         OnPropertyChanged(nameof(ActiveStepLabel));
         var name = Infrastructure.ActionTypeLocalizationConverter.Translate(current.ActionType);
         RunSummary = L($"Run {_currentIteration} - step {_currentStep}/{plan.Steps.Count} - {name}",
@@ -244,7 +249,7 @@ public sealed partial class MainViewModel
             _lastProgressAt = now;
             AppendLog(name);
         }
-    });
+    }
 
     private void StopRun()
     {

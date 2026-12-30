@@ -233,7 +233,8 @@ public static class GameInputDispatcher
                 client.EnsureSame(ForegroundClient.Read(target));
                 // Focus can stay with the game when a non-activating window covers
                 // the current point, including during a stationary part of a drag.
-                GamePointer.ResolveVisiblePoint(target, x, y);
+                if (action is DragAction { IsStationary: true }) GamePointer.VerifyCursor(target, x, y);
+                else GamePointer.ResolveVisiblePoint(target, x, y);
             }
             return new GamePointerGesture(action, Move,
                 (px, py) =>

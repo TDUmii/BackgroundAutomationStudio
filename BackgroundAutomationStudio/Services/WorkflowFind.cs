@@ -81,6 +81,7 @@ internal static class WorkflowFind
                     return Contains(call.FunctionName) || Contains(names.GetValueOrDefault(call.FunctionId));
                 case GamePointerAction pointer:
                     if (Contains(pointer.HeldKeys)) return true;
+                    if (pointer is DragAction { IsStationary: true } && Contains("Hold left button · Giữ chuột trái")) return true;
                     if (pointer is DragAction { KeyChanges: { } changes })
                         foreach (var change in changes)
                         {

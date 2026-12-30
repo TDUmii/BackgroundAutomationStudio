@@ -161,15 +161,17 @@ internal static class GameHoldSequence
                         ? bindPointer?.Invoke(row, held) ?? throw new InvalidOperationException("Missing game pointer delivery.")
                         : null;
                     Transition(held, parts[index].Keys, bind, isDown, token);
+                    // Shared keys remain down between segments. A stalled editor must
+                    // not extend a hold or suspend focus checks at the next boundary.
                     if (pointer != null)
                     {
                         await pointer.PlayAsync(held, keys =>
                         {
                             verifyRecipient?.Invoke();
                             Transition(held, keys, bind, isDown, token);
-                        }, token, final: index + 1 == parts.Count);
+                        }, token, final: index + 1 == parts.Count).ConfigureAwait(false);
                     }
-                    else remaining = await HoldAsync(held, remaining, index + 1 == parts.Count, ready, token);
+                    else remaining = await HoldAsync(held, remaining, index + 1 == parts.Count, ready, token).ConfigureAwait(false);
                     if (remaining > TimeSpan.Zero) break;
                     if (++index == parts.Count) break;
                     remaining = parts[index].Duration;

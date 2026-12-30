@@ -60,7 +60,7 @@ public abstract class GamePointerAction : AutomationAction
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ContinueKeys { get => _continueKeys; set => SetProperty(ref _continueKeys, value); }
     [JsonIgnore] public bool HasKeyGesture => HeldKeys != null || this is DragAction { KeyChanges.Count: > 0 };
-    internal bool HasGameGesture => HasKeyGesture || this is DragAction { HasWaypoints: true };
+    internal bool HasGameGesture => HasKeyGesture || this is DragAction { HasWaypoints: true } or DragAction { IsStationary: true };
     protected override void CopyCommonTo(AutomationAction target)
     {
         base.CopyCommonTo(target);
@@ -157,6 +157,8 @@ public sealed class DragAction : GamePointerAction
         }
     }
     [JsonIgnore] public bool HasWaypoints => Waypoints is { Count: > 0 };
+    // A stationary timed press uses the existing DRAG wire format.
+    internal bool IsStationary => !HasWaypoints && StartX == EndX && StartY == EndY;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<DragKeyChange>? KeyChanges
     {

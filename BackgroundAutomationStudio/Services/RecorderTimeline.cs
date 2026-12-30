@@ -6,6 +6,7 @@ namespace BackgroundAutomationStudio.Services;
 /// <summary>One recording session. All timestamps are monotonic milliseconds since Start.</summary>
 internal sealed class RecorderTimeline
 {
+    internal const int LongPressMilliseconds = 250;
     private readonly WindowTarget _reference;
     private readonly RecorderKeyboard _keyboard;
     private readonly bool _game;
@@ -199,16 +200,22 @@ internal sealed class RecorderTimeline
                 _press = null;
                 var (initial, changes) = _duringPress.Consume(start.Keys, start.At, now);
                 start = start with { Keys = initial, Continue = start.Continue && initial != null };
-                if (crossed || start.MovedBeyond(sample, _metrics.DragX, _metrics.DragY) || changes is { Count: > 0 })
+                var moved = crossed || start.MovedBeyond(sample, _metrics.DragX, _metrics.DragY);
+                // A charged press has real down/up timing even without a path or a
+                // chord change. Ignore sub-threshold jitter just as a short click does.
+                var heldInPlace = !moved && now - start.At >= LongPressMilliseconds;
+                if (moved || heldInPlace || changes is { Count: > 0 })
                 {
-                    if (mergedTimes) PathNotice ??= LocalizationService.Language == "vi"
+                    if (mergedTimes && !heldInPlace) PathNotice ??= LocalizationService.Language == "vi"
                         ? "Đường kéo có nhiều vị trí trong cùng một mili giây. Đã giữ vị trí cuối của mỗi mốc."
                         : "Several positions shared a millisecond. The drag retained the last position at each time.";
                     FlushClick(start);
+                    var end = heldInPlace ? start.Mapped : mapped;
                     var drag = new DragAction
                     {
-                        StartX = start.Mapped.X, StartY = start.Mapped.Y, EndX = mapped.X, EndY = mapped.Y,
-                        Milliseconds = (int)Math.Clamp(now - start.At, 1, int.MaxValue), KeyChanges = changes, Waypoints = path
+                        StartX = start.Mapped.X, StartY = start.Mapped.Y, EndX = end.X, EndY = end.Y,
+                        Milliseconds = (int)Math.Clamp(now - start.At, 1, int.MaxValue),
+                        KeyChanges = changes, Waypoints = heldInPlace ? null : path
                     };
                     Commit(start.Apply(drag), start.At, now);
                 }

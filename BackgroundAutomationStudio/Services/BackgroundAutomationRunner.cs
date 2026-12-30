@@ -274,21 +274,33 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
 
     internal static int RepeatGap(AutomationAction? previous, AutomationAction next, int pressDuration, TimeSpan elapsed)
     {
-        static string? Chord(AutomationAction? action) => action switch
+        static string? Chord(AutomationAction? action, bool atEnd) => action switch
         {
             KeyPressAction tap => tap.KeyName,
             KeyHoldAction hold => hold.KeyName,
             IVisualKeyWait wait => wait.HoldKeys,
+            DragAction { KeyChanges: { Count: > 0 } changes } when atEnd => changes[^1].Keys,
+            GamePointerAction pointer => pointer.HeldKeys,
             _ => null
         };
 
         if (previous is null || elapsed.TotalMilliseconds >= 40) return 0;
-        var sameButton = previous is ClickAction or DoubleClickAction && next is ClickAction or DoubleClickAction
+        static bool LeftButton(AutomationAction action) =>
+            action is ClickAction or DoubleClickAction or DragAction { IsStationary: true };
+        var sameButton = LeftButton(previous) && LeftButton(next)
             || previous is RightClickAction && next is RightClickAction;
-        var sameChord = Chord(previous) is { } chord && string.Equals(chord, Chord(next), StringComparison.OrdinalIgnoreCase);
-        if (!sameChord && (previous is IVisualKeyWait || next is IVisualKeyWait) &&
-            KeyNames.TryResolve(Chord(previous), out var before) && KeyNames.TryResolve(Chord(next), out var after))
-            sameChord = before.Select(KeyNames.PhysicalKey).Intersect(after.Select(KeyNames.PhysicalKey)).Any();
+        // Independent rows need a release interval for the same physical chord even
+        // when the order or left-hand alias differs. Linked rows never come here.
+        var last = Chord(previous, atEnd: true);
+        var first = Chord(next, atEnd: false);
+        var sameChord = last != null && string.Equals(last, first, StringComparison.OrdinalIgnoreCase);
+        if (!sameButton && !sameChord && KeyNames.TryResolve(last, out var before) && KeyNames.TryResolve(first, out var after))
+        {
+            for (var i = 0; i < before.Length; i++) before[i] = KeyNames.PhysicalKey(before[i]);
+            for (var i = 0; i < after.Length; i++) after[i] = KeyNames.PhysicalKey(after[i]);
+            sameChord = previous is IVisualKeyWait || next is IVisualKeyWait
+                ? PointerKeyRules.Share(before, after) : PointerKeyRules.Same(before, after);
+        }
         if (!sameButton && !sameChord) return 0;
         var minimumGap = Math.Clamp(pressDuration / 2, 10, 40);
         return Math.Max(0, minimumGap - (int)elapsed.TotalMilliseconds);

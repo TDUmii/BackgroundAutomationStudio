@@ -65,8 +65,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _recordTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(250) };
         _recordTimer.Tick += (_, _) => RecordTick();
         _recorder.ActionRecorded += (_, _) => _recordedCount++;
-        _runner.CurrentActionChanged += RunnerOnCurrentActionChanged;
-        _runner.StatusChanged += RunnerStatusChanged;
         AttachCollection(_project.Actions);
 
         NewCommand = new AsyncRelayCommand(_ => NewAsync(), _ => IsIdle);

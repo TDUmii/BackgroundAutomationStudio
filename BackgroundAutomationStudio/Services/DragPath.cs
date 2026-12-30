@@ -85,7 +85,7 @@ internal sealed class DragPlayback(DragAction drag)
             if (at <= _time) throw new InvalidOperationException("Invalid drag event order.");
             var point = DragPath.PositionAt(drag, at);
             // Keep a dwell physically stationary. Legacy straight drags retain their existing cadence.
-            if (!drag.HasWaypoints || point != _position)
+            if ((!drag.HasWaypoints && !drag.IsStationary) || point != _position)
             {
                 move(point.X, point.Y);
                 _position = point;

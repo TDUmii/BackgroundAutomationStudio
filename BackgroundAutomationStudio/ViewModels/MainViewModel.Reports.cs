@@ -6,7 +6,6 @@ namespace BackgroundAutomationStudio.ViewModels;
 
 public sealed partial class MainViewModel
 {
-    private RunReportRecorder? _inProgressReport;
     private RunReportRecorder? _lastReport;
     public ICommand ExportReportCommand { get; }
     public bool HasReport => _lastReport?.IsFinished == true;
