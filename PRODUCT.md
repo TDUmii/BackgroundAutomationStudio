@@ -18,7 +18,7 @@ Windows users who need either a complete editable background-oriented workflow s
 
 ## Product Purpose
 
-Background Automation Studio V2 validates a stable recorder, workflow editor, and covered-window playback foundation. Success means that a user can select one window, record or manually author a workflow, edit it visually or as a small DSL with undo/redo history, move or cover the target when needed, and replay the workflow predictably without surrendering foreground focus.
+Studio 3 helps Windows users record, inspect and replay a workflow against a selected application or an installed Steam game. Success means the user knows which window will receive input, when the real keyboard and pointer will be used, and which observed cue confirms the outcome. The built-in Night Harbor exercise provides a complete local workflow without a Steam dependency.
 
 ## Positioning
 
@@ -26,9 +26,11 @@ The workflow remains inspectable, reversible, and editable in both a direct-mani
 
 ## Operating Context
 
-The app runs visibly on Windows 10/11. Recording is always user initiated and observes real input in the selected target. Version 2.2 keeps Background Engine v2 and the unified dark shell, then adds wheel-scroll capture/playback, inline action notes, and keyboard-first clipboard editing. Potentially focus-taking UI Automation remains an explicitly selected compatibility mode. Projects are local JSON files.
+The full Studio runs visibly on Windows 10 build 19041 or newer and Windows 11. Recording requires an explicit user action and a focused target. Opening a project never runs it. Steam discovery reads local library manifests. An explicit game launch goes through the installed Steam client. Workflows and settings stay in local files. Preview mode permits editing a copy without live input or capture.
 
 ## Capabilities and Constraints
+
+Version 3.0.0 introduces Steam profiles pinned to an AppID and mode, an explicit connection for recording, startup verification after a launcher handoff, timed drags with keys, held visual waits and covered-window capture. The editor supports bilingual search, scoped image selection, a source-row link from failed runs and an exportable report with bounded step history. Visual evidence can confirm a cue. A successful message post alone cannot confirm that a game accepted the input.
 
 Mini Editions v2.1.0 keeps the deliberate foreground-only split and adds opt-in sampled pointer-path recording to Foreground Recorder Mini. Recorded points stay relative to the selected target, appear as readable Move pointer steps, export in portable JSON, and replay through the physical Windows pointer. The lightweight recorder does not convert drag gestures into held-button Drag actions. One Click Mini remains the smallest edition and repeats only one selected point. Both activate the chosen target once, pause when that target loses focus, expose physical press duration, default to English with Vietnamese available, and use a lighter graphite dark theme with fully rounded dropdown and tooltip surfaces. They do not provide background pointer isolation.
 
@@ -50,11 +52,11 @@ Version 2.3.3 includes window selection and resolution, explicit click/scroll/ke
 
 ## Brand Commitments
 
-The product name is Background Automation Studio. The version label is "Version 2.6.2 - Simpler workflow". The interface must be clean, minimal, modern, professional, readable, and may default to a restrained dark theme; it must not use neon, gaming styling, strong gradients, or distracting animation.
+The product name is Background Automation Studio. The version label is "Version 3.0.0". The interface must be clean, minimal, modern, professional, readable, and may default to a restrained dark theme; it must not use neon, gaming styling, strong gradients, or distracting animation.
 
 ## Evidence on Hand
 
-The supplied product brief contains the complete V1 workflow, architecture, DSL, UI outline, acceptance tests, and definition of done. No logo, imagery, customer claims, or external brand assets were supplied and none should be fabricated.
+The repository contains a runnable six-step practice room, a local two-player Steam example, deterministic editor and input tests, synthetic UI snapshots and opt-in Windows acceptance tools. Public screenshots show only training fixtures and the original practice scene. Keep game captures, account data and real-project logs out of releases.
 
 ## Product Principles
 

@@ -1,111 +1,111 @@
 # Background Automation Studio
 
-Build repeatable Windows workflows around a selected target window while keeping your own desktop usable. Background Automation Studio combines focus-safe playback, client-relative coordinates, a visual editor, a concise DSL, and explicit compatibility modes in one local-first tool.
+Record a Windows workflow, edit the steps and replay it against one window. Studio 3 can open an installed Steam game, wait for a visual cue, hold keys through a timed drag and stop at the first failed step. The editor is available in English and Vietnamese.
 
-## Download for Windows
+**[Download the Windows x64 app](https://github.com/TDUmii/BackgroundAutomationStudio/releases/latest/download/BackgroundAutomationStudio.exe)** · [Release notes and SHA-256](https://github.com/TDUmii/BackgroundAutomationStudio/releases/latest) · [Hướng dẫn tiếng Việt](docs/steam.vi.md)
 
-**[Download BackgroundAutomationStudio.exe](https://github.com/TDUmii/BackgroundAutomationStudio/releases/download/v2.6.1/BackgroundAutomationStudio.exe)**
+Download the single EXE and run it on Windows 10 build 19041 or newer, or Windows 11. The app includes its .NET runtime. If you want to verify the download, compare `(Get-FileHash .\BackgroundAutomationStudio.exe -Algorithm SHA256).Hash` with the checksum on the same release.
 
-The release is a self-contained Windows x64 executable; no separate .NET installation is required. Checksums are published on the [v2.6.1 release page](https://github.com/TDUmii/BackgroundAutomationStudio/releases/tag/v2.6.1).
+![The English editor with seven editable steps, a color gate, held keys and a drag in a synthetic training project](docs/images/workflow.png)
 
-## Mini editions
+## Try a complete workflow in a minute
 
-Choose a mini edition when the complete workflow editor and visual matching engine are unnecessary:
+1. Choose **File → Practice · Night Harbor**. Studio opens a separate local training window with six editable steps. No Steam account or game is required.
+2. Leave **3 - Background game (beta)** selected and press **Check workflow**. This checks the plan without sending input. The log tells you whether live client bounds were available.
+3. Press **Run workflow** once. Watch the car reach the green signal, the cell follow two bends and the amber beacon turn green. The final color check confirms the result. You can cover the practice window while it runs. Keep it open and out of the minimized state.
+4. Select the **Drag** step to inspect its two waypoints. In **Script**, compare it with the [complete six-step exercise](examples/night-harbor.txt). Closing and reopening the room preserves your edited steps in Studio.
 
-- **[Foreground Recorder Mini](https://github.com/TDUmii/BackgroundAutomationStudio/releases/download/mini-v2.1.0/BackgroundAutomationRecorderMini.exe)** records clicks, right clicks, wheel input, key presses, and an optional sampled pointer path from one focused window, then plays that recording once through the normal physical Windows input stream. It keeps only the focused Engine 2 behavior and can also export portable JSON. Its lightweight recorder does not convert a drag gesture into a held-button `Drag` action; use the complete Studio when drag recording is required.
-- **[One Click Mini](https://github.com/TDUmii/BackgroundAutomationStudio/releases/download/mini-v2.1.0/BackgroundAutomationClickRepeaterMini.exe)** is the smallest edition. It focuses one selected window, moves the physical pointer to one client-relative point, and repeats that click with an interval, count, infinite mode, press duration, point picker, and global start or stop shortcut. Cancel point selection with its button or `Escape`; completed, stopped, and error results remain visible until the next operation.
+The practice room uses a temporary game mode. Returning to an ordinary project restores your normal setting.
 
-Each mini download is one self-contained Windows x64 EXE that needs no separate .NET installation or adjacent runtime files. Both default to English, include Vietnamese, use `CTRL+SHIFT+F9` for playback start or stop when the shortcut is available, and omit OpenCV and the full Studio editor to reduce download size. Both Mini editions intentionally take foreground focus and use the physical mouse or keyboard. They pause when the selected target loses focus and continue after it regains focus. They are not background automation and cannot leave the pointer free during playback. They do not replace the complete Studio release.
+## Open a Steam game
 
-## What makes it different
+Use a local, single-player or otherwise permitted test screen. Start with a short sequence and a repeat count of one. A game may save progress, record times or sync results through Steam.
 
-| Capability | Background Automation Studio |
+| Goal | In Studio |
 | --- | --- |
-| Focus ownership | Background engines target one window without taking over the pointer or foreground focus. |
-| Stable placement | Pointer steps use client coordinates, so moving the target window does not invalidate the workflow. |
-| Honest compatibility | Five clearly named engines expose the focus, pointer, and raw-input tradeoffs before you run. |
-| Two editing styles | The visual timeline and readable DSL always represent the same workflow. |
-| Reuse without clutter | Named functions turn repeated sequences into a single `CALL` step and support safe nesting. |
-| Spatial overview | A click-through overlay draws the live client-coordinate grid and every current point directly over the foreground target. |
-| Visual decisions | Embedded PNG templates let a workflow wait for a visual state or click the center of a matched element without machine-specific paths. |
-| Color decisions | HEX or RGB targets can wait for a color or click its largest matching region with adjustable tolerance. |
-| Block workflow | A categorized block palette can be clicked or dragged into the workflow while preserving the readable DSL. |
-| Local-first | Projects are ordinary JSON files. There are no accounts, telemetry, cloud services, or background agents. |
+| Choose a game without starting it | Select **Steam**, search by title or AppID and choose **Link to project**. |
+| Connect for recording or capture | Choose **Open & connect**. This opens the game through Steam if needed and does not execute the workflow. A locked project can reconnect directly. |
+| Handle a launcher or loading screen | Set **Startup delay (s)** in the Steam dialog. After a fresh launch, Studio waits and verifies the window again. Use a visual wait for the first interactive screen. |
+| Start a closed game on playback | Enable **Launch on Run if closed**. With this off, open the game before pressing Run. |
+| Keep a tested setup together | Select game mode 2 or 3, then **Lock this game and mode**. Opening a saved project never changes your active input mode. |
+| Rehearse a small change | Use **Check workflow** first. **Run step** and **Run from here once** send real actions and ignore the repeat schedule. |
 
-## Key features
+Steam discovery uses the installed library manifests. Studio checks the AppID, title, installation folder and ownership of the selected window. If installations conflict, check the library in Steam. A separate, unpinned project can target an already running window manually.
 
-- Record clicks, right clicks, double clicks, wheel scrolling, text, key presses, held keys, and drags from the selected target only.
-- Optionally record a sampled client-relative mouse path for Engine 2, then replay it by moving the physical pointer through the captured points. Movement while the left button is held remains one editable drag action instead of being split into path points.
-- Add precise click, drag, scroll, wait, key, text, pointer-move, and function-call steps manually.
-- Inspect points directly on the target with a denser 25-pixel Screen Grid and an `X | Y` label above the live pointer; the target-owned overlay stays above topmost or borderless-style targets while they are foreground.
-- Toggle grid lines and choose blue, red, green, amber, or purple pin, diamond, or crosshair markers.
-- Create and edit reusable functions in the main window, call them from any workflow position, nest them, and receive a clear error for missing or circular calls.
-- Drag categorized pointer, vision, input, flow, and reuse blocks directly into the workflow.
-- Edit, reorder, annotate, copy, cut, paste, duplicate, skip, delete, undo, and redo workflow steps.
-- Run a fixed count, continuously until stopped, for a duration, or until a clock time.
-- Configure independent global Run/Emergency Stop and Pause/Resume shortcuts.
-- Tune how long Engine 2 holds each mouse button or key, with a reliable 45 ms default for frame-polled input.
-- Keep the target covered or move it while compatible background playback continues.
-- Switch the complete interface between English and Vietnamese; English is the default.
-- Save and reopen portable local project files.
-- Wait for an image to appear or disappear, or click a matched image with left or right click and optional X/Y offsets.
-- Tune similarity, timeout, scan interval, and a client-relative search region. The matcher checks several nearby scales and performs best with a small region.
-- Keep PNG templates embedded inside the project JSON, so moving or sharing a project does not expose a local file path.
-- Choose a target from the color strip or enter HEX or RGB, then tune tolerance, minimum area, timeout, polling, offsets, and a client-relative search region.
+### A real two-player example
 
-## Playback modes
+Choose **File → Steam example · PICO PARK Classic** to inspect the [54-step project](examples/pico-park-classic-local-1-1.json). Opening the example does not start a game. It targets **PICO PARK:Classic Edition** (Steam AppID `461040`) in foreground mode 2. It was exercised in a local two-player stage 1-1 run with default controls, a 1280 × 720 client and the game closed or at its initial title screen. The route uses 28 color checks. It can change your local best time.
 
-| Mode | Use it when | Behavior and limit |
+A different title screen, key mapping, save state, language, timing or aspect ratio can invalidate the route. Review the first color checks and make a copy before adapting it. A queued background click is no guarantee of a game response. In a separate Poly Bridge test the game did not react to a queued click, while foreground controls worked.
+
+## Choose an input mode
+
+| Mode | Best fit | What happens |
 | --- | --- | --- |
-| **1 - Strict background** | The target uses standard controls and your focus must remain untouched. | Sends semantic or Win32 input without activating the target. Raw-input games normally ignore this mode. |
-| **2 - Foreground input** | Maximum raw-input game compatibility matters more than background use. | Run activates the selected target once, can record and replay normal pointer movement, settles the pointer before each click, and holds mouse buttons or keys for the configured duration. It pauses safely if the target later loses focus. |
-| **3 - Background Engine v2** | You want to try covered-window delivery for a target that accepts window messages. | Resolves child controls and sends synthetic focus messages without activation. Queued delivery is reported separately because raw-input software may ignore every action. |
-| **4 - Modern controls** | A custom modern control does not respond to strict background delivery. | Adds UI Automation compatibility, but the target may activate and interrupt typing or IME composition. |
-| **5 - Classic Win32 messages** | The target uses legacy desktop controls. | Sends direct window messages while leaving your pointer and focus free. Raw-input games normally ignore these messages. |
+| **1 · Strict background** | Everyday desktop windows | Targets compatible controls without taking over the physical pointer. Games that require raw input often ignore it. |
+| **2 · Foreground game** | Games that require the active window | Activates the selected target and uses the real Windows keyboard and pointer stream. Keep the desktop free. Losing focus interrupts held input. |
+| **3 · Background game** | A game that accepts posted window messages | Leaves the pointer free. Verify a visible response before building a longer sequence. A game may ignore every message. |
+| **4 · Modern controls** | Desktop controls that respond to UI Automation | A control may take focus or interrupt typing. |
+| **5 · Classic Win32 messages** | Legacy desktop windows | Sends window messages without moving the physical pointer. |
 
-No mode injects code, modifies memory or network traffic, installs a driver, creates a second hardware cursor, bypasses elevation, or bypasses security and service rules.
+The default global shortcuts are **Ctrl+Shift+F8** for recording, **Ctrl+Shift+F9** for Run/Stop and **Ctrl+Shift+F10** for Pause/Resume. Change a busy or conflicting shortcut in **Settings**. If Run/Stop is unavailable, resolve it before starting. Pause or stop during a held gesture can end the step. Check the target before retrying.
 
-## Workflow commands
+## Build a workflow that can recover
 
-The visual editor and DSL are interchangeable. Available commands include `CLICK`, `RIGHT_CLICK`, `DOUBLE_CLICK`, `DRAG`, `SCROLL`, `MOVE`, `TYPE`, `KEY`, `HOLD`, `WAIT_IMAGE`, `CLICK_IMAGE`, `WAIT_COLOR`, `CLICK_COLOR`, `WAIT`, and `CALL`. Add `# NOTE` before a step to keep an inline description. Image commands include their PNG data so they remain portable when the script is edited.
+- **Record briefly.** Recording starts on request and follows the selected foreground target. Enable pointer motion or timed drag paths in Settings if needed. A stationary left-button hold is a drag with identical endpoints. Right-click recording supports clicks.
+- **Check a small region.** Capture a color or PNG from the game. Test the match in the editor, include a little room for movement and exclude similar buttons. A color threshold applies to one connected area. Use [a held visual wait](docs/visual-key-waits.md) to release movement as soon as a signal appears.
+- **Check the outcome.** After a click, wait for the next screen or a changed color. Studio distinguishes submitted input from a visual condition it actually observed. A missing or blank frame cannot prove disappearance.
+- **Adapt carefully.** Client coordinates follow the window when it moves. **Scale coordinates** maps the recorded client size to the current client. A different aspect ratio, a letterbox or a changed HUD may require new samples. Avoid moving or resizing during held gestures.
+- **Find the original step.** Use **Ctrl+F** in the steps view, including a row number such as `#17`. Toggle **Follow steps** while running. In **Run log**, choose **Go to step** after an error. The original row can differ from the playback index when rows are disabled or a reusable function expands.
+- **Keep a recoverable copy.** Open a JSON file with **Ctrl+O** or drop it into the window. If another editor has changed the file on disk, save your version under a different name and compare both copies.
+
+### Script example
+
+These lines are the first half of Night Harbor. The third step checks the signal before pressing Right, then releases the key when green appears. Times are in milliseconds. Run the full exercise in its own practice window.
 
 ```text
-MOVE 240 180
-CLICK 240 180
-CALL "Confirm sequence"
-WAIT 500
+KEY R
+WAIT_COLOR #68A5FF 9 240 9000 120 APPEAR 574 120 86 36
+WAIT_COLOR #46E6A1 9 240 12000 100 APPEAR 574 120 86 36 HOLD RIGHT
 ```
 
-## Requirements
+The editor supports `CLICK`, `RIGHT_CLICK`, `DOUBLE_CLICK`, `DRAG`, `SCROLL`, `MOVE`, `TYPE`, `KEY`, `HOLD`, `WAIT`, `CALL`, `WAIT_IMAGE`, `CLICK_IMAGE`, `WAIT_COLOR` and `CLICK_COLOR`. Directives such as `# DELAY`, `# NOTE`, `# DISABLED`, `# WITH_KEYS`, `# DRAG_KEYS`, `# DRAG_POINT` and `# CONTINUE_KEYS` belong to the following step. Keep directives with that step when moving script lines.
 
-- Windows 10 or Windows 11, x64.
-- The downloadable executable has no external runtime dependency.
-- Building from source requires the .NET 8 SDK.
+## Inspect and share safely
+
+A normal file open never starts playback. Preview mode disables live connection, recording, playback and global shortcuts. It edits a copy and asks for a destination on first save.
+
+```powershell
+.\BackgroundAutomationStudio.exe --preview --language vi --open ".\project.json"
+```
+
+Projects are local JSON. They may contain typed text, keystrokes, coordinates, window titles, embedded screenshots and notes. Review them before sharing. **Export report** writes timings, step kinds, source positions, counts and outcome codes, with up to 300 recent step entries. It excludes project text, screenshot pixels, key values, coordinates and window titles.
+
+Visual checks can use visible screen pixels, Windows Graphics Capture for a covered window and a bounded PrintWindow fallback when available. Protected surfaces, exclusive fullscreen, stale game frames and higher-integrity targets can prevent reliable operation. Try a windowed or borderless local session. Studio does not inject code, install drivers, inspect game memory or bypass capture restrictions. Use it only where automation is permitted. See [SECURITY.md](SECURITY.md) for reporting issues.
+
+## Build and verify from source
+
+Use Windows x64 and the .NET 8 SDK selected by [global.json](global.json). Run these commands from the repository root.
 
 ```powershell
 dotnet build .\BackgroundAutomationStudio.sln -c Release
-dotnet test .\BackgroundAutomationStudio.sln -c Release
-dotnet run --project .\BackgroundAutomationStudio\BackgroundAutomationStudio.csproj -c Release
-dotnet run --project .\Editions\RecorderMini\BackgroundAutomationRecorderMini.csproj -c Release
-dotnet run --project .\Editions\ClickRepeaterMini\BackgroundAutomationClickRepeaterMini.csproj -c Release
+dotnet test .\BackgroundAutomationStudio.sln -c Release --no-build
+dotnet run --project .\BackgroundAutomationStudio -c Release
 ```
 
-## Compatibility boundaries
+To validate the Steam example with [Studio.GameProbe](tools/Studio.GameProbe/README.md) offline, without opening Steam, capturing pixels or sending input, run the following command.
 
-- A target can ignore background messages when it requires foreground, raw, injected, or hardware input.
-- Foreground input shares the physical desktop pointer and keyboard stream; Windows does not provide an isolated second cursor for ordinary applications.
-- Pointer-path recording is opt-in, sampled to limit workflow size, and active only while the selected target owns foreground focus. Pointer-path playback takes control of the physical cursor. The complete Studio preserves left-button drags as dedicated drag actions; Foreground Recorder Mini records movement and clicks as lightweight steps and does not reproduce a held-button drag.
-- The full Studio restores minimized targets before playback; fully hidden targets are not automated. The Mini editions restore and focus their selected target before sending physical input.
-- The selected target must run at an equal or lower Windows integrity level.
-- Moving the target is supported. Resizing it or changing its internal layout can move controls away from recorded client coordinates.
-- Visual matching reads the real screen when the target is foreground. When the target is covered, it asks the target to render through the Windows `PrintWindow` path. Some hardware-rendered or protected surfaces return a blank or stale frame and must stay visible in foreground mode.
-- Use automation only where the target software and service rules permit it.
+```powershell
+dotnet run --project .\tools\Studio.GameProbe -c Release -- 461040 --project .\examples\pico-park-classic-local-1-1.json --mode foreground --check-only
+```
 
-## Privacy and security
+See the separate verification guides for [practice room checks](tools/Studio.PracticeChecks/README.md), [editor checks](tools/Studio.ShellChecks/README.md), [desktop input checks](tools/Studio.DesktopChecks/README.md) and [capture endurance](tools/Studio.CaptureSoak/README.md). Their live modes are opt-in. Read the conditions for physical input before using them.
 
-- Workflows and settings stay on the local computer.
-- Project files are readable JSON saved wherever you choose.
-- Recording hooks exist only during an explicit recording session and are removed when recording stops, is cancelled, or the studio exits.
-- Avoid storing sensitive text in workflows you intend to share.
+## Mini editions
 
-Security reports should follow [SECURITY.md](SECURITY.md).
+The two optional Mini editions remain available as separate downloads.
+
+- **[Foreground Recorder Mini](https://github.com/TDUmii/BackgroundAutomationStudio/releases/download/mini-v2.1.0/BackgroundAutomationRecorderMini.exe)** records clicks, right clicks, wheel input, key presses, and an optional sampled pointer path from one focused window, then plays that recording once through the normal physical Windows input stream. It keeps only the focused Engine 2 behavior and can also export portable JSON. Its lightweight recorder does not convert a drag gesture into a held-button `Drag` action. Use the complete Studio when drag recording is required.
+- **[One Click Mini](https://github.com/TDUmii/BackgroundAutomationStudio/releases/download/mini-v2.1.0/BackgroundAutomationClickRepeaterMini.exe)** is the smallest edition. It focuses one selected window, moves the physical pointer to one client-relative point, and repeats that click with an interval, count, infinite mode, press duration, point picker, and global start or stop shortcut. Cancel point selection with its button or `Escape`; completed, stopped, and error results remain visible until the next operation.
+
+Each mini download is one self-contained Windows x64 EXE that needs no separate .NET installation or adjacent runtime files. Both default to English, include Vietnamese, use `CTRL+SHIFT+F9` for playback start or stop when the shortcut is available, and omit OpenCV and the full Studio editor to reduce download size. Both Mini editions intentionally take foreground focus and use the physical mouse or keyboard. They pause when the selected target loses focus and continue after it regains focus. They are not background automation and cannot leave the pointer free during playback. They do not replace the complete Studio release.

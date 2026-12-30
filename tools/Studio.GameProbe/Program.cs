@@ -15,6 +15,7 @@ namespace Studio.GameProbe;
 /// <summary>Explicit local integration test for the real Steam service, capture path and Studio runner.</summary>
 internal static class Program
 {
+    private const string StopShortcut = "CTRL+SHIFT+F9";
     private const string Usage = """
         Studio.GameProbe --list
         Studio.GameProbe APPID [--launch] [--wait MS] [--before NEW.png]
@@ -141,7 +142,11 @@ internal static class Program
             if (!parsed.IsValid) throw new InvalidDataException(string.Join(Environment.NewLine, parsed.Errors));
             actions = WorkflowFunctionExpander.Plan(parsed.Actions, []).Steps;
         }
-        if (actions != null) WorkflowPreflight.Validate(actions, profile, null, token, mode);
+        // An offline rehearsal must reject the same reserved stop chord as a live run.
+        // GameProbe owns only this shortcut. Studio's configurable recording and pause
+        // shortcuts do not apply to this independent command line tool.
+        var reserved = new StudioShortcuts(new AppSettings { RunHotkey = StopShortcut }, pause: false, record: false);
+        if (actions != null) WorkflowPreflight.Validate(actions, profile, null, token, mode, reserved);
         if (check)
         {
             Log($"OFFLINE_CHECK_OK AppID={id} steps={actions!.Count} mode={mode} inputs=0");
@@ -153,7 +158,7 @@ internal static class Program
         if (run)
         {
             hotkey.Pressed += (_, _) => stop.Cancel();
-            if (!hotkey.Register(sink.Handle, "CTRL+SHIFT+F9"))
+            if (!hotkey.Register(sink.Handle, StopShortcut))
                 throw new InvalidOperationException("Cannot register Ctrl+Shift+F9. Close Studio or the conflicting program before a live test.");
             Log($"Emergency stop: Ctrl+Shift+F9. Mode: {mode}.");
         }
@@ -196,7 +201,7 @@ internal static class Program
         if (actions != null)
         {
             CheckTarget();
-            WorkflowPreflight.Validate(actions, target, ClientGeometry.ReadSize(hwnd), token, mode);
+            WorkflowPreflight.Validate(actions, target, ClientGeometry.ReadSize(hwnd), token, mode, reserved);
             using var runner = new BackgroundAutomationRunner(windows, () => mode!, () => press);
             runner.StatusChanged += (_, text) => Log(text);
             var index = 0;

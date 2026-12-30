@@ -18,6 +18,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\examples\night-harbor.txt" LogicalName="Examples.NightHarbor" />
+    <EmbeddedResource Include="..\docs\steam.vi.md" LogicalName="Guides.Vietnamese" WithCulture="false" />
+    <EmbeddedResource Include="..\README.md" LogicalName="Guides.English" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 
