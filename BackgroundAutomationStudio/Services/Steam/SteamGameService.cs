@@ -38,10 +38,19 @@ public sealed class SteamGameService : ISteamGameService
 
     public bool OwnsWindow(SteamGame game, IntPtr hwnd) => SteamWindowFinder.OwnsWindow(game, hwnd);
 
+    bool ISteamGameService.OwnsWindow(SteamGame game, IntPtr hwnd, int pid, string windowClass) =>
+        SteamWindowFinder.OwnsWindow(game, hwnd, pid, windowClass);
+
     public Task<SteamAttachResult?> TryAttachAsync(uint appId, CancellationToken cancellationToken = default) =>
+        AttachStableAsync(() => FindInstalled(appId, cancellationToken), cancellationToken);
+
+    Task<SteamAttachResult?> ISteamGameService.TryReattachAsync(SteamGame installed, CancellationToken token) =>
+        AttachStableAsync(() => installed, token);
+
+    private Task<SteamAttachResult?> AttachStableAsync(Func<SteamGame> select, CancellationToken cancellationToken) =>
         Task.Run(async () =>
         {
-            var game = FindInstalled(appId, cancellationToken);
+            var game = select();
             var stable = new StableWindow();
             for (var sample = 0; sample < StableSamples; sample++)
             {
@@ -118,7 +127,7 @@ public sealed class SteamGameService : ISteamGameService
 
     private sealed class StableWindow
     {
-        private (long Handle, int Pid, string Class, int Width, int Height, int ClientWidth, int ClientHeight)? _previous;
+        private (long Handle, int Pid, string Class, int X, int Y, int Width, int Height, int ClientWidth, int ClientHeight)? _previous;
         private int _samples;
 
         public bool Observe(WindowTarget? target)
@@ -130,7 +139,8 @@ public sealed class SteamGameService : ISteamGameService
                 return false;
             }
             // Loading captions and frame counters change even on the same game window.
-            var identity = (target.LastKnownHwnd, target.ProcessId, target.WindowClassName, target.RecordedWidth, target.RecordedHeight,
+            var identity = (target.LastKnownHwnd, target.ProcessId, target.WindowClassName, target.RecordedX, target.RecordedY,
+                target.RecordedWidth, target.RecordedHeight,
                 target.ReferenceClientWidth, target.ReferenceClientHeight);
             _samples = _previous == identity ? _samples + 1 : 1;
             _previous = identity;

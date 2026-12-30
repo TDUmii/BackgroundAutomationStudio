@@ -40,11 +40,13 @@ internal sealed class SteamWindowFinder(IWindowManager windows)
             // An existing splash or disabled game behind a modal prompt is still a running
             // game. Do not send a second launch request and do not bind to the prompt.
             running = true;
-            if (!IsUsableWindow(hwnd, out var area) || area < bestArea) return true;
+            if (!IsUsableWindow(hwnd, out var client)) return true;
+            var area = (long)client.Width * client.Height;
+            if (area < bestArea) return true;
             try
             {
                 var target = windows.GetTarget(hwnd);
-                if (target.ProcessId != pid || target.LastKnownHwnd != hwnd.ToInt64() || !IsGameClass(target.WindowClassName)) return true;
+                if (!MatchesSample(target, hwnd, pid, client)) return true;
                 if (area == bestArea && best != null && best.LastKnownHwnd < target.LastKnownHwnd) return true;
                 best = target;
                 bestArea = area;
@@ -58,27 +60,34 @@ internal sealed class SteamWindowFinder(IWindowManager windows)
         return new SteamWindowProbe(best, running);
     }
 
-    public static bool OwnsWindow(SteamGame game, IntPtr hwnd)
+    internal static bool MatchesSample(WindowTarget target, IntPtr hwnd, uint pid, (int Width, int Height) client) =>
+        target.ProcessId == pid && target.LastKnownHwnd == hwnd.ToInt64() && IsGameClass(target.WindowClassName) &&
+        (target.ReferenceClientWidth, target.ReferenceClientHeight) == client;
+
+    public static bool OwnsWindow(SteamGame game, IntPtr hwnd, int? expectedPid = null, string? expectedClass = null)
     {
         if (hwnd == IntPtr.Zero || !NativeMethods.IsWindowVisible(hwnd) ||
-            NativeMethods.GetAncestor(hwnd, NativeMethods.GaRoot) != hwnd) return false;
+            NativeMethods.GetAncestor(hwnd, NativeMethods.GaRoot) != hwnd || !IsUsableWindow(hwnd, out _)) return false;
         NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
-        if (pid == 0 || pid == Environment.ProcessId || !IsGameExecutable(game, ImagePath(pid))) return false;
+        if (pid == 0 || pid == Environment.ProcessId || (expectedPid.HasValue && pid != expectedPid.Value) ||
+            !IsGameExecutable(game, ImagePath(pid))) return false;
         var className = new StringBuilder(256);
-        if (NativeMethods.GetClassName(hwnd, className, className.Capacity) == 0 || !IsGameClass(className.ToString())) return false;
+        if (NativeMethods.GetClassName(hwnd, className, className.Capacity) == 0) return false;
+        var currentClass = className.ToString();
+        if (!IsGameClass(currentClass) || (expectedClass != null && currentClass != expectedClass)) return false;
         NativeMethods.GetWindowThreadProcessId(hwnd, out var current);
         return pid == current;
     }
 
-    private static bool IsUsableWindow(IntPtr hwnd, out long area)
+    private static bool IsUsableWindow(IntPtr hwnd, out (int Width, int Height) size)
     {
-        area = 0;
+        size = default;
         var style = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GwlExStyle).ToInt64();
         if ((style & (NativeMethods.WsExToolWindow | NativeMethods.WsExNoActivate | NativeMethods.WsExTransparent)) != 0 ||
             !IsWindowEnabled(hwnd) || IsHungAppWindow(hwnd) || NativeMethods.IsWindowVisible(GetWindow(hwnd, GwOwner)) ||
             (DwmGetWindowAttribute(hwnd, DwmwaCloaked, out var cloaked, sizeof(int)) == 0 && cloaked != 0) ||
             !NativeMethods.GetClientRect(hwnd, out var client) || client.Width < 300 || client.Height < 180) return false;
-        area = (long)client.Width * client.Height;
+        size = (client.Width, client.Height);
         return true;
     }
 
@@ -86,8 +95,23 @@ internal sealed class SteamWindowFinder(IWindowManager windows)
         !string.IsNullOrWhiteSpace(className) && className is not ("#32770" or "ConsoleWindowClass" or "CefBrowserWindow")
         && !className.Contains("Splash", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsLauncher(string name) => name.EndsWith("launcher", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("start_protected_game", StringComparison.OrdinalIgnoreCase);
+    private static readonly string[] PlatformSuffixes = ["win64", "win32", "x64", "x86", "64", "32"];
+
+    private static bool IsLauncher(string name)
+    {
+        // An architecture suffix is common on Unity launchers and Unreal shipping stubs.
+        // Do not match "launcher" in a parent directory or in the middle of a game's name.
+        if (name.Equals("start_protected_game", StringComparison.OrdinalIgnoreCase)) return true;
+        var stem = name.AsSpan();
+        if (stem.EndsWith("-Shipping", StringComparison.OrdinalIgnoreCase)) stem = stem[..^9];
+        foreach (var suffix in PlatformSuffixes)
+        {
+            if (!stem.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) continue;
+            stem = stem[..^suffix.Length].TrimEnd("-_. ");
+            break;
+        }
+        return stem.EndsWith("launcher", StringComparison.OrdinalIgnoreCase);
+    }
 
     internal static bool IsGameExecutable(SteamGame game, string? path, bool allowLauncher = false)
     {

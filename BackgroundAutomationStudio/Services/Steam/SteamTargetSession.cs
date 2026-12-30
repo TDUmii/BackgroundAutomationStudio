@@ -9,6 +9,13 @@ public interface ISteamGameService
     Task<SteamAttachResult?> TryAttachAsync(uint appId, CancellationToken cancellationToken = default);
     Task<SteamAttachResult> LaunchOrAttachAsync(uint appId, TimeSpan timeout, CancellationToken cancellationToken = default);
     bool OwnsWindow(SteamGame game, IntPtr hwnd);
+
+    // Only the post-launch path may reuse the selection just checked against the local catalog.
+    // Providers without a native window probe can use their ordinary attach-only operation.
+    internal Task<SteamAttachResult?> TryReattachAsync(SteamGame installed, CancellationToken token) =>
+        TryAttachAsync(installed.AppId, token);
+
+    internal bool OwnsWindow(SteamGame game, IntPtr hwnd, int pid, string windowClass) => OwnsWindow(game, hwnd);
 }
 
 public sealed record SteamConnection(WindowTarget Target, bool LaunchRequested);
@@ -30,25 +37,34 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
     {
         var target = result.Target;
         var hwnd = new IntPtr(target.LastKnownHwnd);
+        var pid = target.ProcessId;
+        var windowClass = target.WindowClassName;
         if (saved.SteamAppId is not > 0 || result.Game.AppId != saved.SteamAppId ||
-            !MatchesName(saved, result.Game) || hwnd == IntPtr.Zero || target.ProcessId <= 0 ||
-            !steam.OwnsWindow(result.Game, hwnd)) throw Changed();
+            !MatchesName(saved, result.Game) || hwnd == IntPtr.Zero || pid <= 0 ||
+            !steam.OwnsWindow(result.Game, hwnd, pid, windowClass)) throw Changed();
 
         target.SteamAppId = result.Game.AppId;
         target.SteamTitle = result.Game.Name;
         target.LaunchOnRun = saved.LaunchOnRun;
         target.SteamWarmupSeconds = saved.SteamWarmupSeconds;
-        var pid = target.ProcessId;
-        target.VerifySteamWindow = candidate => candidate == hwnd && target.ProcessId == pid &&
-            result.Game.AppId == target.SteamAppId && steam.OwnsWindow(result.Game, candidate);
+        target.VerifySteamWindow = candidate => candidate == hwnd && target.LastKnownHwnd == hwnd.ToInt64() &&
+            target.ProcessId == pid && target.WindowClassName == windowClass && result.Game.AppId == target.SteamAppId &&
+            steam.OwnsWindow(result.Game, candidate, pid, windowClass);
         return CarryReference(target, saved);
     }
 
     internal async Task<SteamConnection> ConnectAsync(WindowTarget saved, bool mayLaunch, CancellationToken token)
     {
+        var game = await ResolveSelectionAsync(saved, token);
+        return await ConnectAsync(saved, game, mayLaunch, token);
+    }
+
+    private async Task<SteamGame> ResolveSelectionAsync(WindowTarget saved, CancellationToken token)
+    {
         if (saved.SteamAppId is not > 0) throw Changed();
         token.ThrowIfCancellationRequested();
         var id = saved.SteamAppId.Value;
+        // Let a cooperative catalog finish its cancellation cleanup before the editor closes.
         var games = await steam.GetInstalledGamesAsync(token);
         token.ThrowIfCancellationRequested();
         var game = games.FirstOrDefault(entry => entry.AppId == id)
@@ -58,7 +74,13 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
             throw new InvalidOperationException(L(
                 $"Steam app {id} is now listed as {game.Name}. Select it again before running.",
                 $"Steam hiện ghi ứng dụng {id} là {game.Name}. Hãy chọn lại trước khi chạy."));
+        return game;
+    }
+
+    private async Task<SteamConnection> ConnectAsync(WindowTarget saved, SteamGame game, bool mayLaunch, CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
+        var id = game.AppId;
         var result = mayLaunch && saved.LaunchOnRun
             ? await steam.LaunchOrAttachAsync(id, TimeSpan.FromSeconds(120), token)
             : await steam.TryAttachAsync(id, token);
@@ -73,7 +95,8 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
     internal async Task<SteamConnection> ConnectForPlaybackAsync(WindowTarget profile, bool mayLaunch,
         Action<int>? onWarmup, CancellationToken token)
     {
-        var connection = await ConnectAsync(profile, mayLaunch, token);
+        var game = await ResolveSelectionAsync(profile, token);
+        var connection = await ConnectAsync(profile, game, mayLaunch, token);
         token.ThrowIfCancellationRequested();
         if (!connection.LaunchRequested || profile.SteamWarmupSeconds == 0) return connection;
 
@@ -82,11 +105,41 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
             onWarmup?.Invoke(seconds);
             await Task.Delay(1000, token);
         }
-        // A splash may have resized or been replaced. Only the saved reference should survive.
-        // A second connection must attach without requesting another Steam launch.
-        var ready = await ConnectAsync(profile, mayLaunch: false, token);
-        token.ThrowIfCancellationRequested();
-        return ready with { LaunchRequested = true };
+        return await ReattachAsync(profile, game, TimeSpan.FromSeconds(8), token);
+    }
+
+    // A launcher may close before the game's first real window is visible. Pin the original
+    // installation across that gap and use the saved reference, never the launcher's geometry.
+    internal async Task<SteamConnection> ReattachAsync(WindowTarget profile, SteamGame original, TimeSpan budget, CancellationToken token)
+    {
+        if (budget <= TimeSpan.Zero || budget.TotalMilliseconds > uint.MaxValue - 1)
+            throw new ArgumentOutOfRangeException(nameof(budget));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(budget);
+        var pending = deadline.Token;
+        try
+        {
+            var installed = await ResolveSelectionAsync(profile, pending).WaitAsync(pending);
+            RequireSameInstallation(original, installed);
+            while (true)
+            {
+                pending.ThrowIfCancellationRequested();
+                var result = await steam.TryReattachAsync(installed, pending).WaitAsync(pending);
+                pending.ThrowIfCancellationRequested();
+                if (result != null)
+                {
+                    var ready = VerifiedConnection(profile, original, result, pending);
+                    return ready with { LaunchRequested = true };
+                }
+                await Task.Delay(350, pending);
+            }
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new TimeoutException(L(
+                "The game window did not settle after launch. Finish any launcher prompts or increase the startup delay and try again.",
+                "Cửa sổ game chưa ổn định sau khi mở. Hãy hoàn tất yêu cầu của trình khởi chạy hoặc tăng thời gian chờ rồi thử lại."));
+        }
     }
 
     // An explicit Open is independent of the project's future Launch on Run preference.
@@ -101,12 +154,17 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
     private SteamConnection VerifiedConnection(WindowTarget saved, SteamGame game, SteamAttachResult result, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (game.AppId != result.Game.AppId || !string.Equals(game.Name, result.Game.Name, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(Canonical(game.InstallDirectory), Canonical(result.Game.InstallDirectory), StringComparison.OrdinalIgnoreCase))
-            throw Changed();
+        RequireSameInstallation(game, result.Game);
         var target = Bind(saved, result);
         token.ThrowIfCancellationRequested();
         return new SteamConnection(target, result.LaunchRequested);
+    }
+
+    private static void RequireSameInstallation(SteamGame original, SteamGame current)
+    {
+        if (original.AppId != current.AppId || !string.Equals(original.Name, current.Name, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(Canonical(original.InstallDirectory), Canonical(current.InstallDirectory), StringComparison.OrdinalIgnoreCase))
+            throw Changed();
     }
 
     private static string Canonical(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
