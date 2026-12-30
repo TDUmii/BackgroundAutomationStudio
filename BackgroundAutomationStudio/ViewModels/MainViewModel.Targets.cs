@@ -21,7 +21,7 @@ public sealed partial class MainViewModel
     public ICommand SteamCommand { get; }
     public bool IsSteamTarget => Project.Target?.IsSteam == true;
     public bool HasReferenceSize => Project.Target?.HasReferenceSize == true;
-    public bool CanRecord => !IsPreview && CanEditWorkflow && _stopAvailable && ScheduleError.Length == 0 && HasTarget && (!IsSteamTarget || _steamConnected);
+    public bool CanRecord => !IsPreview && GameModeMatches && CanEditWorkflow && _stopAvailable && ScheduleError.Length == 0 && HasTarget && (!IsSteamTarget || _steamConnected);
     public string TargetHandle => Project.Target is { LastKnownHwnd: not 0 } t
         ? t.HwndDisplay : L("Window not connected", "Chưa kết nối cửa sổ");
     public string TargetLayout => Project.Target is { RecordedWidth: > 0 } t
@@ -86,7 +86,7 @@ public sealed partial class MainViewModel
     }
 
     public string ModeLabel => $"{PlaybackModes.GetIndex(ActiveMode)} - {LocalizationService.Get(PlaybackModes.GetResourceKey(ActiveMode))}";
-    public string ModeHint => ActiveMode switch
+    public string ModeHint => !GameModeMatches ? GameModeMismatchHint : ActiveMode switch
     {
         PlaybackModes.GameForeground => L("Uses the real pointer and keyboard. Switching away interrupts held input.",
             "Dùng chuột và bàn phím thật. Đổi cửa sổ sẽ ngắt thao tác đang giữ."),
@@ -105,7 +105,8 @@ public sealed partial class MainViewModel
     {
         OnPropertyChanged(nameof(ActiveMode));
         OnPropertyChanged(nameof(ModeLabel));
-        OnPropertyChanged(nameof(ModeHint));
+        NotifyGameProfile();
+        RaiseCommandStates();
     }
 
     private void NotifyTarget()
@@ -121,13 +122,15 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(LaunchOnRun));
         OnPropertyChanged(nameof(HasReferenceSize));
         OnPropertyChanged(nameof(ScaleToClient));
-        OnPropertyChanged(nameof(ModeHint));
+        NotifyGameProfile();
         RaiseCommandStates();
         SyncCoordinateOverlay();
     }
 
     internal void SetTarget(WindowTarget target, bool markModified = true)
     {
+        if (Project.GameLock is { } guard && guard.AppId != target.SteamAppId)
+            throw new InvalidOperationException(L("Unlock the game before changing targets.", "Hãy bỏ ghim game trước khi đổi đích."));
         _steamConnected = target.IsSteam && target.VerifySteamWindow != null;
         Project.Target = target;
         if (markModified) MarkModified();
@@ -136,7 +139,7 @@ public sealed partial class MainViewModel
 
     private void SelectSteam()
     {
-        if (!IsIdle || IsPreview) return;
+        if (!CanChooseTarget) return;
         IsPicking = true;
         try
         {
@@ -153,7 +156,7 @@ public sealed partial class MainViewModel
 
     private async Task SelectWindowAsync()
     {
-        if (!IsIdle || IsPreview) return;
+        if (!CanChooseTarget) return;
         var owner = Application.Current.MainWindow;
         var hwnd = new WindowInteropHelper(owner).Handle;
         using var pick = new CancellationTokenSource();

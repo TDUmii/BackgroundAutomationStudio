@@ -87,6 +87,9 @@ internal static class ProjectIntegrity
         token.ThrowIfCancellationRequested();
         if (project.Version != 1) throw Invalid($"Project version {project.Version} is not supported.",
             $"Chưa hỗ trợ phiên bản dự án {project.Version}.");
+        if (project.GameLock is { } guard && (!guard.IsValid || project.Target?.SteamAppId != guard.AppId))
+            throw Invalid("This workflow is locked to another Steam game or has an invalid game mode.",
+                "Quy trình bị khóa theo game Steam khác hoặc có chế độ game không hợp lệ.");
         if (project.Target is { } target)
         {
             if (target.SteamAppId == 0 || target.SteamTitle is { Length: > 512 } || target.SteamTitle?.Any(char.IsControl) == true)

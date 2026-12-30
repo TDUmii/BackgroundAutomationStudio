@@ -41,6 +41,46 @@ public sealed class SteamTargetSessionTests
     }
 
     [Fact]
+    public async Task WarmupRebindsOnceWithoutLaunchingAgain()
+    {
+        var steam = new Catalog();
+        var saved = Saved();
+        saved.SteamWarmupSeconds = 1;
+        saved.ReferenceClientWidth = 1280;
+        saved.ReferenceClientHeight = 720;
+        var progress = new List<int>();
+        var result = await new SteamTargetSession(steam).ConnectForPlaybackAsync(saved, true, progress.Add, default);
+        Assert.Equal([1], progress);
+        Assert.True(result.LaunchRequested);
+        Assert.Equal((1, 1), (steam.Launches, steam.Attaches));
+        Assert.Equal(1280, result.Target.ReferenceClientWidth);
+    }
+
+    [Fact]
+    public async Task CancellationDuringWarmupCannotReachTheInputWindow()
+    {
+        var steam = new Catalog();
+        using var cancel = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new SteamTargetSession(steam)
+            .ConnectForPlaybackAsync(Saved(), true, _ => cancel.Cancel(), cancel.Token));
+        Assert.Equal((1, 0), (steam.Launches, steam.Attaches));
+    }
+
+    [Theory]
+    [InlineData(false, 90)]
+    [InlineData(true, 0)]
+    public async Task ImmediateAttachOrZeroWarmupAvoidsASecondLookup(bool mayLaunch, int seconds)
+    {
+        var steam = new Catalog();
+        var saved = Saved();
+        saved.SteamWarmupSeconds = seconds;
+        var result = await new SteamTargetSession(steam)
+            .ConnectForPlaybackAsync(saved, mayLaunch, _ => throw new InvalidOperationException("Unexpected warmup"), default);
+        Assert.Equal(mayLaunch, result.LaunchRequested);
+        Assert.Equal(1, steam.Launches + steam.Attaches);
+    }
+
+    [Fact]
     public async Task AClosedGameIsNotStartedByAnAttachOnlyRequest()
     {
         var steam = new Catalog { Running = false };

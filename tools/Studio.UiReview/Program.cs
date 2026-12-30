@@ -40,12 +40,21 @@ internal static class Program
                 var windows = new WindowManager();
                 foreach (var (state, width, height) in new[]
                     { ("empty", 1280, 820), ("loaded", 1280, 820), ("compact", 940, 600),
+                      ("example", 1280, 820), ("example-compact", 940, 600),
                       ("script", 1060, 700), ("history", 1120, 720), ("functions", 1120, 720), ("invalid", 1120, 720) })
                 {
                     using var picker = new WindowPickerService(windows);
                     using var vm = new MainViewModel(windows, picker, new(windows), new BackgroundAutomationRunner(windows),
                         new(), new(), new DialogService(picker, windows), new(windows), settings: settings);
-                    if (state != "empty")
+                    if (state.StartsWith("example", StringComparison.Ordinal))
+                    {
+                        vm.OpenGameExampleAsync().GetAwaiter().GetResult();
+                        if (!vm.ExampleOpen || !vm.GameLocked || vm.Actions.Count == 0)
+                            throw new InvalidOperationException("Game example did not load.");
+                        if (state == "example") vm.ActiveMode = PlaybackModes.Automatic;
+                        else vm.ActiveMode = PlaybackModes.GameForeground;
+                    }
+                    else if (state != "empty")
                     {
                         vm.SetTarget(new WindowTarget
                         {

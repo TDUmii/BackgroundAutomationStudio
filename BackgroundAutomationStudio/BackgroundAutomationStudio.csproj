@@ -20,6 +20,8 @@
   <ItemGroup>
     <Resource Include="Assets\app-icon.ico" />
     <Resource Include="Assets\app-icon.png" />
+    <EmbeddedResource Include="..\examples\pico-park-classic-local-1-1.json"
+                      LogicalName="Studio.Examples.PicoParkClassic.json" />
   </ItemGroup>
 
   <ItemGroup>

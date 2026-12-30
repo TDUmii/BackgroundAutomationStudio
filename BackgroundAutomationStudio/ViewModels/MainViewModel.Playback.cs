@@ -31,7 +31,7 @@ public sealed partial class MainViewModel
     public ICommand RestoreScriptCommand { get; }
     public ICommand SampleCommand { get; }
     public ObservableCollection<RunEntry> RunLog { get; } = [];
-    public bool CanPlay => !IsPreview && CanEditWorkflow && ScheduleError.Length == 0 && _stopAvailable && HasTarget && Actions.Count != 0;
+    public bool CanPlay => !IsPreview && GameModeMatches && CanEditWorkflow && ScheduleError.Length == 0 && _stopAvailable && HasTarget && Actions.Count != 0;
     public string RunSummary { get => _runSummary; private set => SetProperty(ref _runSummary, value); }
     public bool LastRunFailed { get => _lastRunFailed; private set => SetProperty(ref _lastRunFailed, value); }
     public string ActiveStepLabel => _currentStep <= 0 ? string.Empty : L($"Step {_currentStep}", $"Bước {_currentStep}");
@@ -88,24 +88,15 @@ public sealed partial class MainViewModel
             Report($"{header}  -  {ModeLabel}", clearStep: true);
             await InspectAsync(steps, target, null, token);
 
+            if (!check && !GameModeMatches) throw new InvalidOperationException(GameModeMismatchHint);
             if (!check && target is { IsSteam: true })
             {
                 Report(L("Connecting to Steam", "Đang kết nối Steam") + $"  -  {TargetName}");
-                var connection = await _session.ConnectAsync(target, mayLaunch: true, token);
-                token.ThrowIfCancellationRequested();
                 var profile = target;
-                if (connection.LaunchRequested && profile.SteamWarmupSeconds != 0)
-                {
-                    for (var seconds = profile.SteamWarmupSeconds; seconds > 0; seconds--)
-                    {
-                        StatusText = RunSummary = L($"Waiting for game startup - {seconds} s", $"Đợi game khởi động - {seconds} giây");
-                        await Task.Delay(1000, token);
-                    }
-                    // A splash can resize in place or give way to another game window. Keep the
-                    // saved reference only. Never promote the splash size to a durable profile.
-                    connection = await _session.ConnectAsync(profile, mayLaunch: false, token);
-                    token.ThrowIfCancellationRequested();
-                }
+                var connection = await _session.ConnectForPlaybackAsync(profile, mayLaunch: true,
+                    seconds => StatusText = RunSummary = L($"Waiting for game startup - {seconds} s",
+                        $"Đợi game khởi động - {seconds} giây"), token);
+                token.ThrowIfCancellationRequested();
                 target = connection.Target;
                 SetTarget(target, markModified: !profile.HasReferenceSize && target.HasReferenceSize);
                 Report(L("Connected to ", "Đã kết nối với ") + TargetName);
@@ -128,11 +119,14 @@ public sealed partial class MainViewModel
                     ? L("Current client bounds checked", "Đã kiểm tra kích thước cửa sổ đích")
                     : L("Target not connected. Live coordinates remain unchecked", "Đích chưa kết nối. Chưa kiểm tra được tọa độ thực");
                 Report(L($"{steps.Count} enabled steps. {verification}. No input sent.",
-                    $"{steps.Count} bước đang bật. {verification}. Chưa gửi thao tác."));
+                    $"{steps.Count} bước đang bật. {verification}. Chưa gửi thao tác.") +
+                    (!GameModeMatches && !IsPreview ? " " + GameModeMismatchHint : ""));
                 return;
             }
 
             if (target == null) return;
+            if (Project.GameLock?.Matches(target, ActiveMode) == false)
+                throw new InvalidOperationException(GameModeMismatchHint);
             var playback = _runner.RunAsync(target, steps, options, token);
             RaiseCommandStates();
             await playback;

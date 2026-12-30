@@ -71,8 +71,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OpenCommand = new AsyncRelayCommand(_ => OpenAsync(), _ => IsIdle);
         SaveCommand = new AsyncRelayCommand(_ => SaveAsync(false), _ => IsIdle);
         SaveAsCommand = new AsyncRelayCommand(_ => SaveAsync(true), _ => IsIdle);
-        SelectWindowCommand = new AsyncRelayCommand(_ => SelectWindowAsync(), _ => IsIdle && CanConnect);
-        SteamCommand = new RelayCommand(_ => SelectSteam(), _ => IsIdle && CanConnect);
+        SelectWindowCommand = new AsyncRelayCommand(_ => SelectWindowAsync(), _ => CanChooseTarget);
+        SteamCommand = new RelayCommand(_ => SelectSteam(), _ => CanChooseTarget);
         StartRecordCommand = new RelayCommand(_ => StartRecording(), _ => CanRecord);
         StopRecordCommand = new RelayCommand(_ => StopRecording(), _ => IsRecording);
         CancelRecordCommand = new RelayCommand(_ => CancelRecording(), _ => IsRecording);
@@ -86,6 +86,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             SyncScriptFromVisual();
             StatusText = L("Last valid script restored.", "Đã khôi phục mã lệnh hợp lệ gần nhất.");
         }, _ => IsIdle && !string.IsNullOrEmpty(ScriptErrors));
+        OpenGameExampleCommand = new AsyncRelayCommand(_ => OpenGameExampleAsync(), _ => IsIdle);
+        UseGameModeCommand = new RelayCommand(_ =>
+        {
+            if (IsIdle && OfferGameMode) ActiveMode = SuggestedGameMode;
+        }, _ => IsIdle && OfferGameMode);
         SampleCommand = new RelayCommand(_ => InsertExample(), _ => CanEditWorkflow && Actions.Count == 0);
         PauseCommand = new RelayCommand(_ => TogglePause(), _ => IsRunning && _runner.IsRunning);
         StopRunCommand = new RelayCommand(_ => StopRun(), _ => IsRunning);
@@ -219,6 +224,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (IsRecording) { StopRecording(); return; }
         if (IsPicking) { _pickCancellation?.Cancel(); return; }
         if (ScheduleError.Length > 0) { StatusText = ScheduleError; return; }
+        if (!GameModeMatches) { StatusText = GameModeMismatchHint; return; }
         if (!_stopAvailable) { StatusText = LocalizationService.Get("HotkeyUnavailable"); return; }
         if (RunCommand.CanExecute(null)) RunCommand.Execute(null);
         else StatusText = LocalizationService.Language == "vi" ? "Không thể chạy - hãy chọn cửa sổ đích và thêm ít nhất một thao tác" : "Cannot run - select a target window and add at least one action";
@@ -289,6 +295,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void LoadEditor(AutomationProject project, string? path)
     {
+        ExampleOpen = false;
         // Discard the OLD function draft before WPF refreshes the selection against the new list.
         _functionDraftDirty = false;
         SelectedFunction = null;
@@ -610,8 +617,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(IsIdle));
         OnPropertyChanged(nameof(CanEditWorkflow));
+        OnPropertyChanged(nameof(CanChooseTarget));
+        OnPropertyChanged(nameof(CanChangeGameLock));
         OnPropertyChanged(nameof(CanRecord));
         OnPropertyChanged(nameof(CanPlay));
-        foreach (var command in new ICommand[] { SteamCommand, CheckCommand, RunStepCommand, RunFromCommand, ClearLogCommand, RestoreScriptCommand, SampleCommand, NewCommand, OpenCommand, SaveCommand, SaveAsCommand, SelectWindowCommand, StartRecordCommand, StopRecordCommand, CancelRecordCommand, RunCommand, PauseCommand, StopRunCommand, EditCommand, DeleteCommand, ClearAllCommand, UndoCommand, RedoCommand, DuplicateCommand, CopyCommand, CutCommand, PasteCommand, ToggleEnabledCommand, MoveUpCommand, MoveDownCommand, InsertAboveCommand, InsertBelowCommand, AddActionCommand, ManageFunctionsCommand, NewFunctionCommand, SaveFunctionCommand, DeleteFunctionCommand, CloseFunctionPanelCommand }) if (command is RelayCommand relay) relay.RaiseCanExecuteChanged(); else if (command is AsyncRelayCommand asyncRelay) asyncRelay.RaiseCanExecuteChanged(); }
+        foreach (var command in new ICommand[] { OpenGameExampleCommand, UseGameModeCommand, SteamCommand, CheckCommand, RunStepCommand, RunFromCommand, ClearLogCommand, RestoreScriptCommand, SampleCommand, NewCommand, OpenCommand, SaveCommand, SaveAsCommand, SelectWindowCommand, StartRecordCommand, StopRecordCommand, CancelRecordCommand, RunCommand, PauseCommand, StopRunCommand, EditCommand, DeleteCommand, ClearAllCommand, UndoCommand, RedoCommand, DuplicateCommand, CopyCommand, CutCommand, PasteCommand, ToggleEnabledCommand, MoveUpCommand, MoveDownCommand, InsertAboveCommand, InsertBelowCommand, AddActionCommand, ManageFunctionsCommand, NewFunctionCommand, SaveFunctionCommand, DeleteFunctionCommand, CloseFunctionPanelCommand }) if (command is RelayCommand relay) relay.RaiseCanExecuteChanged(); else if (command is AsyncRelayCommand asyncRelay) asyncRelay.RaiseCanExecuteChanged(); }
     public void Dispose() { _pickCancellation?.Cancel(); StopRun(); _recordTimer.Stop(); _coordinateOverlay.Dispose(); _recorder.Dispose(); _runner.Stop(); if (_runner is IDisposable disposable) disposable.Dispose(); _windowPicker.Dispose(); }
 }

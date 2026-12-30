@@ -69,6 +69,26 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
         return VerifiedConnection(saved, game, result, token);
     }
 
+    /// <summary>Keep the post-launch verification identical in Studio and the local integration tool.</summary>
+    internal async Task<SteamConnection> ConnectForPlaybackAsync(WindowTarget profile, bool mayLaunch,
+        Action<int>? onWarmup, CancellationToken token)
+    {
+        var connection = await ConnectAsync(profile, mayLaunch, token);
+        token.ThrowIfCancellationRequested();
+        if (!connection.LaunchRequested || profile.SteamWarmupSeconds == 0) return connection;
+
+        for (var seconds = profile.SteamWarmupSeconds; seconds > 0; seconds--)
+        {
+            onWarmup?.Invoke(seconds);
+            await Task.Delay(1000, token);
+        }
+        // A splash may have resized or been replaced. Only the saved reference should survive.
+        // A second connection must attach without requesting another Steam launch.
+        var ready = await ConnectAsync(profile, mayLaunch: false, token);
+        token.ThrowIfCancellationRequested();
+        return ready with { LaunchRequested = true };
+    }
+
     // An explicit Open is independent of the project's future Launch on Run preference.
     internal async Task<SteamConnection> OpenAsync(WindowTarget profile, SteamGame selection, CancellationToken token)
     {

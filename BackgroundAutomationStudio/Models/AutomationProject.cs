@@ -9,6 +9,8 @@ public sealed class AutomationProject
     public int Version { get; set; } = 1;
     public string Name { get; set; } = "Untitled Project";
     public WindowTarget? Target { get; set; }
+    /// <summary>Optional project constraint. Opening a file never changes the active input mode.</summary>
+    public GameLock? GameLock { get; set; }
     public string RepeatMode { get; set; } = RepeatModes.Count;
     public int RepeatCount { get; set; } = 1;
     public int RepeatDurationMinutes { get; set; } = 30;
@@ -19,6 +21,13 @@ public sealed class AutomationProject
     public string MarkerShape { get; set; } = MarkerShapes.Pin;
     public ObservableCollection<AutomationAction> Actions { get; set; } = [];
     public ObservableCollection<AutomationFunction> Functions { get; set; } = [];
+}
+
+public sealed record GameLock(uint AppId, string Mode)
+{
+    [JsonIgnore] public bool IsValid => AppId > 0 && Mode is PlaybackModes.GameForeground or PlaybackModes.GameBackground;
+    public bool Matches(WindowTarget? target, string? mode) =>
+        IsValid && target?.SteamAppId == AppId && string.Equals(Mode, mode, StringComparison.Ordinal);
 }
 
 public sealed class AutomationFunction : ObservableObject
