@@ -1,0 +1,55 @@
+# Packaged Studio shell checks
+
+This Windows x64 acceptance tool starts the packaged Studio executable in its public `--preview` mode. It tests the document editor through Windows UI Automation. The tool has no project reference to Studio. Use it on the final executable extracted from a trusted package.
+
+## Build and run offline checks
+
+From the repository root, use the .NET 8 SDK with its Windows desktop targeting pack.
+
+```powershell
+$env:DOTNET_PROCESSOR_COUNT = '4'
+dotnet build .\tools\Studio.ShellChecks\Studio.ShellChecks.csproj -c Release
+$checks = '.\tools\Studio.ShellChecks\bin\Release\net8.0-windows\Studio.ShellChecks.exe'
+& $checks --self-test
+```
+
+No arguments, `--headless` and `--self-test` all run the same checks. They cover argument handling, process and command restrictions, expected check results, fake monitor coordinates, clipped or overlapping controls, and compressed and uncompressed bundle entries. No desktop or installed Studio is required. The success marker is `SHELL_CHECKS_SELF_TEST_OK`.
+
+## Inspect a release without starting it
+
+Copy the 64-digit SHA-256 **of the extracted executable** from a trusted build record. A ZIP digest covers a different file. Use an absolute path on a fixed local drive without directory links.
+
+```powershell
+$studio = 'D:\VerifiedPackage\BackgroundAutomationStudio.exe'
+$trustedExeHash = '<replace with the verified executable SHA-256>'
+& $checks --inspect --exe $studio --sha256 $trustedExeHash
+```
+
+`SHELL_CHECKS_PACKAGE_OK` indicates that the executable digest, Windows product identity, minimum major version 3, managed assembly, preview markers and named WPF controls matched. The tool reads .NET 8 single-file bundle header v6, including compressed managed entries, without loading Studio code. It keeps the verified file open for reading through each check. A local multi-file developer build is also accepted. Its adjacent `BackgroundAutomationStudio.dll` is inspected and locked too. The supplied executable digest alone does not authenticate the DLL or other adjacent files. Verify the whole release first.
+
+## Opt in to the visible acceptance pass
+
+Use an unlocked local Windows session in which the Studio window fits. Leave the test windows alone until completion. Supply `--language en` or `--language vi` for one language, or use `both` for both.
+
+```powershell
+& $checks --live --exe $studio --sha256 $trustedExeHash --language both
+if ($LASTEXITCODE -ne 0) { throw 'Studio shell checks failed' }
+```
+
+A successful run ends with `SHELL_CHECKS_OK languages=en,vi`. Exit code 2 indicates invalid arguments. Code 1 indicates a failed check, interruption or timeout. Ctrl+C requests cancellation. Each preview has an independent timeout and is cleaned up before the next language.
+
+The first process loads a new two-step Steam project, checks that it is clean and invokes its Close button. A separate process per language then edits another temporary copy.
+
+| Area | Evidence required |
+| --- | --- |
+| Startup | The launched PID exposes the `StudioPreview` window and correct localized preview label. The project name, Steam title and two workflow rows match the generated fixture. |
+| Isolation | Steam access, target picking, playback and recording are disabled. The document title, Steam target and disabled commands are rechecked before commands. |
+| Layout | Twelve controls have nonempty bounds inside the window and do not overlap. When space permits, the checker shrinks the preview to 956 × 616 logical pixels and restores its original size without requesting focus or changing Z order. |
+| Workflow | Toggle the block palette, run Check, switch tabs, append a step in the script editor, undo and redo it. |
+| Validation | A zero repeat count blocks Check. Restoring a valid count re-enables it. Invalid script text blocks editing commands. Restoring the last valid script preserves all three steps. |
+| Client bounds | Check rejects x=800 and accepts x=799 on an 800 × 450 reference client. A successful Check must explicitly report unchecked live coordinates and no input sent. |
+| Document integrity | The edited copy shows the dirty marker. The original fixture remains byte-for-byte unchanged after each process exits. |
+
+The harness creates only synthetic fixtures. All automation starts from the retained child process's main HWND. It sends no keystrokes or pointer events and never selects a user window, calls a focus API, reads the desktop automation tree, accesses the clipboard, captures screenshots, navigates a native file dialog or opens a game. It does not install hooks, alter real Studio settings or contact a remote service. The .NET runtime can populate its normal local single-file extraction cache.
+
+Edited previews are terminated by the retained process handle to avoid opening an activating native save prompt. The check covers the dirty marker and source integrity, not the save prompt, Save As or persistence of edited projects. The clean pass exercises normal shutdown. The tool checks UIA control bounds, not glyph rendering or text truncation. Preview intentionally disables live Steam connectivity and input. Use the separate desktop and Steam checks for those behaviors.

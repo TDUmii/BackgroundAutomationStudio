@@ -41,5 +41,8 @@ jobs:
       - name: Verify synthetic capture frames and cancellation
         run: dotnet run --project .\tools\Studio.CaptureSoak\Studio.CaptureSoak.csproj -c Release -- --headless --iterations 120 --seed 42
 
+      - name: Verify the packaged UI checker without opening a window
+        run: dotnet run --project .\tools\Studio.ShellChecks\Studio.ShellChecks.csproj -c Release -- --headless
+
       - name: Render English and Vietnamese windows without registering input hooks
         run: dotnet run --project .\tools\Studio.UiReview\Studio.UiReview.csproj -c Release -- .\artifacts\ui-review
