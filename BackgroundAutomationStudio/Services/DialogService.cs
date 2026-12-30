@@ -75,7 +75,7 @@ public sealed class DialogService(WindowPickerService picker, IWindowManager win
             }
         }
         var type = clone switch { ClickAction => LocalizationService.Get("Click"), RightClickAction => LocalizationService.Get("RightClick"), DoubleClickAction => LocalizationService.Get("DoubleClick"), BackgroundAutomationStudio.Models.DragAction => LocalizationService.Get("Drag"), ScrollAction => LocalizationService.Get("Scroll"), MovePointerAction => LocalizationService.Get("MovePointer"), CallFunctionAction => LocalizationService.Get("CallFunction"), TypeTextAction => LocalizationService.Get("TypeText"), KeyPressAction => LocalizationService.Get("KeyPress"), KeyHoldAction => LocalizationService.Get("KeyHold"), WaitForImageAction => LocalizationService.Get("WaitForImage"), ClickImageAction => LocalizationService.Get("ClickImage"), WaitForColorAction => LocalizationService.Get("WaitForColor"), ClickColorAction => LocalizationService.Get("ClickColor"), _ => LocalizationService.Get("Wait") };
-        var dialog = new ActionEditorWindow(clone, target, picker, windowManager) { Owner = Application.Current.MainWindow, Title = $"{LocalizationService.Get(isNew ? "Add" : "Edit")} {type}" };
+        var dialog = new ActionEditorWindow(clone, target, picker, windowManager, isNew) { Owner = Application.Current.MainWindow, Title = $"{LocalizationService.Get(isNew ? "Add" : "Edit")} {type}" };
         if (dialog.Owner?.DataContext is BackgroundAutomationStudio.ViewModels.MainViewModel { IsPreview: true })
             dialog.ShowActivated = false;
         if (dialog.ShowDialog() != true) return null;

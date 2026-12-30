@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -26,7 +27,7 @@ public partial class ActionEditorWindow : Window
     public static IReadOnlyList<int> ConfirmationChoices { get; } =
         Array.AsReadOnly(Enumerable.Range(1, VisualConfirmation.Maximum).ToArray());
 
-    public ActionEditorWindow(AutomationAction action, WindowTarget? target, WindowPickerService picker, IWindowManager windowManager)
+    public ActionEditorWindow(AutomationAction action, WindowTarget? target, WindowPickerService picker, IWindowManager windowManager, bool isNew = false)
     {
         InitializeComponent();
         WindowAppearance.EnableDarkTitleBar(this);
@@ -35,6 +36,21 @@ public partial class ActionEditorWindow : Window
         _windowManager = windowManager;
         // DialogService still shares its picker with other dialogs. This editor does not install
         // a hook or forward the selection click into the game.
+        Resources["HasFrameTarget"] = target != null;
+        var noFrame = L("Select a target window in Studio to enable snapshot tools.",
+            "Chọn cửa sổ đích trong Studio để dùng công cụ chụp ảnh.");
+        Resources["NoFrameHelp"] = noFrame;
+        if (action is VisualScanAction or GamePointerAction)
+        {
+            EditorHint.Text = target is null ? noFrame
+                : action is VisualScanAction
+                    ? L("Test a match on a snapshot without clicking the target.",
+                        "Kiểm tra kết quả trên ảnh chụp mà không nhấp vào cửa sổ đích.")
+                    : L("Pick points on a snapshot without moving the pointer in the target.",
+                        "Chọn điểm trên ảnh chụp mà không di chuyển chuột trong cửa sổ đích.");
+        }
+        else if (isNew)
+            EditorHint.Text = L("Save to add this step to the workflow.", "Bấm Lưu thao tác để thêm bước này vào quy trình.");
         Resources["ConfirmScanLabel"] = L("Checks in a row", "Số lần liên tiếp");
         Resources["ConfirmScanHelp"] = action is ClickImageAction or ClickColorAction
             ? L("Use 2 or more to ignore flashes. The center must stay within 4 px of the first match on each axis.",
@@ -141,12 +157,37 @@ public partial class ActionEditorWindow : Window
         if (!_closed) DialogResult = true;
     }
 
+    private T? FindField<T>(string id) where T : FrameworkElement =>
+        FindVisualChildren<T>(EditorBody).FirstOrDefault(field => AutomationProperties.GetAutomationId(field) == id);
+
+    private void RevealField(FrameworkElement? field)
+    {
+        if (field == null) return;
+        var panel = AutomationProperties.GetAutomationId(field) switch
+        {
+            "ScanConfirmations" or "ScanInterval" or "ScanTimeout" => "TimingOptions",
+            "RegionX" or "RegionY" or "RegionWidth" or "RegionHeight" => "RegionOptions",
+            _ => null
+        };
+        if (panel != null && FindField<ToggleButton>(panel) is { IsChecked: not true } toggle)
+        {
+            toggle.IsChecked = true;
+            EditorBody.UpdateLayout();
+        }
+        field.BringIntoView();
+        if (IsActive) field.Focus();
+        if (field is TextBox text) text.SelectAll();
+    }
+
     internal bool ValidateFields()
     {
         ClearError();
         if (Action is ColorScanAction { HasValidColor: false })
+        {
+            RevealField(FindField<TextBox>("ColorHex"));
             return ShowError(L("Enter a valid target color as #RRGGBB or sample one from the window.",
                 "Nhập màu hợp lệ theo dạng #RRGGBB hoặc lấy mẫu từ cửa sổ."));
+        }
         TextBox? first = null;
         foreach (var field in FindVisualChildren<TextBox>(EditorBody))
         {
@@ -166,9 +207,7 @@ public partial class ActionEditorWindow : Window
         }
         if (first is not null)
         {
-            first.BringIntoView();
-            first.Focus();
-            first.SelectAll();
+            RevealField(first);
             return ShowError($"{AutomationProperties.GetName(first)}. {first.ToolTip}");
         }
         if (Action is VisualScanAction)
@@ -176,10 +215,11 @@ public partial class ActionEditorWindow : Window
             try { VisualConfirmation.Validate(Action); }
             catch (InvalidOperationException invalidCount)
             {
-                var count = FindVisualChildren<ComboBox>(EditorBody)
-                    .FirstOrDefault(field => AutomationProperties.GetAutomationId(field) == "ScanConfirmations");
-                count?.BringIntoView();
-                count?.Focus();
+                if (Action is VisualScanAction { Confirmations: >= 2 and <= VisualConfirmation.Maximum } &&
+                    Action is not IVisualKeyWait { HoldKeys: not null })
+                    RevealField(FindField<TextBox>("ScanTimeout"));
+                else
+                    RevealField(FindField<ComboBox>("ScanConfirmations"));
                 return ShowError(invalidCount.Message);
             }
         }
@@ -188,11 +228,8 @@ public partial class ActionEditorWindow : Window
             try { VisualKeyWait.Validate(Action); }
             catch (InvalidOperationException invalidWait)
             {
-                var keys = FindVisualChildren<TextBox>(EditorBody)
-                    .FirstOrDefault(field => AutomationProperties.GetAutomationId(field) == "VisualHoldKeys");
-                keys?.BringIntoView();
-                keys?.Focus();
-                keys?.SelectAll();
+                var timing = Action is VisualScanAction scan && scan.TimeoutMilliseconds <= scan.PollIntervalMilliseconds;
+                RevealField(FindField<TextBox>(timing ? "ScanTimeout" : "VisualHoldKeys"));
                 return ShowError(invalidWait.Message);
             }
         }
@@ -207,15 +244,23 @@ public partial class ActionEditorWindow : Window
             return ShowError(error);
         }
         if (Action is ImageScanAction { HasTemplate: false })
+        {
+            RevealField(FindField<Button>("ChoosePng"));
             return ShowError(L("Crop an image from the target window or choose a PNG file.",
                 "Hãy cắt ảnh từ cửa sổ đích hoặc chọn một tệp PNG."));
-        if (Action is ImageScanAction image && (image.RegionWidth == 0 ^ image.RegionHeight == 0)
-            || Action is ColorScanAction color && (color.RegionWidth == 0 ^ color.RegionHeight == 0))
+        }
+        if (Action is VisualScanAction region && (region.RegionWidth == 0 ^ region.RegionHeight == 0))
+        {
+            RevealField(FindField<TextBox>(region.RegionWidth == 0 ? "RegionWidth" : "RegionHeight"));
             return ShowError(L("Set both W and H or choose Full client.", "Hãy đặt cả W và H hoặc chọn Toàn cửa sổ."));
+        }
         var key = Action switch { KeyPressAction press => press.KeyName, KeyHoldAction hold => hold.KeyName, _ => null };
         if (key is not null && !KeyNames.IsSupported(key))
+        {
+            RevealField(FindField<ComboBox>("KeyChord"));
             return ShowError(L("Enter a supported key or chord, for example W or SHIFT+W.",
                 "Hãy nhập tên phím hoặc tổ hợp hợp lệ, ví dụ W hoặc SHIFT+W."));
+        }
         return true;
     }
 
@@ -348,6 +393,13 @@ public partial class ActionEditorWindow : Window
     {
         ValidationText.Text = message;
         ValidationPanel.Visibility = Visibility.Visible;
+        // The message consumes viewport height. Recheck visibility after the new layout is measured.
+        if (IsActive && EditorBody.IsKeyboardFocusWithin &&
+            System.Windows.Input.Keyboard.FocusedElement is FrameworkElement field)
+        {
+            UpdateLayout();
+            field.BringIntoView();
+        }
         return false;
     }
 

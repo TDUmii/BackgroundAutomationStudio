@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
@@ -206,7 +207,7 @@ internal static class Program
                     PollIntervalMilliseconds = 120, RegionX = 410, RegionY = 170, RegionWidth = 120, RegionHeight = 72,
                     HoldKeys = "RIGHT"
                 };
-                var holdEditor = new ActionEditorWindow(holdColor, null, actionPicker, windows);
+                var holdEditor = new ActionEditorWindow(holdColor, new WindowTarget { ProcessName = "Sandbox.exe" }, actionPicker, windows);
                 Render(holdEditor, root, $"{language}-hold-color", 578, 900, log);
                 VerifyHue(holdEditor, holdColor);
                 var confirmedClick = new ClickColorAction
@@ -224,6 +225,7 @@ internal static class Program
                 countBox.SelectedItem = 4;
                 if (confirmedClick.Confirmations != 4)
                     throw new InvalidOperationException("The confirmation count did not reach the draft.");
+                ReviewScanOptions(language, root, log, actionPicker, windows);
                 ReviewPlayback(language, root, settings, log);
                 ReviewFrameTools(language, root, log);
                 ReviewSteam(windows, language, root, log);
@@ -475,6 +477,58 @@ internal static class Program
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
             if (FindControl<T>(VisualTreeHelper.GetChild(parent, i), id) is { } child) return child;
         return null;
+    }
+
+    private static void ReviewScanOptions(string language, string root, List<string> log,
+        WindowPickerService picker, WindowManager windows)
+    {
+        var action = new WaitForColorAction { ColorHex = "#0AC6DA", Confirmations = 2 };
+        var editor = new ActionEditorWindow(action, null, picker, windows, isNew: true);
+        Render(editor, root, $"{language}-scan-compact", 454, 590, log);
+        T Field<T>(string id) where T : FrameworkElement => FindControl<T>(editor.EditorBody, id)
+            ?? throw new InvalidOperationException($"Missing scan control {id}.");
+        var time = Field<ToggleButton>("TimingOptions");
+        var area = Field<ToggleButton>("RegionOptions");
+        var poll = Field<TextBox>("ScanInterval");
+        var width = Field<TextBox>("RegionWidth");
+        var height = Field<TextBox>("RegionHeight");
+        if (time.IsChecked != false || area.IsChecked != false || !editor.ValidateFields() ||
+            Field<Button>("TestMatch").IsEnabled ||
+            !AutomationProperties.GetName(time).Contains("150 ms") || !AutomationProperties.GetName(time).Contains("2 "))
+            throw new InvalidOperationException("Missing scan overview or snapshot tool unexpectedly enabled.");
+        time.IsChecked = true;
+        poll.SetCurrentValue(TextBox.TextProperty, "12");
+        time.IsChecked = false;
+        if (editor.ValidateFields() || time.IsChecked != true || area.IsChecked != false ||
+            editor.ValidationPanel.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("A collapsed group hid an invalid interval.");
+        Render(editor, root, $"{language}-scan-error", 500, 740, log);
+        poll.SetCurrentValue(TextBox.TextProperty, "325");
+        time.IsChecked = false;
+        if (!AutomationProperties.GetName(time).Contains("325 ms") || action.PollIntervalMilliseconds != 150)
+            throw new InvalidOperationException("The timing summary must reflect uncommitted edits.");
+        area.IsChecked = true;
+        width.SetCurrentValue(TextBox.TextProperty, "80");
+        area.IsChecked = false;
+        if (editor.ValidateFields() || area.IsChecked != true || action.PollIntervalMilliseconds != 325)
+            throw new InvalidOperationException("A region with only one non-zero dimension was accepted.");
+        height.SetCurrentValue(TextBox.TextProperty, "60");
+        area.IsChecked = false;
+        if (!AutomationProperties.GetName(area).Contains("80 × 60") || !editor.ValidateFields() ||
+            action.RegionWidth != 80 || action.RegionHeight != 60 || action.Confirmations != 2)
+            throw new InvalidOperationException("A collapsed group lost a correction.");
+        Field<Button>("FullRegion").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (action.RegionWidth != 0 || action.RegionHeight != 0 || AutomationProperties.GetName(area).Contains("80 × 60"))
+            throw new InvalidOperationException("Full client did not reset the region readout.");
+        Field<ComboBox>("ScanConfirmations").SelectedItem = 3;
+        Field<TextBox>("ScanTimeout").SetCurrentValue(TextBox.TextProperty, "250");
+        if (editor.ValidateFields() || time.IsChecked != true)
+            throw new InvalidOperationException("Too little time to confirm did not reveal timing options.");
+        var image = new ActionEditorWindow(new WaitForImageAction(), new WindowTarget { ProcessName = "Sandbox.exe" },
+            picker, windows, isNew: true);
+        Render(image, root, $"{language}-scan-image", 530, 785, log);
+        if (FindControl<Button>(image.EditorBody, "TestMatch") is not { IsEnabled: true } || image.ValidateFields())
+            throw new InvalidOperationException("Image scan must offer a preview but require a template before saving.");
     }
 
     private static void VerifyHue(ActionEditorWindow editor, WaitForColorAction action)

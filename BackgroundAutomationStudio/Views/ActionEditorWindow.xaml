@@ -66,56 +66,119 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="0,8,0,0"/>
         </Style>
+        <BooleanToVisibilityConverter x:Key="PanelVisibility"/>
+        <views:ScanOptionSummary x:Key="Summary"/>
+        <Style x:Key="FrameButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="IsEnabled" Value="{DynamicResource HasFrameTarget}"/>
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="ToolTip" Value="{DynamicResource NoFrameHelp}"/>
+                    <Setter Property="AutomationProperties.HelpText" Value="{DynamicResource NoFrameHelp}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ScanToggle" TargetType="ToggleButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Foreground" Value="#D0E2FA"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Line" Background="#202934" BorderBrush="#38485B" BorderThickness="1"
+                                CornerRadius="6" MinHeight="35" Padding="10,6">
+                            <DockPanel>
+                                <Path x:Name="Arrow" Data="M 1 2 L 6 7 L 11 2" VerticalAlignment="Center" Margin="0,0,9,0"
+                                      Stroke="#AFC9EF" StrokeThickness="1.6" StrokeLineJoin="Round" RenderTransformOrigin=".5,.5"/>
+                                <TextBlock VerticalAlignment="Center" Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                                           FontSize="12.5" TextWrapping="Wrap" />
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Line" Property="Background" Value="#233859"/>
+                                <Setter TargetName="Arrow" Property="RenderTransform"><Setter.Value><RotateTransform Angle="180"/></Setter.Value></Setter>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Line" Property="BorderBrush" Value="#7089A8"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Line" Property="BorderBrush" Value="#B6D3FF"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <DataTemplate x:Key="ScanFields"><StackPanel>
-            <Grid Margin="0,12,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/>
-                    <ColumnDefinition Width="10"/><ColumnDefinition Width="0.9*"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel>
-                    <TextBlock Text="{DynamicResource ImageTimeout}" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Text="{Binding TimeoutMilliseconds, UpdateSourceTrigger=Explicit}" Tag="Timeout" AutomationProperties.Name="{DynamicResource ImageTimeout}"/>
-                </StackPanel>
-                <StackPanel Grid.Column="2">
-                    <TextBlock Text="{DynamicResource PollInterval}" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Text="{Binding PollIntervalMilliseconds, UpdateSourceTrigger=Explicit}" Tag="Poll" AutomationProperties.Name="{DynamicResource PollInterval}"/>
-                </StackPanel>
-                <StackPanel Grid.Column="4">
-                    <TextBlock Text="{DynamicResource ConfirmScanLabel}" Style="{StaticResource FieldLabel}"/>
-                    <ComboBox ItemsSource="{x:Static views:ActionEditorWindow.ConfirmationChoices}"
-                              SelectedItem="{Binding Confirmations, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                              AutomationProperties.AutomationId="ScanConfirmations"
-                              AutomationProperties.Name="{DynamicResource ConfirmScanLabel}"
-                              AutomationProperties.HelpText="{DynamicResource ConfirmScanHelp}"
-                              ToolTip="{DynamicResource ConfirmScanHelp}" MinHeight="36"/>
-                </StackPanel>
-            </Grid>
-            <TextBlock Text="{DynamicResource ConfirmScanHelp}" Style="{StaticResource HelpText}" Margin="0,6,0,0"/>
-            <Grid Margin="0,16,0,8">
+            <Grid Margin="0,13,0,8">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock Text="{DynamicResource SearchRegion}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                <Button Grid.Column="1" Padding="9,7" Content="{DynamicResource FramePickRegion}" Tag="Region" Click="OpenFrame_Click"/>
-                <Button Grid.Column="2" Margin="8,0,0,0" Padding="9,7" Content="{DynamicResource FrameFullRegion}" Click="FullRegion_Click"/>
+                <Button Grid.Column="1" Padding="9,7" Content="{DynamicResource FramePickRegion}" Tag="Region" Click="OpenFrame_Click" Style="{StaticResource FrameButton}"/>
+                <Button Grid.Column="2" Margin="8,0,0,0" Padding="9,7" Content="{DynamicResource FrameFullRegion}" AutomationProperties.AutomationId="FullRegion" Click="FullRegion_Click"/>
             </Grid>
-            <UniformGrid Columns="4" Margin="-4,0">
-                <StackPanel Margin="4,0">
-                    <TextBlock Text="X" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Text="{Binding RegionX, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource FrameRegionX}"/>
-                </StackPanel>
-                <StackPanel Margin="4,0">
-                    <TextBlock Text="Y" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Text="{Binding RegionY, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource FrameRegionY}"/>
-                </StackPanel>
-                <StackPanel Margin="4,0">
-                    <TextBlock Text="W" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Text="{Binding RegionWidth, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource FrameRegionWidth}"/>
-                </StackPanel>
-                <StackPanel Margin="4,0">
-                    <TextBlock Text="H" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Text="{Binding RegionHeight, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource FrameRegionHeight}"/>
-                </StackPanel>
-            </UniformGrid>
-            <TextBlock Text="{DynamicResource ImageScanHelp}" Style="{StaticResource HelpText}"/>
+            <ToggleButton x:Name="RegionToggle" Style="{StaticResource ScanToggle}" AutomationProperties.AutomationId="RegionOptions"
+                          AutomationProperties.HelpText="{DynamicResource ImageScanHelp}">
+                <ToggleButton.Content>
+                    <MultiBinding Converter="{StaticResource Summary}" ConverterParameter="Region">
+                        <Binding ElementName="RegionXField" Path="Text"/><Binding ElementName="RegionYField" Path="Text"/>
+                        <Binding ElementName="RegionWidthField" Path="Text"/><Binding ElementName="RegionHeightField" Path="Text"/>
+                    </MultiBinding>
+                </ToggleButton.Content>
+            </ToggleButton>
+            <StackPanel Margin="0,9,0,0" Visibility="{Binding IsChecked, ElementName=RegionToggle, Converter={StaticResource PanelVisibility}}">
+                <UniformGrid Columns="4" Margin="-4,0">
+                    <StackPanel Margin="4,0">
+                        <TextBlock Text="X" Style="{StaticResource FieldLabel}"/>
+                        <TextBox x:Name="RegionXField" AutomationProperties.AutomationId="RegionX" Text="{Binding RegionX, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource FrameRegionX}"/>
+                    </StackPanel>
+                    <StackPanel Margin="4,0">
+                        <TextBlock Text="Y" Style="{StaticResource FieldLabel}"/>
+                        <TextBox x:Name="RegionYField" AutomationProperties.AutomationId="RegionY" Text="{Binding RegionY, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource FrameRegionY}"/>
+                    </StackPanel>
+                    <StackPanel Margin="4,0">
+                        <TextBlock Text="W" Style="{StaticResource FieldLabel}"/>
+                        <TextBox x:Name="RegionWidthField" AutomationProperties.AutomationId="RegionWidth" Text="{Binding RegionWidth, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource FrameRegionWidth}"/>
+                    </StackPanel>
+                    <StackPanel Margin="4,0">
+                        <TextBlock Text="H" Style="{StaticResource FieldLabel}"/>
+                        <TextBox x:Name="RegionHeightField" AutomationProperties.AutomationId="RegionHeight" Text="{Binding RegionHeight, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource FrameRegionHeight}"/>
+                    </StackPanel>
+                </UniformGrid>
+                <TextBlock Text="{DynamicResource ImageScanHelp}" Style="{StaticResource HelpText}"/>
+            </StackPanel>
+            <ToggleButton x:Name="TimingToggle" Style="{StaticResource ScanToggle}" AutomationProperties.AutomationId="TimingOptions"
+                          AutomationProperties.HelpText="{DynamicResource ConfirmScanHelp}" Margin="0,7,0,0">
+                <ToggleButton.Content>
+                    <MultiBinding Converter="{StaticResource Summary}" ConverterParameter="Timing">
+                        <Binding ElementName="TimeoutField" Path="Text"/><Binding ElementName="PollField" Path="Text"/>
+                        <Binding ElementName="ConfirmField" Path="SelectedItem"/>
+                    </MultiBinding>
+                </ToggleButton.Content>
+            </ToggleButton>
+            <StackPanel Visibility="{Binding IsChecked, ElementName=TimingToggle, Converter={StaticResource PanelVisibility}}">
+                <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/>
+                        <ColumnDefinition Width="10"/><ColumnDefinition Width="0.9*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource ImageTimeout}" Style="{StaticResource FieldLabel}"/>
+                        <TextBox x:Name="TimeoutField" Text="{Binding TimeoutMilliseconds, UpdateSourceTrigger=Explicit}" Tag="Timeout" AutomationProperties.AutomationId="ScanTimeout" AutomationProperties.Name="{DynamicResource ImageTimeout}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="{DynamicResource PollInterval}" Style="{StaticResource FieldLabel}"/>
+                        <TextBox x:Name="PollField" Text="{Binding PollIntervalMilliseconds, UpdateSourceTrigger=Explicit}" Tag="Poll" AutomationProperties.AutomationId="ScanInterval" AutomationProperties.Name="{DynamicResource PollInterval}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="4">
+                        <TextBlock Text="{DynamicResource ConfirmScanLabel}" Style="{StaticResource FieldLabel}"/>
+                        <ComboBox x:Name="ConfirmField" ItemsSource="{x:Static views:ActionEditorWindow.ConfirmationChoices}"
+                                  SelectedItem="{Binding Confirmations, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                  AutomationProperties.AutomationId="ScanConfirmations"
+                                  AutomationProperties.Name="{DynamicResource ConfirmScanLabel}"
+                                  AutomationProperties.HelpText="{DynamicResource ConfirmScanHelp}"
+                                  ToolTip="{DynamicResource ConfirmScanHelp}" MinHeight="36"/>
+                    </StackPanel>
+                </Grid>
+                <TextBlock Text="{DynamicResource ConfirmScanHelp}" Style="{StaticResource HelpText}" Margin="0,6,0,0"/>
+            </StackPanel>
         </StackPanel></DataTemplate>
         <DataTemplate x:Key="OffsetFields">
             <Grid Margin="0,12,0,0">
@@ -134,15 +197,15 @@
             <TextBlock Text="{DynamicResource TargetColor}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
             <Grid Margin="0,8,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <Button Padding="9,8" Content="{DynamicResource FrameSampleColor}" Tag="Color" Click="OpenFrame_Click"/>
-                <Button Grid.Column="2" Padding="9,8" Content="{DynamicResource FrameTestMatch}" Tag="Preview" Click="OpenFrame_Click"/>
+                <Button Padding="9,8" Content="{DynamicResource FrameSampleColor}" Tag="Color" Click="OpenFrame_Click" Style="{StaticResource FrameButton}"/>
+                <Button Grid.Column="2" Padding="9,8" Content="{DynamicResource FrameTestMatch}" AutomationProperties.AutomationId="TestMatch" Tag="Preview" Click="OpenFrame_Click" Style="{StaticResource FrameButton}"/>
             </Grid>
             <Grid Margin="0,12,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="132"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Border Background="{Binding ColorHex, Converter={StaticResource ColorHexToBrush}}" BorderBrush="#8B96A8" BorderThickness="1" CornerRadius="7" Height="36" VerticalAlignment="Bottom"/>
                 <StackPanel Grid.Column="1" Margin="8,0,10,0">
                     <TextBlock Text="{DynamicResource HexColor}" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Text="{Binding ColorHex, UpdateSourceTrigger=PropertyChanged}" MaxLength="7" AutomationProperties.Name="{DynamicResource HexColor}"/>
+                    <TextBox Text="{Binding ColorHex, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="ColorHex" MaxLength="7" AutomationProperties.Name="{DynamicResource HexColor}"/>
                 </StackPanel>
                 <UniformGrid Grid.Column="2" Columns="3" Margin="-3,0">
                     <StackPanel Margin="3,0">
@@ -233,8 +296,8 @@
             <TextBlock Text="{DynamicResource ImageTemplate}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
             <Grid Margin="0,8,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <Button Padding="9,8" Content="{DynamicResource FrameCrop}" Tag="Template" Click="OpenFrame_Click"/>
-                <Button Grid.Column="2" Padding="9,8" Content="{DynamicResource FrameTestMatch}" Tag="Preview" Click="OpenFrame_Click"/>
+                <Button Padding="9,8" Content="{DynamicResource FrameCrop}" Tag="Template" Click="OpenFrame_Click" Style="{StaticResource FrameButton}"/>
+                <Button Grid.Column="2" Padding="9,8" Content="{DynamicResource FrameTestMatch}" AutomationProperties.AutomationId="TestMatch" Tag="Preview" Click="OpenFrame_Click" Style="{StaticResource FrameButton}"/>
             </Grid>
             <Grid Margin="0,12,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -252,7 +315,7 @@
                     </Grid>
                 </Border>
                 <StackPanel Grid.Column="2" MinWidth="116" VerticalAlignment="Center">
-                    <Button Content="{DynamicResource ChoosePng}" Click="ChooseTemplate_Click"/>
+                    <Button AutomationProperties.AutomationId="ChoosePng" Content="{DynamicResource ChoosePng}" Click="ChooseTemplate_Click"/>
                     <Button Margin="0,8,0,0" Content="{DynamicResource ClearTemplate}" IsEnabled="{Binding HasTemplate}" Click="ClearTemplate_Click"/>
                 </StackPanel>
             </Grid>
@@ -301,8 +364,8 @@
             </Grid>
             <Grid Margin="0,12,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <Button Padding="9,8" Content="{DynamicResource FramePickPoint}" Tag="Point" Click="OpenFrame_Click"/>
-                <Button Grid.Column="2" Padding="9,8" Content="{DynamicResource TestPoint}" Tag="Preview" Click="OpenFrame_Click"/>
+                <Button Padding="9,8" Content="{DynamicResource FramePickPoint}" Tag="Point" Click="OpenFrame_Click" Style="{StaticResource FrameButton}"/>
+                <Button Grid.Column="2" Padding="9,8" Content="{DynamicResource TestPoint}" Tag="Preview" Click="OpenFrame_Click" Style="{StaticResource FrameButton}"/>
             </Grid>
             <TextBlock Text="{DynamicResource FrameSafeHelp}" Style="{StaticResource HelpText}"/>
         </StackPanel></DataTemplate>
@@ -319,7 +382,7 @@
         </StackPanel></DataTemplate>
         <DataTemplate DataType="{x:Type models:DragAction}"><StackPanel>
             <DockPanel>
-                <Button Content="{DynamicResource FramePickDrag}" Tag="Drag" Click="OpenFrame_Click" DockPanel.Dock="Right" Padding="10,6"/>
+                <Button Content="{DynamicResource FramePickDrag}" Tag="Drag" Click="OpenFrame_Click" Style="{StaticResource FrameButton}" DockPanel.Dock="Right" Padding="10,6"/>
                 <TextBlock Text="{DynamicResource FrameDragPath}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </DockPanel>
             <Grid Margin="0,10,0,0">
@@ -353,7 +416,7 @@
         </StackPanel></DataTemplate>
         <DataTemplate x:Key="KeyEditor">
             <ComboBox IsEditable="True" IsTextSearchEnabled="False" Margin="0,10,0,0"
-                      Text="{Binding KeyName, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="{DynamicResource KeyOrShortcut}">
+                      Text="{Binding KeyName, UpdateSourceTrigger=LostFocus}" AutomationProperties.AutomationId="KeyChord" AutomationProperties.Name="{DynamicResource KeyOrShortcut}">
                 <ComboBox.Template>
                     <ControlTemplate TargetType="ComboBox">
                         <Grid>
@@ -469,7 +532,7 @@
             </Grid.RowDefinitions>
             <StackPanel Margin="0,0,0,16">
                 <TextBlock Text="{Binding ActionType, Converter={StaticResource ActionTypeLocalization}}" FontSize="24" FontWeight="SemiBold"/>
-                <TextBlock Text="{DynamicResource EditActionHelp}" Foreground="{StaticResource TextSecondary}" Margin="0,4,0,0"/>
+                <TextBlock x:Name="EditorHint" Text="{DynamicResource EditActionHelp}" Foreground="{StaticResource TextSecondary}" Margin="0,4,0,0"/>
             </StackPanel>
             <ScrollViewer x:Name="EditorBody" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/></ScrollViewer.Resources>
