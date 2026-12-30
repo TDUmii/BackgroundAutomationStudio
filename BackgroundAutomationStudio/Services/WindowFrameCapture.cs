@@ -62,14 +62,20 @@ public static class WindowFrameCapture
     public static async Task<byte[]> CaptureClientPngAsync(IntPtr hwnd, CancellationToken cancellationToken = default) =>
         (await CaptureClientAsync(hwnd, cancellationToken).ConfigureAwait(false)).Png;
 
-    public static async Task<CapturedClientFrame> CaptureClientAsync(IntPtr hwnd, CancellationToken cancellationToken = default)
+    public static Task<CapturedClientFrame> CaptureClientAsync(IntPtr hwnd, CancellationToken cancellationToken = default) =>
+        CaptureClientAsync(hwnd, null, cancellationToken);
+
+    internal static async Task<CapturedClientFrame> CaptureClientAsync(IntPtr hwnd, CaptureTrace? trace, CancellationToken cancellationToken)
     {
-        using var frame = await CapturePixelsAsync(hwnd, cancellationToken).ConfigureAwait(false);
+        trace?.Mark(CaptureStep.Request);
+        using var frame = await CapturePixelsAsync(hwnd, cancellationToken, trace).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        trace?.Mark(CaptureStep.Encode);
         var png = Thread.CurrentThread.IsThreadPoolThread
             ? Encode(frame.Image)
             : await Task.Run(() => Encode(frame.Image), cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        trace?.Mark(CaptureStep.Complete);
         return new CapturedClientFrame(png, frame.Image.Width, frame.Image.Height, frame.Method)
             { FallbackReason = frame.FallbackReason, WgcRetries = frame.WgcRetries };
     }
@@ -110,20 +116,28 @@ public static class WindowFrameCapture
         return $"#{bgr.Item2:X2}{bgr.Item1:X2}{bgr.Item0:X2}";
     }
 
-    internal static Task<CapturedPixels> CapturePixelsAsync(IntPtr hwnd, CancellationToken token)
+    internal static Task<CapturedPixels> CapturePixelsAsync(IntPtr hwnd, CancellationToken token) =>
+        CapturePixelsAsync(hwnd, token, null);
+
+    private static Task<CapturedPixels> CapturePixelsAsync(IntPtr hwnd, CancellationToken token, CaptureTrace? trace)
     {
         token.ThrowIfCancellationRequested();
         // Pin ownership at request time, before queuing behind potentially slow GPU work.
         var thread = NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
         if (hwnd == IntPtr.Zero || thread == 0 || pid == 0) throw CaptureTarget.Changed();
-        return RunBoundedAsync(ct => CaptureCoreAsync(hwnd, pid, thread, ct), CaptureTimeout, token);
+        trace?.Mark(CaptureStep.WorkerQueue);
+        return RunBoundedAsync(ct => CaptureCoreAsync(hwnd, pid, thread, ct, trace), CaptureTimeout, token, trace);
     }
 
     // PrintWindow and device creation can block inside native code. Never dispose a bitmap or
     // HDC under an outstanding call, or launch an unbounded number of workers after a timeout.
     internal static async Task<CapturedPixels> RunBoundedAsync(
-        Func<CancellationToken, Task<CapturedPixels>> acquire, TimeSpan timeout, CancellationToken token)
+        Func<CancellationToken, Task<CapturedPixels>> acquire, TimeSpan timeout, CancellationToken token,
+        CaptureTrace? trace = null, TimeProvider? clock = null)
     {
+        clock ??= TimeProvider.System;
+        var started = clock.GetTimestamp();
+        bool Expired() => timeout != Timeout.InfiniteTimeSpan && clock.GetElapsedTime(started) >= timeout;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(timeout);
         var bounded = deadline.Token;
@@ -136,19 +150,33 @@ public static class WindowFrameCapture
                 try
                 {
                     bounded.ThrowIfCancellationRequested();
+                    if (Expired()) throw new OperationCanceledException(bounded);
+                    trace?.Mark(CaptureStep.WorkerStart);
                     return await acquire(bounded).ConfigureAwait(false);
                 }
                 finally { Workers.Release(); }
             });
-            return await operation.WaitAsync(bounded).ConfigureAwait(false);
+            var frame = await operation.WaitAsync(bounded).ConfigureAwait(false);
+            // A timer callback may be queued behind the worker on a loaded machine.
+            // A completed task can also win a cancellation race in Task.WaitAsync.
+            bounded.ThrowIfCancellationRequested();
+            if (Expired()) throw new OperationCanceledException(bounded);
+            return frame;
         }
         catch (OperationCanceledException ex)
         {
+            trace?.Seal();
             if (operation is not null) _ = DisposeLateFrameAsync(operation);
             token.ThrowIfCancellationRequested();
+            if (!bounded.IsCancellationRequested && !Expired())
+                throw new VisualCaptureException(L(
+                    "Windows interrupted capture. Check the target window and try again.",
+                    "Windows đã ngắt quá trình chụp. Hãy kiểm tra cửa sổ đích và thử lại."), true, ex)
+                    { Failure = CaptureFailure.BackendCancelled };
             throw new VisualCaptureException(L(
                 "Window capture timed out. Check that the game is responding and try windowed mode.",
-                "Chụp cửa sổ quá thời gian. Hãy kiểm tra xem game có phản hồi và thử chế độ cửa sổ."), true, ex);
+                "Chụp cửa sổ quá thời gian. Hãy kiểm tra xem game có phản hồi và thử chế độ cửa sổ."), true, ex)
+                { Failure = CaptureFailure.Deadline };
         }
     }
 
@@ -158,13 +186,15 @@ public static class WindowFrameCapture
         catch (Exception) when (operation.IsCanceled || operation.IsFaulted) { /* The caller has already left. */ }
     }
 
-    private static async Task<CapturedPixels> CaptureCoreAsync(IntPtr hwnd, uint pid, uint thread, CancellationToken token)
+    private static async Task<CapturedPixels> CaptureCoreAsync(IntPtr hwnd, uint pid, uint thread, CancellationToken token, CaptureTrace? trace)
     {
         var attempt = new CaptureAttempt();
+        trace?.Mark(CaptureStep.Target);
         var target = CaptureTarget.Read(hwnd);
         if (target.ProcessId != pid || target.ThreadId != thread) throw CaptureTarget.Changed();
         if (target.CanUseScreen())
         {
+            trace?.Mark(CaptureStep.Screen);
             try
             {
                 using var bitmap = new Bitmap(target.Width, target.Height, PixelFormat.Format24bppRgb);
@@ -190,9 +220,10 @@ public static class WindowFrameCapture
         {
             try
             {
-                var image = await GraphicsWindowCapture.AcquireAsync(target, attempt, token).ConfigureAwait(false);
+                var image = await GraphicsWindowCapture.AcquireAsync(target, attempt, token, trace).ConfigureAwait(false);
                 try
                 {
+                    trace?.Mark(CaptureStep.WgcValidate);
                     token.ThrowIfCancellationRequested();
                     target.AssertUnchanged();
                     RequireContent(image);
@@ -202,7 +233,8 @@ public static class WindowFrameCapture
             }
             catch (Exception ex) when (CaptureAttempt.Denied(ex))
             {
-                throw new VisualCaptureException(L("Windows denied window capture.", "Windows đã từ chối chụp cửa sổ."), false, ex);
+                throw new VisualCaptureException(L("Windows denied window capture.", "Windows đã từ chối chụp cửa sổ."), false, ex)
+                    { Failure = CaptureFailure.CaptureDenied };
             }
             catch (Exception ex) when (ex is COMException or NotSupportedException or InvalidCastException
                 or TypeLoadException or EntryPointNotFoundException or DllNotFoundException or TimeoutException)
@@ -212,12 +244,15 @@ public static class WindowFrameCapture
         }
         else fallbackReason = "Windows version";
 
+        trace?.ViaFallback(fallbackReason);
         token.ThrowIfCancellationRequested();
         target.AssertUnchanged();
         if (!PrintWorker.Wait(0))
-            throw new VisualCaptureException(L("A previous PrintWindow request is still pending.", "Yêu cầu PrintWindow trước vẫn đang chờ."));
+            throw new VisualCaptureException(L("A previous PrintWindow request is still pending.", "Yêu cầu PrintWindow trước vẫn đang chờ."))
+                { Failure = CaptureFailure.PrintBusy };
         try
         {
+            trace?.Mark(CaptureStep.PrintWindow);
             using var bitmap = new Bitmap(target.Width, target.Height, PixelFormat.Format24bppRgb);
             using (var graphics = Graphics.FromImage(bitmap))
             {
@@ -228,7 +263,8 @@ public static class WindowFrameCapture
                     if (!NativeMethods.PrintWindow(hwnd, hdc, NativeMethods.PwClientOnly))
                         throw new VisualCaptureException(L(
                             "Background capture failed. Bring the game to the front or try windowed mode.",
-                            "Không chụp được cửa sổ nền. Hãy đưa game lên trước hoặc thử chế độ cửa sổ."));
+                            "Không chụp được cửa sổ nền. Hãy đưa game lên trước hoặc thử chế độ cửa sổ."))
+                            { Failure = CaptureFailure.PrintFailed };
                 }
                 finally { graphics.ReleaseHdc(hdc); }
             }
@@ -267,9 +303,11 @@ internal readonly record struct CaptureTarget(IntPtr Hwnd, uint ProcessId, uint 
             || !NativeMethods.ClientToScreen(hwnd, ref origin))
             throw new VisualCaptureException(L(
                 "No usable client area. Show the target window and make sure it is not minimized.",
-                "Không có vùng chụp hợp lệ. Hãy hiển thị cửa sổ đích và bỏ thu nhỏ."));
+                "Không có vùng chụp hợp lệ. Hãy hiển thị cửa sổ đích và bỏ thu nhỏ."))
+                { Failure = CaptureFailure.ClientUnavailable };
         if (GetWindowDisplayAffinity(hwnd, out var affinity) && affinity != 0)
-            throw new VisualCaptureException(L("This window restricts capture.", "Cửa sổ này hạn chế chụp ảnh."), false);
+            throw new VisualCaptureException(L("This window restricts capture.", "Cửa sổ này hạn chế chụp ảnh."), false)
+                { Failure = CaptureFailure.CaptureDenied };
         return new CaptureTarget(hwnd, pid, thread, origin.X, origin.Y, rect.Width, rect.Height);
     }
 
@@ -278,9 +316,9 @@ internal readonly record struct CaptureTarget(IntPtr Hwnd, uint ProcessId, uint 
         if (Read(Hwnd) != this) throw Changed();
     }
 
-    internal static VisualCaptureException Changed() => new(L(
+    internal static VisualCaptureException Changed(CaptureFailure failure = CaptureFailure.TargetChanged) => new(L(
         "The target moved or changed size during capture. Try again when it is stable.",
-        "Cửa sổ đích đã di chuyển hoặc đổi kích thước khi chụp. Hãy thử lại khi cửa sổ ổn định."));
+        "Cửa sổ đích đã di chuyển hoặc đổi kích thước khi chụp. Hãy thử lại khi cửa sổ ổn định.")) { Failure = failure };
 
     internal bool CanUseScreen()
     {
@@ -330,7 +368,7 @@ internal readonly record struct CaptureTarget(IntPtr Hwnd, uint ProcessId, uint 
                 && (long)X + Width <= rect.Right && (long)Y + Height <= rect.Bottom)
                 return new Rect(X - rect.Left, Y - rect.Top, Width, Height);
         }
-        throw Changed();
+        throw Changed(CaptureFailure.ClientCrop);
     }
 
     private static bool IsCloaked(IntPtr hwnd) =>

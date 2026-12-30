@@ -8,6 +8,7 @@ public sealed class VisualCaptureException(string message, bool isTransient = tr
     : InvalidOperationException(message, innerException)
 {
     public bool IsTransient { get; } = isTransient;
+    internal CaptureFailure Failure { get; init; }
 }
 
 internal static class VisionImage
@@ -60,7 +61,8 @@ internal static class VisionImage
 
     internal static VisualCaptureException BlankFrame() => new(L(
         "The target returned a blank frame. Wait for loading to finish or use a visible windowed game.",
-        "Cửa sổ đích trả về khung hình trống. Hãy đợi tải xong hoặc dùng chế độ cửa sổ hiển thị."));
+        "Cửa sổ đích trả về khung hình trống. Hãy đợi tải xong hoặc dùng chế độ cửa sổ hiển thị."))
+        { Failure = CaptureFailure.BlankFrame };
 
     private static InvalidOperationException InvalidPng(Exception? inner = null) => new(
         L("Provide a readable PNG of at most 32 megapixels.", "Hãy chọn ảnh PNG hợp lệ có tối đa 32 megapixel."), inner);

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Windows.Threading;
 using BackgroundAutomationStudio.Services;
 using OpenCvSharp;
+using static Studio.CaptureSoak.Measurement;
 
 namespace Studio.CaptureSoak;
 
@@ -97,6 +98,7 @@ internal static class Program
             if (options.Headless)
             {
                 Scene.CheckOracle(options.Seed);
+                DiagnosticControls.Check(options);
                 var sample = new Latencies();
                 for (var i = 1; i <= 100; i++) sample.Add(i);
                 if (sample.Percentile(50) != 50 || sample.Percentile(95) != 95)
@@ -112,23 +114,33 @@ internal static class Program
             {
                 token.ThrowIfCancellationRequested();
                 using var scene = new Scene(options.Seed, i);
-                if (windows is not null) await windows.PaintAsync(scene, options.SettleMs, token);
-                if (i % 128 == 1) await ProbeCancellationAsync(windows, report, token);
+                var afterProbe = i % 128 == 1;
+                var sample = new Measurement(windows is not null, afterProbe);
+                if (windows is not null) await windows.PaintAsync(scene, options.SettleMs, token, sample);
+                if (afterProbe) await ProbeCancellationAsync(windows, report, token);
 
+                CapturedClientFrame? frame = null;
+                string? issue;
+                double? verifyMs = null;
+                Exception? failure = null;
                 try
                 {
-                    var start = Stopwatch.GetTimestamp();
-                    var frame = windows is null ? scene.SyntheticFrame() : await windows.CaptureAsync(token);
-                    report.Captured(frame, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                    sample.Started = CaptureTrace.Now;
+                    frame = windows is null ? scene.SyntheticFrame() : await windows.CaptureAsync(token, sample.Trace);
+                    sample.Finish();
                     token.ThrowIfCancellationRequested();
+                    report.Captured(frame, sample.AcquisitionMs);
                     var check = Stopwatch.GetTimestamp();
-                    var issue = scene.Check(frame, options.Headless);
-                    report.Complete(scene, issue, Stopwatch.GetElapsedTime(check).TotalMilliseconds, frame);
+                    issue = scene.Check(frame, options.Headless);
+                    verifyMs = Stopwatch.GetElapsedTime(check).TotalMilliseconds;
                 }
                 catch (Exception ex) when (ex is not FixtureViolation and not OperationCanceledException and not OutOfMemoryException)
                 {
-                    report.Complete(scene, ErrorCode(ex), null);
+                    sample.Finish();
+                    issue = ErrorCode(ex);
+                    failure = ex;
                 }
+                report.Complete(scene, issue, verifyMs, frame, sample, failure);
                 if (i + 1 < options.Iterations && options.IntervalMs > 0) await Task.Delay(options.IntervalMs, token);
             }
         }
@@ -143,29 +155,32 @@ internal static class Program
             Console.Error.WriteLine($"Stopped safely: {fatal}");
         }
 
-        report.Print(reason, run.Elapsed.TotalSeconds, fatal);
+        Console.WriteLine(report.Serialize(reason, run.Elapsed.TotalSeconds, fatal));
         if (reason == "interrupted") return 130;
         return fatal is null && report.Success ? 0 : 1;
     }
-
-    private static string ErrorCode(Exception ex) => ex is FixtureViolation violation
-        ? violation.Message : $"{ex.GetType().Name}:0x{ex.HResult:X8}";
 
     private static async Task ProbeCancellationAsync(CoveredWindows? windows, Report report, CancellationToken token)
     {
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requested = Stopwatch.GetTimestamp();
         var pending = windows is null ? BusyWorkerAsync() : (Task)windows.CaptureAsync(cancel.Token);
         if (windows is null) await entered.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
         else await Task.Delay(4, token);
         var started = Stopwatch.GetTimestamp();
+        var completedBeforeCancel = pending.IsCompleted;
         cancel.Cancel();
-        var cancelled = false;
+        string? miss = completedBeforeCancel ? "completed_before_cancel" : "completed_after_cancel";
         try { await pending.WaitAsync(TimeSpan.FromSeconds(2), token); }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested && cancel.IsCancellationRequested) { cancelled = true; }
-        catch (TimeoutException) { }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested && cancel.IsCancellationRequested)
+        {
+            miss = completedBeforeCancel ? "cancelled_before_probe" : null;
+        }
+        catch (TimeoutException) { miss = "did_not_stop"; }
         token.ThrowIfCancellationRequested();
-        report.Cancellation(Stopwatch.GetElapsedTime(started).TotalMilliseconds, cancelled, live: windows is not null);
+        report.Cancellation(Stopwatch.GetElapsedTime(started).TotalMilliseconds, miss, windows is not null,
+            Stopwatch.GetElapsedTime(requested, started).TotalMilliseconds);
         if (windows is not null) windows.AssertCovered();
 
         async Task BusyWorkerAsync()

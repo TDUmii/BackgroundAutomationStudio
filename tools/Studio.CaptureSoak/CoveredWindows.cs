@@ -82,13 +82,14 @@ internal sealed class CoveredWindows : IDisposable
         return IntPtr.Zero;
     }
 
-    internal async Task PaintAsync(Scene scene, int settleMs, CancellationToken token)
+    internal async Task PaintAsync(Scene scene, int settleMs, CancellationToken token, Measurement sample)
     {
         token.ThrowIfCancellationRequested();
         var stride = checked((int)scene.Image.Step());
         var bitmap = BitmapSource.Create(scene.Width, scene.Height, 96, 96, PixelFormats.Bgr24, null, scene.Image.Data,
             checked(stride * scene.Height), stride);
         bitmap.Freeze();
+        sample.Submitted = CaptureTrace.Now;
         _surface.Source = bitmap;
         if (_width != scene.Width || _height != scene.Height)
         {
@@ -99,17 +100,19 @@ internal sealed class CoveredWindows : IDisposable
         }
         _surface.UpdateLayout();
         await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+        sample.Idle = CaptureTrace.Now;
         // Give WPF and DWM time to present the image. Count a previous marker as stale
         // instead of retrying the measurement until the result changes.
         await Task.Delay(settleMs, token);
+        sample.Settled = CaptureTrace.Now;
         AssertCovered();
     }
 
-    internal async Task<CapturedClientFrame> CaptureAsync(CancellationToken token)
+    internal async Task<CapturedClientFrame> CaptureAsync(CancellationToken token, CaptureTrace? trace = null)
     {
         token.ThrowIfCancellationRequested();
         AssertCovered();
-        var frame = await WindowFrameCapture.CaptureClientAsync(_target.Handle, token);
+        var frame = await WindowFrameCapture.CaptureClientAsync(_target.Handle, trace, token);
         AssertCovered();
         if (frame.Method == "Screen") throw new FixtureViolation("target_became_foreground");
         return frame;

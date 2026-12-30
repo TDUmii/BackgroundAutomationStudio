@@ -54,9 +54,10 @@ internal static class GraphicsWindowCapture
     private static readonly Timer Expiry = new(_ => Interlocked.Exchange(ref _idleDevice, null)?.Dispose());
     private static readonly TimeSpan ArrivalLimit = TimeSpan.FromMilliseconds(1500);
 
-    internal static async Task<Mat> AcquireAsync(CaptureTarget target, CaptureAttempt attempt, CancellationToken token)
+    internal static async Task<Mat> AcquireAsync(CaptureTarget target, CaptureAttempt attempt, CancellationToken token, CaptureTrace? trace)
     {
         token.ThrowIfCancellationRequested();
+        trace?.Mark(CaptureStep.WgcDevice);
         if (!GraphicsCaptureSession.IsSupported()) throw new PlatformNotSupportedException();
         // Keep only a device between requests. A timed-out session is closed before creating
         // its replacement, and device errors invalidate this lease.
@@ -64,8 +65,9 @@ internal static class GraphicsWindowCapture
         try
         {
             using var snapshot = await attempt.WithFirstFrameRetryAsync(
-                () => target.AssertUnchanged(), () => ReadAsync(target, device, token), token).ConfigureAwait(false);
+                () => target.AssertUnchanged(), () => ReadAsync(target, device, token, trace), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
+            trace?.Mark(CaptureStep.WgcConvert);
             var image = CopyClient(snapshot.Bitmap, snapshot.Region);
             if (Interlocked.CompareExchange(ref _idleDevice, device, null) is null)
             {
@@ -82,11 +84,12 @@ internal static class GraphicsWindowCapture
         public void Dispose() => Bitmap.Dispose();
     }
 
-    private static async Task<Snapshot> ReadAsync(CaptureTarget target, IDirect3DDevice device, CancellationToken token)
+    private static async Task<Snapshot> ReadAsync(CaptureTarget target, IDirect3DDevice device, CancellationToken token, CaptureTrace? trace)
     {
+        trace?.Mark(CaptureStep.WgcSetup);
         var item = CreateItem(target.Hwnd);
         var size = item.Size;
-        if (!VisionImage.ValidSize(size.Width, size.Height)) throw CaptureTarget.Changed();
+        if (!VisionImage.ValidSize(size.Width, size.Height)) throw CaptureTarget.Changed(CaptureFailure.InvalidWgcSize);
         using var pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
             device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 1, size);
         using var session = pool.CreateCaptureSession(item);
@@ -98,18 +101,28 @@ internal static class GraphicsWindowCapture
         {
             target.AssertUnchanged();
             token.ThrowIfCancellationRequested();
+            trace?.Mark(CaptureStep.WgcStart);
             session.StartCapture();
+            trace?.Mark(CaptureStep.WgcWait);
             using var frame = await arrival.ReadAsync(pool.TryGetNextFrame, ArrivalLimit, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
+            if (trace is not null)
+            {
+                trace.Mark(CaptureStep.WgcFrame);
+                try { trace.FrameTime(frame.SystemRelativeTime); }
+                catch (Exception ex) when (!CaptureAttempt.Denied(ex) && ex is COMException or InvalidOperationException or NotSupportedException)
+                { /* An unavailable diagnostic clock must not turn a good frame into a fallback. */ }
+            }
             var content = frame.ContentSize;
-            if (content.Width != size.Width || content.Height != size.Height) throw CaptureTarget.Changed();
+            if (content.Width != size.Width || content.Height != size.Height) throw CaptureTarget.Changed(CaptureFailure.WgcContentSize);
             var region = target.ClientCrop(content.Width, content.Height);
+            trace?.Mark(CaptureStep.WgcCopy);
             var bitmap = await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface, BitmapAlphaMode.Ignore)
                 .AsTask(token).ConfigureAwait(false);
             if (bitmap.PixelWidth == size.Width && bitmap.PixelHeight == size.Height && bitmap.BitmapPixelFormat == BitmapPixelFormat.Bgra8)
                 return new Snapshot(bitmap, region);
             bitmap.Dispose();
-            throw CaptureTarget.Changed();
+            throw CaptureTarget.Changed(CaptureFailure.SurfaceFormat);
         }
         finally { pool.FrameArrived -= OnFrame; }
     }
@@ -125,7 +138,7 @@ internal static class GraphicsWindowCapture
         if (bitmap.BitmapPixelFormat != BitmapPixelFormat.Bgra8 || bitmap.PixelWidth != plane.Width ||
             bitmap.PixelHeight != plane.Height || address == IntPtr.Zero ||
             !ValidPlane(plane.Width, plane.Height, plane.Stride, plane.StartIndex, capacity, region))
-            throw CaptureTarget.Changed();
+            throw CaptureTarget.Changed(CaptureFailure.InvalidPlane);
         var offset = checked(plane.StartIndex + region.Y * plane.Stride + region.X * 4);
         using var client = Mat.FromPixelData(region.Height, region.Width, MatType.CV_8UC4, address + offset, plane.Stride);
         return client.CvtColor(ColorConversionCodes.BGRA2BGR);

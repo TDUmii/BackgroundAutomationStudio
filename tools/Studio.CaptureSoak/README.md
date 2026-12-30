@@ -12,7 +12,7 @@ $soak = '.\artifacts\capture-soak-build\bin\Studio.CaptureSoak\release\Studio.Ca
 & $soak --headless --iterations 1000 --seed 42
 ```
 
-Headless mode encodes synthetic frames in memory, checks the same Studio color and image matchers, and tests cancellation of a bounded capture worker. It creates no windows, requests no desktop pixels and provides no WGC performance measurement. Its initial control cases deliberately substitute a stale frame, a wrong size, the cover, a false backend, a missing color and a missing template.
+Headless mode encodes synthetic frames in memory, checks the same Studio color and image matchers, and tests cancellation of a bounded capture worker. It creates no windows, requests no desktop pixels and provides no WGC performance measurement. Its initial control cases deliberately substitute a stale frame, a wrong size, the cover, a false backend, a missing color and a missing template. A separate in-memory report injects a timeout, a failed fallback, a missed cancellation and stale markers both before submission and after the capture request. It checks error classification, counters, timing, and exclusion of private exception text. The controls do not enter measured samples.
 
 ## Live covered-window run
 
@@ -34,7 +34,25 @@ The synthetic client changes size every seven frames. Its 24-bit sequence marker
 - `--interval MS` pauses after each iteration except the last. The defaults are 180 ms live and zero headless. `--settle MS` gives the WPF compositor time to present each live update before measuring. It defaults to 65 ms.
 - Ctrl+C in the owning console cancels the run. Progress goes to standard error. The single JSON object on standard output can be redirected to a private report file.
 - Exit status 0 indicates a passing run, 1 a failed or aborted run, 2 invalid arguments or an unsupported Windows version, and 130 an interrupt. A run with no completed attempts fails.
-- The report separates cold acquisition, warm acquisition and offline verification. The first acquisition includes Studio's PNG encoding. Warm p50 and p95 use nearest-rank 0.1 ms bins capped at 12 seconds, with the actual maximum retained. A failed acquisition does not contribute a timing sample.
+- The report separates cold acquisition, warm acquisition and offline verification. Acquisitions include Studio's PNG encoding. Warm p50 and p95 use nearest-rank 0.1 ms bins capped at 12 seconds, with the actual maximum retained. Failed acquisitions have their own `acquisition.failed` histogram. A failed first acquisition leaves `coldMs` null. Frames that return but fail verification still contribute to acquisition timings and fail the run.
 - `fallbackReasons` counts PrintWindow frames by WGC failure code. `wgcRetries` counts first-frame retries on returned captures. `recoveredWgcFrames` counts only retried WGC frames that passed the original ground-truth checks. A retry never hides a stale image or a non-WGC result. No pixel or window content is included in the report.
 - A bounded-worker cancellation precedes the first frame. Before the second frame and every 128 frames thereafter, the tool cancels a live capture or another synthetic worker, then validates the next frame. Use at least two iterations to exercise cancellation of a real WGC request.
 - Process resource measurements include working set, private and managed memory, OS handles and live GDI and USER handles. Compare after ten frames with later samples. Startup loads native code and starts worker threads. The final sample follows fixture disposal without forcing GC or waiting for the Studio device cache to expire.
+
+## Reading a failure
+
+Use `errorCounts` for the reason, `failureStages` for the step where it surfaced, and `firstErrors` for the first ten examples. For instance, `capture_deadline` at `worker_queue` means no worker started in time. The same code at `wgc_wait` means the worker was waiting for a frame. A native cancellation that arrived before the deadline is `capture_backend_cancelled`. A blank buffer, an invalid crop and a changed target have separate codes even if Windows supplies the same HRESULT. A failed PrintWindow call retains the WGC fallback reason and the preceding step. No branch serializes exception messages, window titles, process identities, absolute clock readings or image data.
+
+The live fixture marks assignment of the new bitmap, dispatcher idle and the end of the configured settle delay. It does not add a presentation wait. The capture trace records the worker queue, WGC setup, start, final frame wait, surface copy and cleanup, validation and PNG encoding. `phaseTimings` summarizes steps with both endpoints. An incomplete step appears in the error's `timing.stageMsAtReturn`, including the delay before the caller resumed. `acquisition.slowestWarm` records the same detail for the slowest returned warm frame. A retry resets per-attempt WGC marks. Total acquisition still includes both attempts.
+
+For `stale_frame`, compare `index`, `observedIndex` and `timing.presentation`. The capture clock uses [Direct3D11CaptureFrame.SystemRelativeTime](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframe.systemrelativetime), which timestamps the compositor frame. A negative `compositorFromSubmitMs` means the frame predates assignment of this bitmap. A negative `compositorFromRequestMs` means it predates the capture request. Later compositor timestamps do not prove that WPF had presented this update. The 24-bit marker decides the outcome in every case.
+
+| Presentation group | Observation |
+| --- | --- |
+| `before_submit` | The compositor frame predates the fixture update. |
+| `submit_to_idle` | The compositor frame falls between submission and dispatcher idle. |
+| `idle_to_request` | The frame falls after idle and before the capture request. |
+| `at_or_after_request` | The frame is at least as recent as the request. |
+| `unavailable` or `clock_inconsistent` | Timing evidence is missing or inconsistent. |
+
+`cancellation.failureReasons` distinguishes an already completed request, a result returned after cancellation and a worker still awaiting its two-second stop check. All misses remain failures. The `probe` entry includes elapsed time before sending the cancellation, which helps identify scheduler stalls. Timings describe this fixture and process only. Do not use synthetic results as evidence of WGC speed or game compatibility.
