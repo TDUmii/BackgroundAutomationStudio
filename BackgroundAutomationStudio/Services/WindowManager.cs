@@ -52,6 +52,17 @@ public sealed class WindowManager : IWindowManager
     public IntPtr Resolve(WindowTarget target)
     {
         var last = new IntPtr(target.LastKnownHwnd);
+        if (target.IsPractice)
+        {
+            if (!target.IsSteam && last != IntPtr.Zero && target.VerifyPracticeWindow?.Invoke(last) == true)
+            {
+                target.ResolutionHint = null;
+                return last;
+            }
+            target.ResolutionHint = LocalizationService.Language == "vi"
+                ? "Hãy mở lại phòng tập Cảng Đêm trước khi chạy." : "Reopen the Night Harbor practice room before running.";
+            return IntPtr.Zero;
+        }
         if (target.IsSteam)
         {
             // Never bind a loaded Steam profile to a window by caption or process name alone.

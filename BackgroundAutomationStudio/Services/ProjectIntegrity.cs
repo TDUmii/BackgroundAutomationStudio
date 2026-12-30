@@ -116,6 +116,9 @@ internal static class ProjectIntegrity
                 "Quy trình bị khóa theo game Steam khác hoặc có chế độ game không hợp lệ.");
         if (project.Target is { } target)
         {
+            if (target.IsPractice && (target.IsSteam || target.LaunchOnRun || target.SteamTitle != null))
+                throw Invalid("A practice exercise cannot launch or target a Steam game.",
+                    "Bài tập không được mở hoặc điều khiển game Steam.");
             if (target.SteamAppId == 0 || target.SteamTitle is { Length: > 512 } || target.SteamTitle?.Any(char.IsControl) == true)
                 throw Invalid("Invalid Steam title or AppID.", "Tên hoặc AppID của Steam không hợp lệ.");
             if (target.SteamWarmupSeconds is < 0 or > 600)
@@ -219,7 +222,11 @@ internal static class ProjectIntegrity
         if (string.IsNullOrWhiteSpace(project.Name)) project.Name = "Untitled Project";
         if (project.Target is { } target)
         {
-            if (target.IsSteam)
+            if (target.IsPractice)
+            {
+                project.Target = project.ForStorage().Target;
+            }
+            else if (target.IsSteam)
             {
                 target.LastKnownHwnd = 0;
                 target.ProcessId = 0;

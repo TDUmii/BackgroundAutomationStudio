@@ -23,7 +23,7 @@ public sealed class ProjectService
         // Freeze the observable collections before the first await. A later edit must never
         // leak into this save, invalidate an active enumerator, or mix two workflow versions.
         using var snapshot = new ProjectBuffer(cancellationToken);
-        JsonSerializer.Serialize(snapshot, project, JsonOptions);
+        JsonSerializer.Serialize(snapshot, project.ForStorage(), JsonOptions);
         cancellationToken.ThrowIfCancellationRequested();
         path = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(path)!;

@@ -21,18 +21,20 @@ public sealed partial class MainViewModel
     public ICommand SteamCommand { get; }
     public bool IsSteamTarget => Project.Target?.IsSteam == true;
     public bool HasReferenceSize => Project.Target?.HasReferenceSize == true;
-    public bool CanRecord => !IsPreview && GameModeMatches && CanEditWorkflow && _stopAvailable && ScheduleError.Length == 0 && HasTarget && (!IsSteamTarget || _steamConnected);
+    public bool CanRecord => !IsPreview && CanUseTarget && GameModeMatches && CanEditWorkflow && _stopAvailable && ScheduleError.Length == 0 && HasTarget && (!IsSteamTarget || _steamConnected);
     public string TargetHandle => Project.Target is { LastKnownHwnd: not 0 } t
         ? t.HwndDisplay : L("Window not connected", "Chưa kết nối cửa sổ");
     public string TargetLayout => Project.Target is { RecordedWidth: > 0 } t
         ? t.LayoutDisplay : LocalizationService.Get("NotCaptured");
-    public string TargetName => Project.Target is { } target
+    public string TargetName => IsPractice ? L("Night Harbor", "Cảng Đêm") : Project.Target is { } target
         ? (target.IsSteam ? (string.IsNullOrWhiteSpace(target.SteamTitle) ? $"Steam {target.SteamAppId}" : target.SteamTitle)
             : string.IsNullOrWhiteSpace(target.WindowTitle) ? target.ProcessName : target.WindowTitle)
         : LocalizationService.Get("NoTarget");
     public string TargetDetail => Project.Target switch
     {
         null => LocalizationService.Get("TargetHelp"),
+        { IsPractice: true } => _practice == null ? L("Room closed", "Phòng tập đã đóng")
+            : L("Local practice · 720 × 448", "Phòng tập trên máy · 720 × 448"),
         { IsSteam: true } steam when !_steamConnected =>
             $"Steam {steam.SteamAppId}  -  " + (steam.LaunchOnRun ? L("Opens on Run", "Mở khi chạy") : L("Connect to record", "Kết nối để ghi")),
         { IsSteam: true } steam => $"Steam {steam.SteamAppId}  -  {steam.ProcessName}",
@@ -63,13 +65,14 @@ public sealed partial class MainViewModel
 
     public string ActiveMode
     {
-        get => PlaybackModes.Normalize(_settings?.Current.PlaybackMode ?? _editorMode);
+        get => IsPractice ? _practiceMode : PlaybackModes.Normalize(_settings?.Current.PlaybackMode ?? _editorMode);
         set
         {
             if (!IsIdle || string.IsNullOrEmpty(value)) return;
             var next = PlaybackModes.Normalize(value);
             if (ActiveMode == next) return;
-            if (_settings is null) _editorMode = next;
+            if (IsPractice) _practiceMode = next;
+            else if (_settings is null) _editorMode = next;
             else
             {
                 var old = _settings.Current.PlaybackMode;
@@ -131,8 +134,11 @@ public sealed partial class MainViewModel
     {
         if (Project.GameLock is { } guard && guard.AppId != target.SteamAppId)
             throw new InvalidOperationException(L("Unlock the game before changing targets.", "Hãy bỏ ghim game trước khi đổi đích."));
+        var leavingPractice = IsPractice && !target.IsPractice;
+        if (leavingPractice) EndPractice();
         _steamConnected = target.IsSteam && target.VerifySteamWindow != null;
         Project.Target = target;
+        if (leavingPractice) NotifyPractice();
         if (markModified) MarkModified();
         NotifyTarget();
     }

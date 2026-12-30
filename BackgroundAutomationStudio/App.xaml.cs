@@ -1,5 +1,6 @@
 using System.Windows;
 using BackgroundAutomationStudio.Services;
+using BackgroundAutomationStudio.Practice;
 using BackgroundAutomationStudio.ViewModels;
 using OpenCvSharp;
 
@@ -12,6 +13,16 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // A practice child is a passive WPF target. Never create Studio settings,
+        // global shortcuts, an input dispatcher, or an editor in this process.
+        if (e.Args.FirstOrDefault() == PracticeActivation.Flag)
+        {
+            var room = PracticeActivation.Parse(e.Args)?.Open();
+            if (room == null) { Shutdown(2); return; }
+            MainWindow = room;
+            room.Show();
+            return;
+        }
         StudioStartupOptions options;
         try { options = StudioStartupOptions.Parse(e.Args); }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or System.IO.IOException)
@@ -32,9 +43,10 @@ public partial class App : Application
         LocalizationService.Apply(_settings.Current.Language);
         var windowManager = new WindowManager();
         var picker = new WindowPickerService(windowManager);
-        var recorder = new RecorderService(windowManager, () => _settings.Current.PlaybackMode,
+        string ActiveMode() => _mainViewModel?.ActiveMode ?? _settings.Current.PlaybackMode;
+        var recorder = new RecorderService(windowManager, ActiveMode,
             () => _settings.Current.RecordPointerPath, () => _settings.Current);
-        var runner = new BackgroundAutomationRunner(windowManager, () => _settings.Current.PlaybackMode,
+        var runner = new BackgroundAutomationRunner(windowManager, ActiveMode,
             () => _settings.Current.GamePressDurationMilliseconds);
         var dialogs = new DialogService(picker, windowManager);
         _mainViewModel = new MainViewModel(windowManager, picker, recorder, runner, new ScriptParser(),

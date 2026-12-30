@@ -86,6 +86,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             SyncScriptFromVisual();
             StatusText = L("Last valid script restored.", "Đã khôi phục mã lệnh hợp lệ gần nhất.");
         }, _ => IsIdle && !string.IsNullOrEmpty(ScriptErrors));
+        PracticeCommand = new AsyncRelayCommand(_ => OpenPracticeAsync(), _ => IsIdle && CanConnect);
         OpenGameExampleCommand = new AsyncRelayCommand(_ => OpenGameExampleAsync(), _ => IsIdle);
         UseGameModeCommand = new RelayCommand(_ =>
         {
@@ -134,7 +135,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string FunctionErrors { get => _functionErrors; private set => SetProperty(ref _functionErrors, value); }
     public AutomationAction? SelectedAction { get => _selectedAction; set { if (SetProperty(ref _selectedAction, value)) RaiseCommandStates(); } }
     public string ProjectTitle => (Project.Name == "Untitled Project" ? L("Untitled project", "Dự án chưa đặt tên") : Project.Name) + (IsModified ? " *" : string.Empty);
-    public string TargetSummary => Project.Target is null ? LocalizationService.Get("NoTarget") : $"{Project.Target.ProcessName} - {Project.Target.WindowTitle}";
+    public string TargetSummary => IsPractice ? TargetName : Project.Target is null ? LocalizationService.Get("NoTarget") : $"{Project.Target.ProcessName} - {Project.Target.WindowTitle}";
     public int RepeatCount { get => Project.RepeatCount; set { var safe = Math.Clamp(value, 1, 1_000_000); if (Project.RepeatCount == safe) return; Project.RepeatCount = safe; OnPropertyChanged(); MarkModified(); ResetScheduleDraft(); } }
     public string RepeatMode { get => RepeatModes.Normalize(Project.RepeatMode); set { var safe = RepeatModes.Normalize(value); if (Project.RepeatMode == safe) return; Project.RepeatMode = safe; OnPropertyChanged(); MarkModified(); ResetScheduleDraft(); } }
     public int RepeatDurationMinutes { get => Project.RepeatDurationMinutes; set { var safe = Math.Clamp(value, 1, 10080); if (Project.RepeatDurationMinutes == safe) return; Project.RepeatDurationMinutes = safe; OnPropertyChanged(); MarkModified(); ResetScheduleDraft(); } }
@@ -246,7 +247,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var parsed = _scriptParser.Parse(FunctionScriptDraft);
             if (!parsed.IsValid) FunctionErrors = string.Join(Environment.NewLine, parsed.Errors);
         }
-        NotifyTarget(); NotifyMode(); NotifyScheduleDraft(); OnPropertyChanged(nameof(PauseButtonText));
+        NotifyTarget(); NotifyPractice(); NotifyScheduleDraft(); OnPropertyChanged(nameof(PauseButtonText));
         OnPropertyChanged(nameof(ProjectTitle)); OnPropertyChanged(nameof(RecordingLabel));
         StatusText = LocalizationService.Get("Ready");
     }
@@ -295,6 +296,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void LoadEditor(AutomationProject project, string? path)
     {
+        EndPractice();
+        _practiceMode = PlaybackModes.GameBackground;
         ExampleOpen = false;
         // Discard the OLD function draft before WPF refreshes the selection against the new list.
         _functionDraftDirty = false;
@@ -315,6 +318,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _workflowHistory.Reset(Project);
         NotifyScheduleChanged();
         NotifyTarget();
+        NotifyPractice();
         IsModified = false;
         RaiseCommandStates();
     }
@@ -623,6 +627,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanChangeGameLock));
         OnPropertyChanged(nameof(CanRecord));
         OnPropertyChanged(nameof(CanPlay));
-        foreach (var command in new ICommand[] { OpenGameExampleCommand, UseGameModeCommand, SteamCommand, CheckCommand, RunStepCommand, RunFromCommand, ClearLogCommand, RestoreScriptCommand, SampleCommand, NewCommand, OpenCommand, SaveCommand, SaveAsCommand, SelectWindowCommand, StartRecordCommand, StopRecordCommand, CancelRecordCommand, RunCommand, PauseCommand, StopRunCommand, EditCommand, DeleteCommand, ClearAllCommand, UndoCommand, RedoCommand, DuplicateCommand, CopyCommand, CutCommand, PasteCommand, ToggleEnabledCommand, MoveUpCommand, MoveDownCommand, InsertAboveCommand, InsertBelowCommand, AddActionCommand, ManageFunctionsCommand, NewFunctionCommand, SaveFunctionCommand, DeleteFunctionCommand, CloseFunctionPanelCommand }) if (command is RelayCommand relay) relay.RaiseCanExecuteChanged(); else if (command is AsyncRelayCommand asyncRelay) asyncRelay.RaiseCanExecuteChanged(); }
-    public void Dispose() { _pickCancellation?.Cancel(); StopRun(); _recordTimer.Stop(); _coordinateOverlay.Dispose(); _recorder.Dispose(); _runner.Stop(); if (_runner is IDisposable disposable) disposable.Dispose(); _windowPicker.Dispose(); }
+        foreach (var command in new ICommand[] { PracticeCommand, OpenGameExampleCommand, UseGameModeCommand, SteamCommand, CheckCommand, RunStepCommand, RunFromCommand, ClearLogCommand, RestoreScriptCommand, SampleCommand, NewCommand, OpenCommand, SaveCommand, SaveAsCommand, SelectWindowCommand, StartRecordCommand, StopRecordCommand, CancelRecordCommand, RunCommand, PauseCommand, StopRunCommand, EditCommand, DeleteCommand, ClearAllCommand, UndoCommand, RedoCommand, DuplicateCommand, CopyCommand, CutCommand, PasteCommand, ToggleEnabledCommand, MoveUpCommand, MoveDownCommand, InsertAboveCommand, InsertBelowCommand, AddActionCommand, ManageFunctionsCommand, NewFunctionCommand, SaveFunctionCommand, DeleteFunctionCommand, CloseFunctionPanelCommand }) if (command is RelayCommand relay) relay.RaiseCanExecuteChanged(); else if (command is AsyncRelayCommand asyncRelay) asyncRelay.RaiseCanExecuteChanged(); }
+    public void Dispose() { _pickCancellation?.Cancel(); StopRun(); EndPractice(); _recordTimer.Stop(); _coordinateOverlay.Dispose(); _recorder.Dispose(); _runner.Stop(); if (_runner is IDisposable disposable) disposable.Dispose(); _windowPicker.Dispose(); }
 }

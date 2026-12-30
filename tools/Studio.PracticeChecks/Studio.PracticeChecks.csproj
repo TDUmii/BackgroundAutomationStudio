@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.10240.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <ApplicationManifest>..\..\BackgroundAutomationStudio\app.manifest</ApplicationManifest>
+    <NoWarn>$(NoWarn);CS9057</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\BackgroundAutomationStudio\BackgroundAutomationStudio.csproj"/>
+    <Reference Include="Microsoft.NET.HostModel" HintPath="$(MSBuildToolsPath)\Microsoft.NET.HostModel.dll" Private="true"/>
+    <!-- The shell verifier reads .NET 8 bundle metadata without loading the supplied executable. -->
+    <Compile Include="..\Studio.ShellChecks\Safety.cs" Link="PackageInspection.cs"/>
+    <!-- The pure state machine, compiled as-is, supplies headless playback assertions. -->
+    <Compile Include="..\..\BackgroundAutomationStudio\Practice\PracticeRoom.cs" Link="PracticeRoom.cs"/>
+  </ItemGroup>
+</Project>

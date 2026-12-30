@@ -7,6 +7,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using BackgroundAutomationStudio;
 using BackgroundAutomationStudio.Models;
+using BackgroundAutomationStudio.Practice;
 using BackgroundAutomationStudio.Services;
 using BackgroundAutomationStudio.Services.Steam;
 using BackgroundAutomationStudio.ViewModels;
@@ -40,7 +41,7 @@ internal static class Program
                 var windows = new WindowManager();
                 foreach (var (state, width, height) in new[]
                     { ("empty", 1280, 820), ("loaded", 1280, 820), ("compact", 940, 600),
-                      ("example", 1280, 820), ("example-compact", 940, 600),
+                      ("example", 1280, 820), ("example-compact", 940, 600), ("practice", 1240, 808),
                       ("script", 1060, 700), ("history", 1120, 720), ("functions", 1120, 720), ("invalid", 1120, 720) })
                 {
                     using var picker = new WindowPickerService(windows);
@@ -53,6 +54,17 @@ internal static class Program
                             throw new InvalidOperationException("Game example did not load.");
                         if (state == "example") vm.ActiveMode = PlaybackModes.Automatic;
                         else vm.ActiveMode = PlaybackModes.GameForeground;
+                    }
+                    else if (state == "practice")
+                    {
+                        var example = PracticeRoomProject.Create(new WindowTarget
+                        {
+                            ProcessId = 41, LastKnownHwnd = 21, ProcessName = "Practice.exe", WindowClassName = "StudioFixture",
+                            WindowTitle = PracticeRoomProject.WindowTitle("11111111111111111111111111111111", language == "vi")
+                        }, PlaybackModes.GameBackground, language == "vi");
+                        vm.SetTarget(example.Target!, markModified: false);
+                        vm.ScriptText = new ScriptParser().Serialize(example.Actions);
+                        vm.SelectedAction = vm.Actions[2];
                     }
                     else if (state != "empty")
                     {

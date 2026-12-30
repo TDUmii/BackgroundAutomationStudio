@@ -10,7 +10,7 @@ public sealed partial class MainViewModel
     public ICommand UseGameModeCommand { get; }
     private bool _exampleOpen;
     public bool ExampleOpen { get => _exampleOpen; private set => SetProperty(ref _exampleOpen, value); }
-    public bool CanChooseTarget => IsIdle && CanConnect && !GameLocked;
+    public bool CanChooseTarget => IsIdle && CanConnect && !GameLocked && !IsPractice;
     public bool GameLocked
     {
         get => Project.GameLock != null;
@@ -26,18 +26,21 @@ public sealed partial class MainViewModel
     }
 
     public bool CanChangeGameLock => IsIdle && IsSteamTarget && (GameLocked || PlaybackModes.IsGame(ActiveMode));
-    public bool GameModeMatches => Project.GameLock?.Matches(Project.Target, ActiveMode) != false;
-    public bool OfferGameMode => IsSteamTarget && !IsPreview && (!GameModeMatches || !PlaybackModes.IsGame(ActiveMode));
+    public bool GameModeMatches => IsPractice ? PlaybackModes.IsGame(ActiveMode) :
+        Project.GameLock?.Matches(Project.Target, ActiveMode) != false;
+    public bool OfferGameMode => (IsSteamTarget || IsPractice) && !IsPreview && (!GameModeMatches || !PlaybackModes.IsGame(ActiveMode));
     public string GameLockLabel => Project.GameLock is { } guard
         ? L($"Locked to Steam {guard.AppId}, mode {PlaybackModes.GetIndex(guard.Mode)}",
             $"Đã ghim Steam {guard.AppId}, chế độ {PlaybackModes.GetIndex(guard.Mode)}")
         : L("Lock this game and mode", "Ghim game và chế độ này");
 
-    private string SuggestedGameMode => Project.GameLock?.Mode ?? PlaybackModes.GameForeground;
+    private string SuggestedGameMode => IsPractice ? PlaybackModes.GameBackground :
+        Project.GameLock?.Mode ?? PlaybackModes.GameForeground;
     public string UseGameModeLabel => SuggestedGameMode == PlaybackModes.GameBackground
         ? L("Use background mode (3)", "Dùng chế độ nền (3)")
         : L("Use foreground mode (2)", "Dùng chế độ phía trước (2)");
-    private string GameModeMismatchHint => L(
+    private string GameModeMismatchHint => IsPractice
+        ? L("Choose mode 2 or 3 for the practice room.", "Chọn chế độ 2 hoặc 3 cho phòng tập.") : L(
         $"This project requires '{LocalizationService.Get(PlaybackModes.GetResourceKey(SuggestedGameMode))}'. Choose it to enable playback.",
         $"Dự án yêu cầu chế độ “{LocalizationService.Get(PlaybackModes.GetResourceKey(SuggestedGameMode))}”. Hãy chọn chế độ này để chạy.");
 

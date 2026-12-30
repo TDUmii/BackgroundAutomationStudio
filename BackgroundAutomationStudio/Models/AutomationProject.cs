@@ -6,6 +6,20 @@ namespace BackgroundAutomationStudio.Models;
 
 public sealed class AutomationProject
 {
+    // A saved exercise keeps its coordinate system, never the child identifier,
+    // caption, HWND, monitor layout or the temporary playback-mode override.
+    internal AutomationProject ForStorage()
+    {
+        if (Target is not { IsPractice: true } room) return this;
+        var copy = (AutomationProject)MemberwiseClone();
+        copy.Target = new WindowTarget
+        {
+            IsPractice = true, ScaleToClient = room.ScaleToClient,
+            ReferenceClientWidth = room.ReferenceClientWidth, ReferenceClientHeight = room.ReferenceClientHeight
+        };
+        return copy;
+    }
+
     public int Version { get; set; } = 1;
     public string Name { get; set; } = "Untitled Project";
     public WindowTarget? Target { get; set; }
@@ -81,6 +95,9 @@ public sealed record PlaybackRunOptions(
 
 public sealed class WindowTarget
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsPractice { get; set; }
+    [JsonIgnore] internal Func<IntPtr, bool>? VerifyPracticeWindow { get; set; }
     public uint? SteamAppId { get; set; }
     public string? SteamTitle { get; set; }
     public bool LaunchOnRun { get; set; }

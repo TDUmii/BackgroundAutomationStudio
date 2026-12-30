@@ -31,7 +31,7 @@ public sealed partial class MainViewModel
     public ICommand RestoreScriptCommand { get; }
     public ICommand SampleCommand { get; }
     public ObservableCollection<RunEntry> RunLog { get; } = [];
-    public bool CanPlay => !IsPreview && GameModeMatches && CanEditWorkflow && ScheduleError.Length == 0 && _stopAvailable && HasTarget && Actions.Count != 0;
+    public bool CanPlay => !IsPreview && CanUseTarget && GameModeMatches && CanEditWorkflow && ScheduleError.Length == 0 && _stopAvailable && HasTarget && Actions.Count != 0;
     public string RunSummary { get => _runSummary; private set => SetProperty(ref _runSummary, value); }
     public bool LastRunFailed { get => _lastRunFailed; private set => SetProperty(ref _lastRunFailed, value); }
     public string ActiveStepLabel => _currentStep <= 0 ? string.Empty : L($"Step {_currentStep}", $"Bước {_currentStep}");
