@@ -57,3 +57,12 @@ jobs:
 
       - name: Render English and Vietnamese windows without registering input hooks
         run: dotnet run --project .\tools\Studio.UiReview\Studio.UiReview.csproj -c Release -- .\artifacts\ui-review
+
+      - name: Build and inspect the committed Windows x64 bundle without launching Studio
+        shell: pwsh
+        run: |
+          $package = & .\scripts\Publish-Studio.ps1 -ExpectedCommit $env:GITHUB_SHA
+          if ($package.Commit -cne $env:GITHUB_SHA) { throw 'Wrong source commit' }
+          $line = (Get-Content -LiteralPath $package.ChecksumFile -Raw).TrimEnd()
+          $digest = (Get-FileHash -LiteralPath $package.Executable -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($line -cne "$digest  BackgroundAutomationStudio.exe") { throw 'Bad checksum file' }

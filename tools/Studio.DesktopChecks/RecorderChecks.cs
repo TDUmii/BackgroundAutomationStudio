@@ -246,9 +246,15 @@ internal sealed partial class LiveChecks
         run.Pressed += (_, _) => hits[0]++;
         pause.Pressed += (_, _) => hits[1]++;
         record.Pressed += (_, _) => hits[2]++;
-        Require(run.Register(sink, shortcuts[0]) && pause.Register(sink, shortcuts[1]) && record.Register(sink, shortcuts[2]),
+        var runRegistered = run.Register(sink, shortcuts[0]);
+        var pauseRegistered = pause.Register(sink, shortcuts[1]);
+        var recordRegistered = record.Register(sink, shortcuts[2]);
+        Require(runRegistered && pauseRegistered && recordRegistered,
             "Test hotkeys Shift+F17/F18/F19 must be available. No shortcut was sent.");
         using var recorder = NewRecorder(settings);
+        // This fixture owns its registrations directly instead of opening MainWindow.
+        // Pass only the actual results, exactly as the editor does after registration.
+        recorder.SetRegisteredShortcuts(settings, runRegistered, pauseRegistered, recordRegistered);
         Start(recorder, _target);
         // Changing our private settings afterwards must not change the current session.
         settings.PlaybackMode = PlaybackModes.Automatic;

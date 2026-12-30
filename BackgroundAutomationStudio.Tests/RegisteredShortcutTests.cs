@@ -123,6 +123,26 @@ public sealed class RegisteredShortcutTests
     }
 
     [Fact]
+    public void RegistrationUpdateCopiesOnlyTheActualSuccessfulBindingsForNextSession()
+    {
+        using var recorder = new RecorderService(new WindowManager());
+        var local = new AppSettings { RunHotkey = "SHIFT+F17", PauseHotkey = "SHIFT+F18", RecordHotkey = "SHIFT+F19" };
+        recorder.SetRegisteredShortcuts(local, run: true, pause: false, record: true);
+        var captured = recorder.RegisteredShortcuts;
+        Assert.True(captured.Contains(4, 0x80));
+        Assert.False(captured.Contains(4, 0x81));
+        Assert.True(captured.Contains(4, 0x82));
+        local.RunHotkey = "SHIFT+F16";
+        recorder.SetRegisteredShortcuts(local, run: true, pause: true, record: false);
+        Assert.True(captured.Contains(4, 0x80));
+        Assert.False(captured.Contains(4, 0x7F));
+        Assert.False(recorder.RegisteredShortcuts.Contains(4, 0x80));
+        Assert.True(recorder.RegisteredShortcuts.Contains(4, 0x7F));
+        Assert.True(recorder.RegisteredShortcuts.Contains(4, 0x81));
+        Assert.False(recorder.RegisteredShortcuts.Contains(4, 0x82));
+    }
+
+    [Fact]
     public void NoCollisionForTextExtraModifiersUnregisteredKeysOrRetainedDragKeys()
     {
         var shortcuts = new StudioShortcuts(new AppSettings { RunHotkey = "SHIFT+W", PauseHotkey = "CTRL+R" },

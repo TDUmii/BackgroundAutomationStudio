@@ -102,6 +102,17 @@ dotnet run --project .\tools\Studio.GameProbe -c Release -- 461040 --project .\e
 
 See the separate verification guides for [practice room checks](tools/Studio.PracticeChecks/README.md), [editor checks](tools/Studio.ShellChecks/README.md), [desktop input checks](tools/Studio.DesktopChecks/README.md) and [capture endurance](tools/Studio.CaptureSoak/README.md). Their live modes are opt-in. Read the conditions for physical input before using them.
 
+### Build the single-file Windows release
+
+From a Git checkout, run PowerShell 7 x64 on Windows. The [packaging script](scripts/Publish-Studio.ps1) exports the committed source to a new directory under `artifacts`. Local edits, local projects and personal settings are excluded. It verifies the product version and commit, then runs the shell and practice bundle inspectors without launching Studio. It returns the paths to the EXE and `SHA256SUMS.txt`. Nothing is uploaded.
+
+```powershell
+$package = & .\scripts\Publish-Studio.ps1 -ExpectedCommit (git rev-parse HEAD)
+$package | Format-List
+```
+
+The existing Windows CI job builds and inspects this package after testing. Its digest describes that particular build. Use the checksum published with the exact release you downloaded.
+
 ## Mini editions
 
 The two optional Mini editions remain available as separate downloads.

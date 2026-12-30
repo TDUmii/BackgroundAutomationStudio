@@ -33,9 +33,15 @@ public sealed class RecorderService : IDisposable
     private DispatcherTimer? _dragSampler;
     internal const int DragSampleIntervalMs = 20;
 
-    // Set by Studio after each hotkey registration. The current recording
-    // keeps its own snapshot even if another registration happens later.
-    internal StudioShortcuts RegisteredShortcuts { get; set; } = StudioShortcuts.None;
+    internal StudioShortcuts RegisteredShortcuts { get; private set; } = StudioShortcuts.None;
+
+    /// <summary>Supply the shortcuts the owner actually registered with Windows.
+    /// The next recording uses this snapshot. The active session keeps its own.</summary>
+    public void SetRegisteredShortcuts(AppSettings settings, bool run, bool pause, bool record)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        RegisteredShortcuts = new StudioShortcuts(settings, run, pause, record);
+    }
 
     internal const int PointerMoveSampleMilliseconds = 32;
     internal const int PointerMoveMinimumDistance = 2;

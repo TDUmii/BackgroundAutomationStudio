@@ -51,7 +51,7 @@ public sealed partial class MainViewModel
     internal void SetShortcutAvailability(bool runAvailable, bool pauseAvailable, bool recordAvailable)
     {
         _stopAvailable = runAvailable;
-        _recorder.RegisteredShortcuts = new StudioShortcuts(_settings?.Current ?? new AppSettings(),
+        _recorder.SetRegisteredShortcuts(_settings?.Current ?? new AppSettings(),
             runAvailable, pauseAvailable, recordAvailable);
         if (!runAvailable)
             StatusText = L("Run/Stop is unavailable. Pick a free shortcut in Settings before starting.",
