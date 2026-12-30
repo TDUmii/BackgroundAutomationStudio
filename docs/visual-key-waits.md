@@ -35,7 +35,7 @@ Stop, pause, a change in the game's active state, loss of the target or keyboard
 <a id="xac-nhan-lien-tiep"></a>
 ## Xác nhận liên tiếp
 
-Một nút vừa hiện trong lúc chuyển màn có thể biến mất trước khi bạn kịp nhấp. Trong bước chờ hoặc nhấp theo màu hay ảnh, đặt **Số lần liên tiếp** từ 2 đến 5. Mặc định là 1. Trong thẻ Mã lệnh, đặt `# CONFIRM 3` ngay trước bước cần xác nhận. Ví dụ sau thay cho bước nhấp đèn màu cam trong phòng tập Cảng Đêm.
+Một nút vừa hiện trong lúc chuyển màn có thể biến mất trước khi bạn kịp nhấp. Trong bước chờ hoặc nhấp theo màu hay ảnh, mở dòng tóm tắt thời gian bên dưới vùng quét rồi đặt **Số lần liên tiếp** từ 2 đến 5. Mặc định là 1. Trong thẻ Mã lệnh, đặt `# CONFIRM 3` ngay trước bước cần xác nhận. Ví dụ sau thay cho bước nhấp đèn màu cam trong phòng tập Cảng Đêm.
 
 ```text
 # CONFIRM 3
@@ -50,7 +50,7 @@ CLICK_COLOR #FFB53E 8 300 6000 120 LEFT 0 0 589 259 58 58
 
 ## Consecutive checks
 
-Set **Checks in a row** to 2–5 or place `# CONFIRM 3` before a `WAIT_IMAGE`, `WAIT_COLOR`, `CLICK_IMAGE` or `CLICK_COLOR` step. The example above replaces the amber click in Night Harbor. A single observation remains the default. A miss, unavailable frame, observed resize or pause resets the count. Disappearance requires consecutive valid frames without the target.
+Expand the timing summary under the search region and set **Checks in a row** to 2–5, or place `# CONFIRM 3` before a `WAIT_IMAGE`, `WAIT_COLOR`, `CLICK_IMAGE` or `CLICK_COLOR` step. The example above replaces the amber click in Night Harbor. A single observation remains the default. A miss, unavailable frame, observed resize or pause resets the count. Disappearance requires consecutive valid frames without the target.
 
 For clicks, each center must stay within 4 client pixels per axis of the **first** qualifying center. A move outside that area starts a new sequence. The final observation supplies the click location. Use a tight search region. Repeated captures can show the same pixels when the game stops rendering.
 

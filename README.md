@@ -1,21 +1,37 @@
 # Background Automation Studio
 
-Record a Windows workflow, edit the steps and replay it against one window. Studio 3 can open an installed Steam game, wait for a visual cue, hold keys through a timed drag and stop at the first failed step. The editor is available in English and Vietnamese.
+Record a Windows workflow, edit the steps and replay it against one window. Studio 3.1 can open an installed Steam game, wait for a visual cue, hold keys through a timed drag and stop at the first failed step. The editor is available in English and Vietnamese.
 
-**[Download the Windows x64 app](https://github.com/TDUmii/BackgroundAutomationStudio/releases/latest/download/BackgroundAutomationStudio.exe)** · [Release notes and SHA-256](https://github.com/TDUmii/BackgroundAutomationStudio/releases/latest) · [Hướng dẫn tiếng Việt](docs/steam.vi.md)
+**[Download the Windows x64 app](https://github.com/TDUmii/BackgroundAutomationStudio/releases/latest/download/BackgroundAutomationStudio.exe)** · [Offline illustrated guide](https://github.com/TDUmii/BackgroundAutomationStudio/releases/latest/download/HUONG-DAN.html) · [Release notes and SHA-256](https://github.com/TDUmii/BackgroundAutomationStudio/releases/latest) · [Hướng dẫn tiếng Việt](docs/steam.vi.md)
 
 Download the single EXE and run it on Windows 10 build 19041 or newer, or Windows 11. The app includes its .NET runtime. If you want to verify the download, compare `(Get-FileHash .\BackgroundAutomationStudio.exe -Algorithm SHA256).Hash` with the checksum on the same release.
+
+Press **F1** for help with your first run, Steam and the shortcuts currently available on your machine. Switch between English and Vietnamese directly from the toolbar. The optional **HUONG-DAN.html** download covers 12 topics in both languages. Open it in a browser, select **English** if needed and choose a numbered instruction to highlight the corresponding control. It works offline.
 
 ![The English editor with seven editable steps, a color gate, held keys and a drag in a synthetic training project](docs/images/workflow.png)
 
 ## Try a complete workflow in a minute
 
-1. Choose **File → Practice · Night Harbor**. Studio opens a separate local training window with six editable steps. No Steam account or game is required.
+1. Select **Open practice room** on the start screen or **File → Practice · Night Harbor** from a project. Studio opens a separate local training window with six editable steps. No Steam account or game is required.
 2. Leave **3 - Background game (beta)** selected and press **Check workflow**. This checks the plan without sending input. The log tells you whether live client bounds were available.
 3. Press **Run workflow** once. Watch the car reach the green signal, the cell follow two bends and the amber beacon turn green. The final color check confirms the result. You can cover the practice window while it runs. Keep it open and out of the minimized state.
 4. Select the **Drag** step to inspect its two waypoints. In **Script**, compare it with the [complete six-step exercise](examples/night-harbor.txt). Closing and reopening the room preserves your edited steps in Studio.
 
 The practice room uses a temporary game mode. Returning to an ordinary project restores your normal setting.
+
+## Edit without losing your place
+
+| Goal | Keyboard or control |
+| --- | --- |
+| Add a new action | **Ctrl+K** searches English, Vietnamese with or without accents, and script names such as `WAIT_COLOR`. Use the arrow keys and Enter to open the editor. Esc leaves the workflow unchanged. |
+| Find an existing step | **Ctrl+F** on the **Steps** tab. Enter and Shift+Enter move between matches. Search for a note or a row such as `#3`. |
+| Skip a step temporarily | Select a row and press **Space**. The **Skipped** label stays visible until you enable the step again. |
+| Change order or duplicate | **Alt+↑** and **Alt+↓** move a selected row. **Ctrl+D** duplicates it. **Ctrl+Z** undoes a workflow edit. |
+| Reach another area | **F6** and **Shift+F6** move between the toolbar, setup, workflow and run controls. Use these to leave a script field where Tab indents text. |
+| Fix a disabled run | Read the message above Record and Run. The nearby button leads to the affected setting or step when a correction is available. |
+| Check the input mode | Click the mode name on the lower right. Open **Window & coordinates** below the schedule to review the reference size and scaling. |
+
+Studio adapts to windows down to 800 × 460 logical pixels. On a narrow screen **Clear all** remains in **Edit**. The run and recording controls stay in place while the setup panel scrolls.
 
 ## Open a Steam game
 
@@ -23,7 +39,7 @@ Use a local, single-player or otherwise permitted test screen. Start with a shor
 
 | Goal | In Studio |
 | --- | --- |
-| Choose a game without starting it | Select **Steam**, search by title or AppID and choose **Link to project**. |
+| Choose a game without starting it | Select **Steam**, search by title or App ID and choose **Link only**. Enter links the selected game without starting it. |
 | Connect for recording or capture | Choose **Open & connect**. This opens the game through Steam if needed and does not execute the workflow. A locked project can reconnect directly. |
 | Handle a launcher or loading screen | Set **Startup delay (s)** in the Steam dialog. After a fresh launch, Studio waits and verifies the window again. Use a visual wait for the first interactive screen. |
 | Start a closed game on playback | Enable **Launch on Run if closed**. With this off, open the game before pressing Run. |
@@ -48,13 +64,13 @@ A different title screen, key mapping, save state, language, timing or aspect ra
 | **4 · Modern controls** | Desktop controls that respond to UI Automation | A control may take focus or interrupt typing. |
 | **5 · Classic Win32 messages** | Legacy desktop windows | Sends window messages without moving the physical pointer. |
 
-The default global shortcuts are **Ctrl+Shift+F8** for recording, **Ctrl+Shift+F9** for Run/Stop and **Ctrl+Shift+F10** for Pause/Resume. Change a busy or conflicting shortcut in **Settings**. If Run/Stop is unavailable, resolve it before starting. Pause or stop during a held gesture can end the step. Check the target before retrying.
+The default global shortcuts are **Ctrl+Shift+F8** for recording, **Ctrl+Shift+F9** for Run/Stop and **Ctrl+Shift+F10** for Pause/Resume. Check **F1 → Shortcuts** and change a busy or conflicting combination in **Settings → General**. If Run/Stop is unavailable, resolve it before starting. Pause or stop during a held gesture can end the step. Check the target before retrying.
 
 ## Build a workflow that can recover
 
-- **Record briefly.** Recording starts on request and follows the selected foreground target. Enable pointer motion or timed drag paths in Settings if needed. A stationary left-button hold is a drag with identical endpoints. Right-click recording supports clicks.
+- **Record briefly.** Recording starts on request and follows the selected foreground target. Enable pointer motion or timed drag paths under **Settings → Recording** if needed. A stationary left-button hold is a drag with identical endpoints. Right-click recording supports clicks.
 - **Check a small region.** Capture a color or PNG from the game. Test the match in the editor, include a little room for movement and exclude similar buttons. A color threshold applies to one connected area. Use [a held visual wait](docs/visual-key-waits.md) to release movement as soon as a signal appears.
-- **Ignore a brief flash.** In the image or color editor set **Checks in a row** to 2 or 3. In a script, place `# CONFIRM 3` immediately before a visual step. A click needs a stable center as well as a match. Held waits always release on the first qualifying observation. [How repeated checks work](docs/visual-key-waits.md#consecutive-checks).
+- **Ignore a brief flash.** In the image or color editor, expand the timing summary and set **Checks in a row** to 2 or 3. In a script, place `# CONFIRM 3` immediately before a visual step. A click needs a stable center as well as a match. Held waits always release on the first qualifying observation. [How repeated checks work](docs/visual-key-waits.md#consecutive-checks).
 - **Check the outcome.** After a click, wait for the next screen or a changed color. Studio distinguishes submitted input from a visual condition it actually observed. A missing or blank frame cannot prove disappearance.
 - **Adapt carefully.** Client coordinates follow the window when it moves. **Scale coordinates** maps the recorded client size to the current client. A different aspect ratio, a letterbox or a changed HUD may require new samples. Avoid moving or resizing during held gestures.
 - **Find the original step.** Use **Ctrl+F** in the steps view, including a row number such as `#17`. Toggle **Follow steps** while running. In **Run log**, choose **Go to step** after an error. The original row can differ from the playback index when rows are disabled or a reusable function expands.
@@ -101,6 +117,14 @@ dotnet run --project .\tools\Studio.GameProbe -c Release -- 461040 --project .\e
 ```
 
 See the separate verification guides for [practice room checks](tools/Studio.PracticeChecks/README.md), [editor checks](tools/Studio.ShellChecks/README.md), [desktop input checks](tools/Studio.DesktopChecks/README.md) and [capture endurance](tools/Studio.CaptureSoak/README.md). Their live modes are opt-in. Read the conditions for physical input before using them.
+
+### Build the bilingual offline guide
+
+```powershell
+dotnet run --project .\tools\Studio.UiReview -c Release -- .\artifacts\ui-review
+```
+
+The review tool renders synthetic WPF windows and writes `HUONG-DAN.html` alongside the snapshots. It measures the visible controls in both languages and embeds the matching PNGs in the HTML. It checks every topic for missing translations, clipped markers and mismatched version labels. The optional [browser check](tools/Studio.UiReview/Guide/check.cjs) uses Node.js, Playwright and installed Edge. With those available, run `node tools/Studio.UiReview/Guide/check.cjs artifacts/ui-review/HUONG-DAN.html` to exercise the offline file at four viewport sizes.
 
 ### Build the single-file Windows release
 

@@ -96,6 +96,8 @@ internal static class OfflineGuide
             }
         }
         var version = typeof(App).Assembly.GetName().Version!.ToString(3);
+        if (!BackgroundAutomationStudio.Services.LocalizationService.Get("VersionLabel").EndsWith(" " + version, StringComparison.Ordinal))
+            throw new InvalidDataException("Studio and the offline guide must show the same version.");
         var html = Read("Guide.index.html");
         const string marker = "__GUIDE_DATA__";
         if (html.Split(marker).Length != 2) throw new InvalidDataException("Expected one guide data placeholder.");

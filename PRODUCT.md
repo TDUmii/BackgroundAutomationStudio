@@ -30,7 +30,9 @@ The full Studio runs visibly on Windows 10 build 19041 or newer and Windows 11. 
 
 ## Capabilities and Constraints
 
-Version 3.0.0 introduces Steam profiles pinned to an AppID and mode, an explicit connection for recording, startup verification after a launcher handoff, timed drags with keys, held visual waits and covered-window capture. The editor supports bilingual search, scoped image selection, a source-row link from failed runs and an exportable report with bounded step history. Visual evidence can confirm a cue. A successful message post alone cannot confirm that a game accepted the input.
+Version 3.1.0 gives new users a local practice room on the start screen, a searchable bilingual action chooser and an in-app F1 guide. The editor surfaces the reason a run is blocked, keeps skipped steps readable and links to the input mode from the status bar. The Steam picker distinguishes linking a game from starting it. Settings groups shortcuts, input modes and recording options into separate tabs.
+
+Version 3.0.0 introduced Steam profiles pinned to an AppID and mode, an explicit connection for recording, startup verification after a launcher handoff, timed drags with keys, held visual waits and covered-window capture. The editor supports bilingual search, scoped image selection, a source-row link from failed runs and an exportable report with bounded step history. Visual evidence can confirm a cue. A successful message post alone cannot confirm that a game accepted the input.
 
 Mini Editions v2.1.0 keeps the deliberate foreground-only split and adds opt-in sampled pointer-path recording to Foreground Recorder Mini. Recorded points stay relative to the selected target, appear as readable Move pointer steps, export in portable JSON, and replay through the physical Windows pointer. The lightweight recorder does not convert drag gestures into held-button Drag actions. One Click Mini remains the smallest edition and repeats only one selected point. Both activate the chosen target once, pause when that target loses focus, expose physical press duration, default to English with Vietnamese available, and use a lighter graphite dark theme with fully rounded dropdown and tooltip surfaces. They do not provide background pointer isolation.
 
@@ -52,11 +54,11 @@ Version 2.3.3 includes window selection and resolution, explicit click/scroll/ke
 
 ## Brand Commitments
 
-The product name is Background Automation Studio. The version label is "Version 3.0.0". The interface must be clean, minimal, modern, professional, readable, and may default to a restrained dark theme; it must not use neon, gaming styling, strong gradients, or distracting animation.
+The product name is Background Automation Studio. The title bar and offline guide display the three-part version from the application assembly. The interface must be clean, minimal, modern, professional, readable, and may default to a restrained dark theme; it must not use neon, gaming styling, strong gradients, or distracting animation.
 
 ## Evidence on Hand
 
-The repository contains a runnable six-step practice room, a local two-player Steam example, deterministic editor and input tests, synthetic UI snapshots and opt-in Windows acceptance tools. Public screenshots show only training fixtures and the original practice scene. Keep game captures, account data and real-project logs out of releases.
+The repository contains a runnable six-step practice room, a local two-player Steam example, deterministic editor and input tests, synthetic UI snapshots and opt-in Windows acceptance tools. The bilingual offline guide uses 12 pairs of synthetic frames with measured control positions. Public screenshots show only training fixtures and the original practice scene. Keep game captures, account data and real-project logs out of releases.
 
 ## Product Principles
 

@@ -156,11 +156,11 @@ The palette is a cool graphite neutral system with one operational blue accent a
 
 ## Layout
 
-The main window opens at 1280×820 with a 1024×680 minimum. A 42px menu/product bar and 34px status bar frame the work area. Inside an 18px margin, a fixed 350px context-and-transport column sits 18px from the flexible workflow editor. The left column scrolls vertically when required; additional width belongs to the editor.
+The default window is 1280 × 820 logical pixels. The minimum is 800 × 460. The 34-pixel title bar, 42-pixel toolbar and 34-pixel status bar frame the workspace. The setup column is 324 pixels wide, with a 14-pixel gap before the workflow editor. Below 940 pixels wide, setup uses 282 pixels and the gap drops to 8 pixels. Setup scrolls independently so Record and Run stay visible.
 
-Major panels use 18px internal padding. Spacing follows a 4/8/12/16/24/32 family, with 14px and 18px used where the dense desktop grid needs intermediate separation. The action editor is a focused 470px owner-centered dialog, sized to content and capped at 720px high. Settings opens as a resizable 620×820 owner-centered window with a 560×680 minimum; its 24px outer margin, fixed header and footer, and single scrolling content panel keep Save settings continuously available.
+Use 18 pixels of padding in full-size panels and tighter margins for compact windows. The action editor opens at 540 pixels wide and adjusts its height for the action and desktop. Settings opens at 740 × 724 with a 560 × 436 minimum. General, Input mode and Recording have independent scrolling content and a shared fixed Save and Cancel row.
 
-Workflow rows scan left-to-right as play marker, number, enabled checkbox, localized action type, summary with an optional muted italic note, and current-state text. The empty list centers an authored title and specific guidance for recording or adding an action manually.
+Workflow rows show the play marker, number, enabled checkbox, localized action type, description and optional note, then a state label. On an empty project, lead with the six-step Night Harbor exercise and offer the movement and Steam examples below it. Hide decorative artwork first when height is scarce. After a target is selected, show the next action appropriate to that target.
 
 **The Editor Priority Rule.** Preserve the context rail and give additional window width to the workflow editor.
 
@@ -207,9 +207,9 @@ When Windows disables client-area animation, the underline changes state immedia
 
 ### Playback Engine Settings
 
-Settings keeps one continuous, explicitly numbered playback-engine list. Strict background remains first and selected by default. **Foreground input** explains that Run activates the selected target once, then uses the physical pointer with focus-loss auto-pause; **Background Engine v2 - experimental** names its covered-window improvements and uncertainty directly, including raw-input rejection. Modern UI Automation and Classic Win32 remain available in the same list. The main status bar and every active-action status repeat the selected engine number and name so a saved mode change is immediately verifiable. Selected modes use the existing Execution Blue surface and border; warnings remain text-led rather than introducing a new alert color.
+Input mode lists five numbered choices. Each one explains whether the game must be active, how Studio sends input and what the user should expect if the window loses focus. The mode name in the status bar takes the user to the selector without changing the setting. A pinned project offers an explicit correction if its required mode differs.
 
-Run/Emergency Stop and Pause/Resume form one compact two-column group with a 12px gutter. The equal-width, separately named fields use 15px Consolas, a 42px minimum height, and inline per-field error text. Their labels describe behavior rather than implementation, and the settings copy states that emergency stop releases held synthetic input.
+General shows a labeled field for each global shortcut. Recording, Run/Stop and Pause/Resume have separate inline errors. Keyboard navigation and validation keep the affected field and message in view on short screens. F1 shows the shortcuts that Windows registered and identifies unavailable ones in text.
 
 ### Scrollbars
 
@@ -223,7 +223,7 @@ Because the overlay sits over arbitrary third-party content, coordinate labels u
 
 ### Workflow Rows
 
-Rows use a 10px corner and compact six-part scan order. Disabled rows use 46% opacity. Selection uses Selected Graphite and a neutral border. Keyboard focus uses the two-pixel Focus Ice outline. Current execution overrides the selected fill with Execution Blue and adds both a left play marker and right-aligned “CURRENT” label.
+Rows use 8-pixel corners. Skipped rows keep readable text and carry a Skipped label. Each accessible row and checkbox name identifies its step and action type. Selection uses Selected Graphite and a neutral border. Keyboard focus uses a two-pixel Focus Ice outline. Current execution adds a left play marker and a right-aligned text label.
 
 ### Recording Status
 
@@ -231,11 +231,11 @@ The recording banner uses a dark red surface and muted red border. An eight-pixe
 
 ### Playback Compatibility
 
-Settings presents five full-width, text-led choices in one continuous list: Strict background, Foreground input, Background Engine v2 - experimental, Modern controls that may take focus, and Classic Win32 messages. Each choice states its purpose, focus or pointer consequence, and main limit; uses the established graphite/Execution Blue selection treatment; and remains keyboard focusable. Compatibility copy distinguishes a covered window from minimized and fully hidden states so the interface does not promise universal hidden-window automation.
+The Input mode tab offers strict background, foreground game, background game, modern controls and classic Win32 messages. Each choice is keyboard accessible and describes its main limitation. The background game option remains experimental. A covered window can behave differently from a minimized or hidden window.
 
-Foreground input timing is one compact numeric setting beneath the engine list. It uses milliseconds, defaults to 45, accepts 10 through 1000, and explains that a longer hold can help frame-polled targets detect quick mouse and keyboard presses. Validation names the range, focuses the field, and selects its value for immediate correction.
+Recording includes a game tap duration in milliseconds. It defaults to 45 and accepts 10 through 1,000. Explain that a longer press may help a game detect a tap. Keep the reset button beside the value.
 
-Pointer-path recording is a native semantic checkbox below foreground timing. It is off by default, names Engine 2 and physical pointer ownership in helper text, and remains keyboard operable. The Studio recorder samples visible movement rather than storing every Windows move message, keeps every point client-relative, and shows each captured point as one editable Move pointer action with its delay attached. While the left button is held, Studio suspends path sampling so the existing gesture remains one editable Drag action instead of becoming a trail of Move actions. Foreground Recorder Mini uses the same option and terminology in its target card, but its deliberately smaller step model records movement and clicks without converting drag gestures into held-button Drag actions. During recording, both variants ignore movement outside the selected target or while another window has focus.
+Pointer motion and drag paths have independent checkboxes in Recording. Both are opt-in. Standalone moves use client-relative coordinates. A held left button produces one drag with optional intermediate points. Ignore movement outside the selected target or when another window has focus.
 
 During a run, the activation shield prevents ordinary target activation and the status bar distinguishes focus-safe semantic commands, Win32 fallback, and explicitly requested focus-unsafe UI Automation. Playback never restores the target's recorded desktop position. A visible target can be dragged while running because every action resolves its client-relative coordinate against the current window position.
 
@@ -251,9 +251,9 @@ Mouse scroll is a first-class client-relative action beside click and drag. Its 
 
 ### Visual Matching Actions
 
-Wait for image and Click matched image use the same focused action editor as the rest of the workflow. The PNG preview appears before tuning controls, followed by similarity, timeout, scan interval, and a compact X/Y/W/H search region. Zero width and height clearly mean the full target client area. Helper copy recommends smaller regions for speed and fewer false matches. The editor scrolls within its graphite container so the action note and Save action remain reachable without enlarging the dialog beyond the desktop.
+Image steps show the template and similarity, followed by the search region and two expandable summaries. The summaries reflect current coordinate and timing drafts. A zero width and height mean the full client. When validation fails, open the affected group, reveal the field and show the reason above the save row.
 
-Color actions share the visual matching capture path. A compact spectrum strip, live swatch, HEX field, synchronized RGB channels, tolerance, minimum matching area, timing, and client-relative region controls keep selection precise without a separate picker window.
+Color steps use the same scan options. A hue thumb tracks the sampled HEX and RGB values without replacing the sampled shade. A deliberate edit on the spectrum selects a pure hue. Keep tolerance, minimum connected area and the test-match control near the color sample.
 
 The visual editor includes a restrained Scratch-inspired palette rather than copying Scratch puzzle geometry. It stays hidden until the user opens Show blocks, preserving workflow space by default. Pointer, vision, input, flow, and reuse blocks cover every supported action, use stable category colors, and can be clicked or dragged to a workflow position. The palette is rebuilt when the language changes. Row-editing controls appear only after selecting a step. Reusable functions open in an inline right-side workspace with the function list, name, DSL steps, validation, save, and delete controls, so editing never creates another window.
 
@@ -274,7 +274,7 @@ The empty editor centers “No actions yet” with guidance to select a target, 
 - **Do** distinguish selection, keyboard focus, execution, disabled state, and recording with markers, text, borders, or opacity in addition to color.
 - **Do** keep primary actions dark blue and reserve red for recording, stop-record, and errors.
 - **Do** preserve visible field labels and descriptive automation names, including units and target-client context.
-- **Do** place paired global hotkeys in the compact two-column group and keep every playback mode reachable through the themed settings scroller.
+- **Do** keep the three global shortcuts on General and all five modes on Input mode. Keep the tab strip and save controls within reach when a section scrolls.
 - **Do** reuse the shared slim scrollbar in Main and Settings scrolling regions.
 - **Do** make numeric recovery field-specific: name the field, state its valid range, focus it, and select its contents.
 - **Do** keep the workflow editor dominant while target and transport context remain available.

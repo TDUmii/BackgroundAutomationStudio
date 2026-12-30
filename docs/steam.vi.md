@@ -1,12 +1,16 @@
-# Dùng Studio 3 với game Steam
+# Dùng Studio 3.1 với game Steam
 
-[Tải bản Windows x64](https://github.com/TDUmii/BackgroundAutomationStudio/releases/latest/download/BackgroundAutomationStudio.exe) · [Bản phát hành và SHA-256](https://github.com/TDUmii/BackgroundAutomationStudio/releases/latest) · [English](../README.md)
+[Tải bản Windows x64](https://github.com/TDUmii/BackgroundAutomationStudio/releases/latest/download/BackgroundAutomationStudio.exe) · [Hướng dẫn bằng hình dùng ngoại tuyến](https://github.com/TDUmii/BackgroundAutomationStudio/releases/latest/download/HUONG-DAN.html) · [Bản phát hành và SHA-256](https://github.com/TDUmii/BackgroundAutomationStudio/releases/latest) · [English](../README.md)
 
-Mở `BackgroundAutomationStudio.exe` trên Windows 10 từ bản dựng 19041 hoặc Windows 11. Ứng dụng đã kèm bộ chạy .NET. Nếu giao diện đang là tiếng Anh, vào **Settings → Language → Vietnamese** rồi lưu.
+Mở `BackgroundAutomationStudio.exe` trên Windows 10 từ bản dựng 19041 hoặc Windows 11. Ứng dụng đã kèm bộ chạy .NET. Nếu giao diện đang là tiếng Anh, bấm **Tiếng Việt** trên thanh công cụ. Nhấn **F1** để xem cách chạy thử, kết nối game và tra phím tắt hiện tại.
+
+![Màn hình mở đầu với nút Mở phòng tập và hai quy trình mẫu](images/bat-dau.png)
+
+Tải thêm **HUONG-DAN.html** nếu muốn xem từng bước bên cạnh Studio. Mở tệp bằng trình duyệt rồi bấm vào mục đánh số để đánh dấu đúng vị trí trên hình. Bạn có thể phóng to ảnh, chuyển giữa 12 chủ đề hoặc đổi ngôn ngữ mà không cần mạng.
 
 ## Chạy thử ở Cảng Đêm
 
-1. Chọn **Tệp → Phòng tập · Cảng Đêm**. Studio mở một cửa sổ riêng và nạp sáu bước. Bạn không cần cài game hay đăng nhập Steam.
+1. Bấm **Mở phòng tập** trên màn hình đầu hoặc chọn **Tệp → Phòng tập · Cảng Đêm**. Studio mở một cửa sổ riêng và nạp sáu bước. Bạn không cần cài game hay đăng nhập Steam.
 2. Giữ **3 - Game chạy nền (thử nghiệm)** và số lượt chạy là **1**. Bấm **Kiểm tra** để xem lỗi trong quy trình trước khi gửi thao tác.
 3. Bấm **Chạy quy trình**. Cabin đi sang phải cho tới khi đèn đổi màu. Viên pin đi qua hai khúc ngoặt. Khi đèn hiệu chuyển cam, Studio nhấp vào đèn rồi đợi màu xanh lá để xác nhận.
 4. Chọn bước **Kéo chuột** và bấm **Sửa** để xem hai điểm trung gian. Thử kéo một điểm lệch khỏi đường đi, chạy lại rồi xem bước nào báo lỗi. Dùng **Ctrl+Z** để hoàn tác và chạy từ đầu.
@@ -38,11 +42,11 @@ Hai dòng `# DRAG_POINT` thuộc cùng một bước kéo. Sau 500 ms, con trỏ
 
 ### 1. Chọn đúng trò chơi
 
-Bấm **Steam** rồi tìm theo tên hoặc AppID của game đã cài. Khi nhiều tên gần giống nhau, hãy kiểm tra AppID.
+Bấm **Steam** rồi dùng **Ctrl+F** để tìm theo tên hoặc App ID. Có thể gõ tên tiếng Việt không dấu. Khi có nhiều tên gần giống nhau, hãy kiểm tra App ID và dòng **Game đang chọn**. Nếu tìm không ra, xóa bộ lọc rồi bấm **Làm mới** sau khi kiểm tra thư viện Steam.
 
 | Bạn muốn làm gì | Chọn trong Studio |
 | --- | --- |
-| Chuẩn bị các bước trước khi mở game | **Chọn game** chỉ liên kết game với dự án. |
+| Chuẩn bị các bước trước khi mở game | **Chỉ chọn game** hoặc phím Enter liên kết game với dự án. Game vẫn đóng. Lưu dự án để giữ lựa chọn. |
 | Mở game để ghi, lấy mẫu hoặc kiểm tra cửa sổ | **Mở và kết nối** khởi động game nếu cần. Studio không chạy bước nào. Dự án đã ghim cũng có nút này. |
 | Để Studio tự mở game khi bấm Chạy | Bật **Mở game khi chạy nếu đang đóng**. Nếu tắt, bạn cần mở game trước khi chạy. |
 | Đợi trình khởi chạy chuyển sang cửa sổ chính | Trong thư viện Steam, đặt **Chờ khởi động (giây)** từ 0 đến 600. Khi vừa mở game, Studio chờ hết khoảng này rồi kiểm tra lại cửa sổ. Chọn 0 để bỏ qua lần chờ và kiểm tra lại. |
@@ -69,16 +73,21 @@ Khi đã kết nối, bấm **Ghi**, thực hiện vài thao tác trong game r�
 | **Ctrl+Shift+F9** | Chạy hoặc dừng quy trình, dừng chờ kết nối từ cửa sổ chính |
 | **Ctrl+Shift+F10** | Tạm dừng hoặc tiếp tục |
 
-Nếu phím Chạy/Dừng đang bận, hãy đổi trong **Cài đặt** trước khi bắt đầu. Tránh gán phím tắt Studio trùng với tổ hợp chơi game. Ở chế độ 2, bước trùng với phím tắt Studio đã đăng ký sẽ được báo trước khi mở game.
+Nhấn **F1 → Phím tắt** để xem tổ hợp đang dùng. Nếu phím Chạy/Dừng đang bận, hãy đổi trong **Cài đặt → Chung** trước khi bắt đầu. Tránh gán phím tắt Studio trùng với tổ hợp chơi game. Ở chế độ 2, bước trùng với phím tắt Studio đã đăng ký sẽ được báo trước khi mở game.
 
-Trong **Cài đặt**, bật **Ghi các khúc rẽ và khoảng dừng khi kéo chuột** nếu cần kéo theo đường cong ở chế độ 2 hoặc 3. Bật **Ghi đường đi con trỏ thật** khi cần ghi chuyển động bình thường ở chế độ 2. Giữ chuột trái ngay tại chỗ từ 250 ms trong chế độ game sẽ tạo một bước kéo có điểm đầu và cuối trùng nhau. Chuột phải hỗ trợ nhấp.
+Trong **Cài đặt → Ghi thao tác**, bật **Ghi các khúc rẽ và khoảng dừng khi kéo chuột** nếu cần kéo theo đường cong ở chế độ 2 hoặc 3. Bật **Ghi đường đi con trỏ thật** khi cần ghi chuyển động bình thường ở chế độ 2. Giữ chuột trái ngay tại chỗ từ 250 ms trong chế độ game sẽ tạo một bước kéo có điểm đầu và cuối trùng nhau. Chuột phải hỗ trợ nhấp.
 
 ### 4. Chờ dấu hiệu trong game
 
-Chọn **Thêm thao tác → Chờ màu** hoặc bước chờ ảnh. Dùng công cụ lấy mẫu để chọn một dấu hiệu ổn định, chẳng hạn đèn sẵn sàng. Giới hạn vùng quét quanh dấu hiệu đó rồi kiểm tra kết quả trong trình sửa trước khi chạy. Kiểm tra nhận diện trong trình sửa không gửi phím.
+Bấm **Thêm thao tác** hoặc **Ctrl+K**. Gõ `mau`, `giu phim` hay tên lệnh như `WAIT_COLOR`. Dùng ↑ và ↓ để chọn, Enter để mở trình sửa và Esc để đóng danh sách.
+
+![Tìm không dấu trong bảng Thêm một bước, hiện Chờ màu và Nhấp màu khớp](images/them-thao-tac.png)
+
+Chọn **Chờ màu** hoặc **Chờ hình ảnh**. Dùng công cụ lấy mẫu để chọn một dấu hiệu ổn định, chẳng hạn đèn sẵn sàng. Giới hạn vùng quét quanh dấu hiệu đó rồi kiểm tra kết quả trong trình sửa trước khi chạy. Kiểm tra nhận diện trong trình sửa không gửi phím.
 
 ![Cắt mẫu tín hiệu xanh và chọn vùng quét có khoảng đệm trong phòng tập](images/chon-vung.png)
 
+- Bấm dòng tọa độ để nhập vùng thủ công. Bấm dòng thời gian bên dưới để đổi thời gian chờ, chu kỳ quét và số lần xác nhận. Nếu có giá trị sai, nhóm tương ứng sẽ mở khi bạn lưu.
 - Khi game chuyển cảnh có đèn lóe lên, đặt **Số lần liên tiếp** là 2 hoặc 3. Một lần quét không đạt sẽ bắt đầu lại chuỗi xác nhận. Khi giữ phím, chọn 1 để nhả ngay ở lần đạt đầu tiên. [Cách dùng và giới hạn](visual-key-waits.md#xac-nhan-lien-tiep).
 - Nếu nhiều vị trí có màu giống nhau, thu hẹp vùng quét hoặc dùng ảnh mẫu. Số điểm màu tối thiểu được tính trên một mảng liền nhau.
 - Sau khi nhấp, thêm một bước chờ dấu hiệu của màn tiếp theo. Điều này giúp phát hiện lúc game bỏ qua thao tác.
@@ -89,9 +98,23 @@ Chọn **Thêm thao tác → Chờ màu** hoặc bước chờ ảnh. Dùng côn
 
 **Kiểm tra** đọc quy trình, kiểm tra tổ hợp phím và những tọa độ có thể kiểm chứng. Lệnh này không khởi động game hoặc gửi thao tác. Nếu chưa kết nối, nhật ký sẽ cho biết phần kiểm tra nào còn thiếu. **Thử bước này** và **Chạy từ đây một lần** có gửi thao tác thật, mỗi lần thử chỉ chạy một lượt.
 
+Nếu chưa thể chạy, xem lý do ngay phía trên hai nút **Ghi** và **Chạy quy trình**. Bấm tên chế độ ở góc dưới bên phải để trở về phần chọn chế độ. Muốn xem độ phân giải gốc và cách co giãn tọa độ, mở **Cửa sổ và tọa độ** bên dưới **Lịch chạy**.
+
 Trong thẻ **Các bước**, nhấn **Ctrl+F** rồi nhập tên thao tác, ghi chú, màu hoặc số dòng như `#17`. Có thể tìm tiếng Việt không dấu. **Theo dõi bước** tự cuộn tới bước đang chạy và giữ nguyên dòng bạn đang chọn để sửa.
 
 Khi gặp lỗi, mở **Nhật ký chạy → Tới bước lỗi**. Bước chạy 7 có thể nằm ở dòng 8 nếu dòng trước đó bị tắt. Với lỗi trong hàm, Studio đưa bạn về dòng gọi hàm. Hãy kiểm tra trạng thái hiện tại trong game trước khi chạy lại từ giữa.
+
+### 6. Sửa bằng bàn phím
+
+| Phím | Khi dùng trong danh sách bước |
+| --- | --- |
+| Enter | Mở bước đang chọn để sửa. Trong ô tìm kiếm, Enter và Shift+Enter đi tới kết quả sau hoặc trước. |
+| Space | Bỏ qua hoặc bật lại bước. Bước bị bỏ qua vẫn còn trong dự án. |
+| Alt+↑ / Alt+↓ | Đưa bước lên hoặc xuống một dòng. |
+| Ctrl+D / Ctrl+Z | Nhân bản bước hoặc hoàn tác lần sửa gần nhất. |
+| F6 / Shift+F6 | Chuyển vùng theo hai chiều, kể cả khi đang gõ trong thẻ Mã lệnh. |
+
+Studio có bố cục thu gọn đến 800 × 460 điểm ảnh logic. Khi cửa sổ hẹp, lệnh **Xóa tất cả** nằm trong menu **Chỉnh sửa**.
 
 ## Chạy thử PICO PARK Classic
 

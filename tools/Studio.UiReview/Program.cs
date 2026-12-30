@@ -42,7 +42,6 @@ internal static class Program
                 LocalizationService.Apply(language);
                 var settings = new SettingsService(Path.Combine(root, "test-settings.json"));
                 settings.Current.Language = language;
-                settings.Current.PlaybackMode = PlaybackModes.GameForeground;
                 var windows = new WindowManager();
                 foreach (var (state, width, height) in new[]
                     { ("empty", 1280, 820), ("empty-compact", 940, 600), ("empty-small", 800, 460),
@@ -52,6 +51,9 @@ internal static class Program
                       ("skipped", 940, 600), ("choose", 1280, 820), ("choose-color", 940, 600),
                       ("choose-empty", 940, 600), ("script", 1060, 700), ("history", 1120, 720), ("issue", 940, 600), ("palette", 940, 600), ("functions", 1120, 720), ("invalid", 1120, 720) })
                 {
+                    // Start screens should show the installed default, independent of earlier review scenarios.
+                    settings.Current.PlaybackMode = state.StartsWith("empty", StringComparison.Ordinal)
+                        ? new AppSettings().PlaybackMode : PlaybackModes.GameForeground;
                     using var picker = new WindowPickerService(windows);
                     using var vm = new MainViewModel(windows, picker, new(windows), new BackgroundAutomationRunner(windows),
                         new(), new(), new DialogService(picker, windows), new(windows), settings: settings);
@@ -467,6 +469,7 @@ internal static class Program
                 shell.MovementExampleButton.Command != vm.SampleCommand || shell.StarterExamples.ActualHeight < (state == "empty-small" ? 135 : 160) ||
                 shell.StartScroll.ScrollableHeight > 1 || shell.StarterExamples.Visibility != Visibility.Visible)
                 throw new InvalidOperationException($"Starter choices do not fit in {state} ({shell.StartScroll.ScrollableHeight} DIP overflow).");
+            if (vm.ActiveMode != new AppSettings().PlaybackMode) throw new InvalidOperationException("Unexpected initial mode.");
             if (state == "empty" && shell.HarborPreview.ActualHeight < 110)
                 throw new InvalidOperationException("Missing full-size practice illustration.");
             if (state == "empty-compact")

@@ -4,6 +4,7 @@ namespace BackgroundAutomationStudio.Services;
 
 public static class LocalizationService
 {
+    private static readonly string ProductVersion = typeof(LocalizationService).Assembly.GetName().Version!.ToString(3);
     private static string _language = "en";
     public static string Language => _language;
     public static event EventHandler? LanguageChanged;
@@ -13,7 +14,7 @@ public static class LocalizationService
         ["MenuFile"] = ("File", "Tệp"), ["MenuEdit"] = ("Edit", "Chỉnh sửa"), ["MenuHotkey"] = ("Hotkey", "Phím tắt"), ["MenuSettings"] = ("Settings", "Cài đặt"), ["RunStopShort"] = ("Run/Stop", "Chạy/Dừng"), ["PauseShort"] = ("Pause", "Tạm dừng"),
         ["NewProject"] = ("New project", "Dự án mới"), ["Open"] = ("Open...", "Mở..."), ["Save"] = ("Save", "Lưu"), ["SaveAs"] = ("Save as...", "Lưu thành..."),
         ["EditAction"] = ("Edit action", "Sửa thao tác"), ["DuplicateAction"] = ("Duplicate action", "Nhân bản thao tác"), ["DeleteAction"] = ("Delete action", "Xóa thao tác"), ["CopyAction"] = ("Copy action", "Sao chép thao tác"), ["CutAction"] = ("Cut action", "Cắt thao tác"), ["PasteAction"] = ("Paste action", "Dán thao tác"), ["ToggleSkip"] = ("Skip / enable action", "Bỏ qua / bật thao tác"), ["Undo"] = ("Undo", "Hoàn tác"), ["Redo"] = ("Redo", "Làm lại"), ["MoveUp"] = ("Move up", "Di chuyển lên"), ["MoveDown"] = ("Move down", "Di chuyển xuống"),
-        ["VersionLabel"] = ("Version 3.0.0", "Phiên bản 3.0.0"),
+        ["VersionLabel"] = ($"Version {ProductVersion}", $"Phiên bản {ProductVersion}"),
         ["SteamExample"] = ("Open Steam example", "Mở ví dụ Steam"),
         ["FollowPlayback"] = ("Follow steps", "Theo dõi bước"),
         ["FollowPlaybackHelp"] = ("Keep the current step in view without changing the editing selection.",
