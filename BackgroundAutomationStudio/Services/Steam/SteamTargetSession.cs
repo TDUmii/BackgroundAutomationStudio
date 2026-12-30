@@ -105,6 +105,12 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
     {
         var game = await ResolveSelectionAsync(profile, token);
         var connection = await ConnectAsync(profile, game, mayLaunch, token);
+        return await FinishLaunchAsync(profile, game, connection, onWarmup, token);
+    }
+
+    private async Task<SteamConnection> FinishLaunchAsync(WindowTarget profile, SteamGame game,
+        SteamConnection connection, Action<int>? onWarmup, CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
         if (!connection.LaunchRequested || profile.SteamWarmupSeconds == 0) return connection;
 
@@ -155,13 +161,21 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
     }
 
     // An explicit Open is independent of the project's future Launch on Run preference.
-    internal async Task<SteamConnection> OpenAsync(WindowTarget profile, SteamGame selection, CancellationToken token)
+    internal async Task<SteamConnection> OpenProfileAsync(WindowTarget profile, Action<int>? onWarmup, CancellationToken token)
+    {
+        var game = await ResolveSelectionAsync(profile, token);
+        return await OpenAsync(profile, game, token, onWarmup);
+    }
+
+    internal async Task<SteamConnection> OpenAsync(WindowTarget profile, SteamGame selection, CancellationToken token,
+        Action<int>? onWarmup = null)
     {
         if (profile.SteamAppId != selection.AppId || !MatchesName(profile, selection)) throw Changed();
         token.ThrowIfCancellationRequested();
         selection.RequireUniqueInstallation();
         var result = await steam.LaunchOrAttachSelectedAsync(selection, TimeSpan.FromMinutes(2), token);
-        return VerifiedConnection(profile, selection, result, token);
+        var connection = VerifiedConnection(profile, selection, result, token);
+        return await FinishLaunchAsync(profile, selection, connection, onWarmup, token);
     }
 
     private SteamConnection VerifiedConnection(WindowTarget saved, SteamGame game, SteamAttachResult result, CancellationToken token)

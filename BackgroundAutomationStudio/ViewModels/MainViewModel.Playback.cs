@@ -273,7 +273,9 @@ public sealed partial class MainViewModel
 
     internal async Task StopBeforeCloseAsync()
     {
+        var connecting = _steamCompletion;
         _pickCancellation?.Cancel();
+        if (connecting != null) await connecting.Task;
         if (IsRecording) StopRecording();
         var completion = _playCompletion;
         if (completion == null) return;

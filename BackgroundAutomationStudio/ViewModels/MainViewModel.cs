@@ -73,6 +73,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SaveAsCommand = new AsyncRelayCommand(_ => SaveAsync(true), _ => IsIdle);
         SelectWindowCommand = new AsyncRelayCommand(_ => SelectWindowAsync(), _ => CanChooseTarget);
         SteamCommand = new RelayCommand(_ => SelectSteam(), _ => CanChooseTarget);
+        ConnectSteamCommand = new AsyncRelayCommand(_ => ConnectSteamAsync(), _ => CanConnectSteam);
+        CancelSteamConnectCommand = new RelayCommand(_ => CancelSteamConnection(), _ => IsConnectingSteam);
         StartRecordCommand = new RelayCommand(_ => StartRecording(), _ => CanRecord);
         StopRecordCommand = new RelayCommand(_ => StopRecording(), _ => IsRecording);
         CancelRecordCommand = new RelayCommand(_ => CancelRecording(), _ => IsRecording);
@@ -636,9 +638,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsIdle));
         OnPropertyChanged(nameof(CanEditWorkflow));
         OnPropertyChanged(nameof(CanChooseTarget));
+        OnPropertyChanged(nameof(ShowSteamConnect));
+        OnPropertyChanged(nameof(CanConnectSteam));
+        OnPropertyChanged(nameof(IsConnectingSteam));
         OnPropertyChanged(nameof(CanChangeGameLock));
         OnPropertyChanged(nameof(CanRecord));
         OnPropertyChanged(nameof(CanPlay));
-        foreach (var command in new ICommand[] { PracticeCommand, OpenGameExampleCommand, UseGameModeCommand, SteamCommand, CheckCommand, RunStepCommand, RunFromCommand, ExportReportCommand, ClearLogCommand, RestoreScriptCommand, SampleCommand, NewCommand, OpenCommand, SaveCommand, SaveAsCommand, SelectWindowCommand, StartRecordCommand, StopRecordCommand, CancelRecordCommand, RunCommand, PauseCommand, StopRunCommand, EditCommand, DeleteCommand, ClearAllCommand, UndoCommand, RedoCommand, DuplicateCommand, CopyCommand, CutCommand, PasteCommand, ToggleEnabledCommand, MoveUpCommand, MoveDownCommand, InsertAboveCommand, InsertBelowCommand, AddActionCommand, ManageFunctionsCommand, NewFunctionCommand, SaveFunctionCommand, DeleteFunctionCommand, CloseFunctionPanelCommand }) if (command is RelayCommand relay) relay.RaiseCanExecuteChanged(); else if (command is AsyncRelayCommand asyncRelay) asyncRelay.RaiseCanExecuteChanged(); }
+        foreach (var command in new ICommand[] { PracticeCommand, OpenGameExampleCommand, UseGameModeCommand, SteamCommand, ConnectSteamCommand, CancelSteamConnectCommand, CheckCommand, RunStepCommand, RunFromCommand, ExportReportCommand, ClearLogCommand, RestoreScriptCommand, SampleCommand, NewCommand, OpenCommand, SaveCommand, SaveAsCommand, SelectWindowCommand, StartRecordCommand, StopRecordCommand, CancelRecordCommand, RunCommand, PauseCommand, StopRunCommand, EditCommand, DeleteCommand, ClearAllCommand, UndoCommand, RedoCommand, DuplicateCommand, CopyCommand, CutCommand, PasteCommand, ToggleEnabledCommand, MoveUpCommand, MoveDownCommand, InsertAboveCommand, InsertBelowCommand, AddActionCommand, ManageFunctionsCommand, NewFunctionCommand, SaveFunctionCommand, DeleteFunctionCommand, CloseFunctionPanelCommand }) if (command is RelayCommand relay) relay.RaiseCanExecuteChanged(); else if (command is AsyncRelayCommand asyncRelay) asyncRelay.RaiseCanExecuteChanged(); }
     public void Dispose() { _pickCancellation?.Cancel(); StopRun(); EndPractice(); _recordTimer.Stop(); _coordinateOverlay.Dispose(); _recorder.Dispose(); _runner.Stop(); if (_runner is IDisposable disposable) disposable.Dispose(); _windowPicker.Dispose(); }
 }

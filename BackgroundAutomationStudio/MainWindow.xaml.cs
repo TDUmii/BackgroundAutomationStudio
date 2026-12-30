@@ -509,6 +509,12 @@ public partial class MainWindow : Window
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (DataContext is not MainViewModel vm) return;
+        if (e.Key == Key.Escape && vm.IsConnectingSteam)
+        {
+            vm.CancelSteamConnectCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape && vm.IsFunctionPanelOpen)
         {
             vm.CloseFunctionPanelCommand.Execute(null);

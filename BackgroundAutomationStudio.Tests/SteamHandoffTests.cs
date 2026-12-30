@@ -17,13 +17,18 @@ public sealed class SteamHandoffTests
         ReferenceClientWidth = width, ReferenceClientHeight = height
     };
 
-    [Fact]
-    public async Task PostLaunchGapReacquiresTheGameWithoutLaunchingTwice()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PostLaunchGapReacquiresTheGameWithoutLaunchingTwice(bool explicitOpen)
     {
         var steam = new Catalog { Gap = true };
         var profile = Profile();
-        var connected = await new SteamTargetSession(steam)
-            .ConnectForPlaybackAsync(profile, true, null, default).WaitAsync(TimeSpan.FromSeconds(8));
+        var session = new SteamTargetSession(steam);
+        var progress = new List<int>();
+        var connected = await (explicitOpen ? session.OpenAsync(profile, Game, default, progress.Add) :
+            session.ConnectForPlaybackAsync(profile, true, progress.Add, default)).WaitAsync(TimeSpan.FromSeconds(8));
+        Assert.Equal([1], progress);
         Assert.True(connected.LaunchRequested);
         Assert.Equal((1, 2), (steam.Launches, steam.Attaches));
         Assert.Equal((99L, 552, 1280, 720), (connected.Target.LastKnownHwnd, connected.Target.ProcessId,

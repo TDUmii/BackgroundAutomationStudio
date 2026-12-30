@@ -46,14 +46,15 @@ public sealed class SteamProfileCompatibilityTests
         var same = Game with { InstallDirectory = @"d:\fixture\games\.\Orbital\" };
         var steam = new Catalog { Launch = () => Task.FromResult(new SteamAttachResult(same, Window(), true)) };
         var session = new SteamTargetSession(steam);
-        var saved = SteamTargetSession.Select(Game, null, false, 7);
+        var saved = SteamTargetSession.Select(Game, null, false, 1);
         var opened = await session.OpenAsync(saved, Game, default);
         Assert.True(opened.LaunchRequested);
         Assert.False(opened.Target.LaunchOnRun);
-        Assert.Equal(7, opened.Target.SteamWarmupSeconds);
+        Assert.Equal(1, opened.Target.SteamWarmupSeconds);
+        Assert.Equal(1, steam.Attaches); // Fresh launch was verified again after startup.
         var reused = await session.ConnectAsync(opened.Target, true, default);
         Assert.False(reused.LaunchRequested);
-        Assert.Equal((1, 1), (steam.Launches, steam.Attaches));
+        Assert.Equal((1, 2), (steam.Launches, steam.Attaches));
     }
 
     [Theory]

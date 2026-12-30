@@ -18,7 +18,14 @@ public sealed partial class MainViewModel
     private CancellationTokenSource? _pickCancellation;
     private bool _steamConnected;
 
+    private TaskCompletionSource? _steamCompletion;
     public ICommand SteamCommand { get; }
+    public ICommand ConnectSteamCommand { get; }
+    public ICommand CancelSteamConnectCommand { get; }
+    public bool IsConnectingSteam => _steamCompletion != null;
+    public bool ShowSteamConnect => CanConnect && IsSteamTarget;
+    public bool CanConnectSteam => ShowSteamConnect && IsIdle &&
+        (Project.GameLock == null || Project.GameLock.AppId == Project.Target!.SteamAppId);
     public bool IsSteamTarget => Project.Target?.IsSteam == true;
     public bool HasReferenceSize => Project.Target?.HasReferenceSize == true;
     public bool CanRecord => !IsPreview && CanUseTarget && GameModeMatches && CanEditWorkflow && _stopAvailable && ScheduleError.Length == 0 && HasTarget && (!IsSteamTarget || _steamConnected);
@@ -141,6 +148,56 @@ public sealed partial class MainViewModel
         if (leavingPractice) NotifyPractice();
         if (markModified) MarkModified();
         NotifyTarget();
+    }
+
+    private void CancelSteamConnection()
+    {
+        if (IsConnectingSteam) _pickCancellation?.Cancel();
+    }
+
+    // An explicit Open can connect a zero-step or locked project without starting
+    // playback, changing its input mode, or enabling automatic launches on later runs.
+    internal async Task ConnectSteamAsync()
+    {
+        if (!CanConnectSteam || Project.Target is not { IsSteam: true } profile) return;
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var pending = new CancellationTokenSource();
+        _pickCancellation = pending;
+        _steamCompletion = completion;
+        IsPicking = true;
+        StatusText = L("Waiting for the game window. Stopping the wait leaves the game open.",
+            "Đang chờ cửa sổ game. Dừng chờ sẽ giữ game đang mở.");
+        try
+        {
+            var connection = await _session.OpenProfileAsync(profile,
+                seconds => StatusText = L($"Waiting for game startup - {seconds} s",
+                    $"Đợi game khởi động - {seconds} giây"), pending.Token);
+            pending.Token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(Project.Target, profile)) return;
+            var target = connection.Target;
+            SetTarget(target, markModified: !profile.HasReferenceSize && target.HasReferenceSize);
+            StatusText = !GameModeMatches ? GameModeMismatchHint :
+                _stopAvailable && ScheduleError.Length == 0 && ScriptErrors.Length == 0 ? L("Connected. Press Record to start a new recording.", "Đã kết nối. Nhấn Ghi để bắt đầu ghi thao tác.")
+                : L("Connected to ", "Đã kết nối với ") + TargetName;
+        }
+        catch (Exception) when (pending.IsCancellationRequested)
+        {
+            StatusText = L("Stopped waiting. An open game stays open.", "Đã dừng chờ. Game đã mở vẫn chạy.");
+        }
+        catch (Exception error)
+        {
+            _steamConnected = false;
+            NotifyTarget();
+            StatusText = L("Could not connect to the game.", "Không kết nối được với game.");
+            _dialogs.Error(LocalizationService.Get("SteamLibrary"), error.Message);
+        }
+        finally
+        {
+            _steamCompletion = null;
+            _pickCancellation = null;
+            IsPicking = false;
+            completion.TrySetResult();
+        }
     }
 
     private void SelectSteam()

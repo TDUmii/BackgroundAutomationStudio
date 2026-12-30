@@ -181,7 +181,9 @@ public partial class SteamLibraryWindow : Window
             "Đang chờ cửa sổ game. Hãy kiểm tra thông báo Steam. Dừng chờ sẽ giữ game đang mở."));
         try
         {
-            var result = await new SteamTargetSession(_steam).OpenAsync(profile, selected, pending.Token);
+            var result = await new SteamTargetSession(_steam).OpenAsync(profile, selected, pending.Token,
+                seconds => { if (!_closed) Message(L($"Waiting for game startup - {seconds} s",
+                    $"Đợi game khởi động - {seconds} giây")); });
             pending.Token.ThrowIfCancellationRequested();
             Result = result.Target;
             DialogResult = true;
@@ -193,8 +195,8 @@ public partial class SteamLibraryWindow : Window
         catch (Exception error)
         {
             if (!_closed) Message(error is TimeoutException
-                ? L("No game window appeared. Check the Steam sign-in or launcher, then try again.",
-                    "Chưa thấy cửa sổ game. Hãy kiểm tra đăng nhập Steam hoặc trình khởi chạy rồi thử lại.")
+                ? L("Game window not ready. Check Steam and the launcher, or increase the startup delay.",
+                    "Cửa sổ game chưa sẵn sàng. Kiểm tra Steam và trình khởi chạy hoặc tăng thời gian chờ.")
                 : error.Message, true);
         }
         finally { End(); }
@@ -220,7 +222,8 @@ public partial class SteamLibraryWindow : Window
         var idle = _pending == null;
         Search.IsEnabled = Reload.IsEnabled = Titles.IsEnabled = Options.IsEnabled = idle;
         Link.IsEnabled = Open.IsEnabled = idle && Titles.SelectedItem is SteamGame { InstallationConflict: false };
-        Warmup.IsEnabled = LaunchOnRun.IsChecked == true;
+        // Explicit Open also uses this delay, even if future runs must not start the game.
+        Warmup.IsEnabled = idle;
         Cancel.Content = LocalizationService.Get(idle ? "Cancel" : "CancelWait");
     }
 

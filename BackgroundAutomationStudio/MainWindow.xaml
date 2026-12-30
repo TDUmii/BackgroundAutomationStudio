@@ -115,6 +115,25 @@
                                     TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                                 <TextBlock Text="{Binding TargetDetail}" Margin="0,2,0,0" Foreground="{StaticResource TextSecondary}"
                                     ToolTip="{Binding TargetDetail}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                <Grid Margin="0,9,0,0" Visibility="{Binding ShowSteamConnect, Converter={StaticResource BoolToVisibility}}">
+                                    <Button x:Name="ConnectSteamButton" Command="{Binding ConnectSteamCommand}"
+                                        Content="{DynamicResource SteamOpen}" AutomationProperties.Name="{DynamicResource SteamOpen}"
+                                        ToolTip="{DynamicResource ConnectSteamHelp}" Padding="8,5" MinHeight="30">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsConnectingSteam}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button x:Name="CancelSteamConnectButton" Command="{Binding CancelSteamConnectCommand}"
+                                        Visibility="{Binding IsConnectingSteam, Converter={StaticResource BoolToVisibility}}"
+                                        Content="{DynamicResource CancelWait}" AutomationProperties.Name="{DynamicResource CancelWait}"
+                                        ToolTip="{DynamicResource CancelSteamHelp}" Padding="8,5" MinHeight="30"/>
+                                </Grid>
                                 <CheckBox Content="{DynamicResource LaunchOnRun}" Margin="0,10,0,0" IsChecked="{Binding LaunchOnRun}"
                                     IsEnabled="{Binding IsIdle}" Visibility="{Binding IsSteamTarget, Converter={StaticResource BoolToVisibility}}"/>
                                 <DockPanel Margin="0,9,0,0" Visibility="{Binding HasReferenceSize, Converter={StaticResource BoolToVisibility}}">
