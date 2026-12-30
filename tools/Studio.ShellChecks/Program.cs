@@ -85,9 +85,10 @@ internal static class Program
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(abort);
                 var curve = options.Curve && !cleanOnly;
                 var find = options.Find && !cleanOnly;
-                limit.CancelAfter(TimeSpan.FromSeconds((curve ? 180 : 100) + (find ? 100 : 0)));
+                var chooser = options.Chooser && !cleanOnly;
+                limit.CancelAfter(TimeSpan.FromSeconds((curve ? 180 : 100) + (find ? 100 : 0) + (chooser ? 80 : 0)));
                 // UIA is synchronous. Bound even a stalled provider from outside its worker thread.
-                var worker = Task.Run(() => new Scenario(child, project, language, limit.Token).Run(cleanOnly, curve, find), limit.Token);
+                var worker = Task.Run(() => new Scenario(child, project, language, limit.Token).Run(cleanOnly, curve, find, chooser), limit.Token);
                 try { await worker.WaitAsync(limit.Token); }
                 catch (OperationCanceledException) when (!abort.IsCancellationRequested)
                 {

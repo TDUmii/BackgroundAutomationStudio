@@ -30,7 +30,10 @@ internal static class SelfTests
         Require(Options.Parse([]) == null && Options.Parse(["--headless"]) == null && Options.Parse(["--self-test"]) == null,
             "default mode stays offline");
         var live = Options.Parse(["--live", "--exe", exe, "--sha256", hash])!;
-        Require(!live.InspectOnly && !live.Curve && !live.Find && live.Hash == hash.ToUpperInvariant() && live.Languages.SequenceEqual(["en", "vi"]), "live contract");
+        Require(!live.InspectOnly && !live.Curve && !live.Find && !live.Chooser && live.Hash == hash.ToUpperInvariant() && live.Languages.SequenceEqual(["en", "vi"]), "live contract");
+        Require(Options.Parse(["--live", "--chooser", "--exe", exe, "--sha256", hash]) is { Chooser: true, Find: false, Curve: false } &&
+            Options.Parse(["--live", "--curve", "--chooser", "--exe", exe, "--sha256", hash, "--find"]) is { Chooser: true, Find: true, Curve: true },
+            "chooser opt-in is independent");
         Require(Options.Parse(["--live", "--find", "--exe", exe, "--sha256", hash]) is { Find: true, Curve: false } &&
             Options.Parse(["--live", "--curve", "--exe", exe, "--sha256", hash, "--find"]) is { Find: true, Curve: true } &&
             Options.Parse(["--live", "--find", "--curve", "--exe", exe, "--sha256", hash]) is { Find: true, Curve: true },
@@ -54,6 +57,8 @@ internal static class SelfTests
             ["--find", "--exe", exe, "--sha256", hash], ["--headless", "--find"], ["--live", "--find"],
             ["--inspect", "--exe", exe, "--sha256", hash, "--find"],
             ["--live", "--find", "--exe", exe, "--sha256", hash, "--find"],
+            ["--inspect", "--chooser", "--exe", exe, "--sha256", hash],
+            ["--headless", "--chooser"], ["--live", "--chooser", "--chooser", "--exe", exe, "--sha256", hash],
             ["--headless", "--live"], ["--self-test", "--exe", exe], ["--live", "--exe", @"D:\game.exe", "--sha256", hash]
         }) Reject<ArgumentException>(() => Options.Parse(args), "invalid or ambiguous launch arguments");
 
@@ -98,6 +103,17 @@ internal static class SelfTests
                 !Scope.Owns(71, 71, 71, "") && !Scope.Owns(0, 0, 0, "StudioPreview"), "no stale HWND, peer or zero PID");
         foreach (var id in new[] { "RunButton", "SelectWindowButton", "RecordButton", "SteamButton", "SaveButton", "PinButton", "AddActionButton", "Unknown" })
             Require(!Enum.GetValues<Operation>().Any(op => Scope.Allows(op, id, true) || Scope.Allows(op, id, false)), "deny " + id);
+        foreach (var id in new[] { "ActionSearchField", "AddActionButton", "DismissActionPicker", "ClearActionSearch", "ResetActionFilter", "LanguageButton" })
+        {
+            var expected = id == "ActionSearchField" ? Operation.Edit : Operation.Invoke;
+            foreach (var op in Enum.GetValues<Operation>())
+                Require(Scope.Allows(op, id, false, chooser: true) == (op == expected) &&
+                    !Scope.Allows(op, id, false, true, true) && !Scope.Allows(op, id, true, chooser: true) &&
+                    !Scope.AllowsEditor(op, id, false, true), "chooser rejects other scopes " + id);
+        }
+        foreach (var id in new[] { "Choice_KeyHold", "Choice_Click", "Choice_WaitForColor", "ActionMatchCount", "RunButton", "SteamButton",
+                     "RecordButton", "SaveButton", "SetupFixButton", "PracticeButton", "SelectWindowButton" })
+            Require(!Enum.GetValues<Operation>().Any(op => Scope.Allows(op, id, false, chooser: true)), "chooser cannot use " + id);
         Require(Scope.Allows(Operation.Invoke, "CloseButton", true) && !Scope.Allows(Operation.Invoke, "CloseButton", false),
             "close only before editing");
         Require(Scope.Allows(Operation.Edit, "ScriptBox", false) && !Scope.Allows(Operation.Invoke, "ScriptBox", false),

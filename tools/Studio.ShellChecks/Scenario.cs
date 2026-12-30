@@ -45,9 +45,9 @@ internal sealed partial class Scenario(Process child, string project, string lan
     private string L(string en, string vi) => language == "vi" ? vi : en;
     private void Pass(string message) => Console.WriteLine($"PASS {language} {message}");
 
-    internal void Run(bool cleanOnly, bool curve, bool find)
+    internal void Run(bool cleanOnly, bool curve, bool find, bool chooser)
     {
-        var ui = new PreviewUi(child, project, cleanOnly, token, curve, find);
+        var ui = new PreviewUi(child, project, cleanOnly, token, curve, find, chooser);
         ui.ExpectName("HotkeyButton", L("Preview only", "Đang xem trước"));
         ui.ExpectName("ProjectTitleText", project);
         ui.ExpectName("TargetNameText", Fixture.Title);
@@ -83,6 +83,8 @@ internal sealed partial class Scenario(Process child, string project, string lan
             Layout("restored");
         }
         else Console.WriteLine($"NOTE {language} already at compact size, no smaller viewport tested");
+
+        if (chooser) CheckChooser(ui);
 
         ui.Invoke("BlocksButton");
         ui.ExpectName("BlocksButton", L("Hide blocks", "Ẩn bảng khối"));

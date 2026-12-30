@@ -9,10 +9,10 @@ using Microsoft.NET.HostModel.AppHost;
 
 namespace Studio.ShellChecks;
 
-internal sealed record Options(string Exe, string Hash, string Language, bool InspectOnly, bool Curve, bool Find)
+internal sealed record Options(string Exe, string Hash, string Language, bool InspectOnly, bool Curve, bool Find, bool Chooser)
 {
     internal const string Usage =
-        "Studio.ShellChecks [--self-test | --headless]  OR  (--inspect | --live [--curve] [--find]) --exe <absolute exe path> --sha256 <trusted digest> [--language both|vi|en]";
+        "Studio.ShellChecks [--self-test | --headless]  OR  (--inspect | --live [--curve] [--find] [--chooser]) --exe <absolute exe path> --sha256 <trusted digest> [--language both|vi|en]";
     internal const string AppName = "BackgroundAutomationStudio";
     internal IEnumerable<string> Languages => Language == "both" ? ["en", "vi"] : [Language];
 
@@ -22,9 +22,11 @@ internal sealed record Options(string Exe, string Hash, string Language, bool In
         if (args[0] is not ("--live" or "--inspect")) throw new ArgumentException(Usage);
         var curve = false;
         var find = false;
+        var chooser = false;
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 1; i < args.Length; i++)
         {
+            if (args[i] == "--chooser" && args[0] == "--live" && !chooser) { chooser = true; continue; }
             if (args[i] == "--curve" && args[0] == "--live" && !curve) { curve = true; continue; }
             if (args[i] == "--find" && args[0] == "--live" && !find) { find = true; continue; }
             if (i + 1 >= args.Length || args[i] is not ("--exe" or "--sha256" or "--language") ||
@@ -41,7 +43,7 @@ internal sealed record Options(string Exe, string Hash, string Language, bool In
         exe = Paths.LocalPath(exe);
         if (!Path.GetFileName(exe).Equals(AppName + ".exe", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Expected the packaged BackgroundAutomationStudio.exe.");
-        return new(exe, hash.ToUpperInvariant(), language, args[0] == "--inspect", curve, find);
+        return new(exe, hash.ToUpperInvariant(), language, args[0] == "--inspect", curve, find, chooser);
     }
 
     internal static bool IsStudio(string? product, string? original, int major) =>

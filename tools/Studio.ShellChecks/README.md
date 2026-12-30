@@ -19,6 +19,8 @@ Offline assertions also cover the curve editor's opt-in flag, owner and provider
 
 The offline Find checks validate flag combinations, command permissions, one-based selection, exact result counts and the temporary Vietnamese note used in the live pass.
 
+Use `--chooser` with `--live` to check the language switch and action catalog in a temporary preview. This opt-in permits opening and dismissing the list, editing its search field and clearing its filters. It checks an unaccented Vietnamese query, a script keyword, no-match recovery, the original step count, script and clean undo history. It never invokes a search result. Language changes in preview do not persist to the user's settings.
+
 ## Inspect a release without starting it
 
 Copy the 64-digit SHA-256 **of the extracted executable** from a trusted build record. A ZIP digest covers a different file. Use an absolute path on a fixed local drive without directory links.

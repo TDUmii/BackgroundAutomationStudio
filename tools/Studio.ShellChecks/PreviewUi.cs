@@ -13,7 +13,7 @@ internal static class Scope
     internal static bool Owns(int launched, int native, int provider, string automationId) =>
         launched > 0 && native == launched && provider == launched && automationId == "StudioPreview";
 
-    internal static bool Allows(Operation operation, string id, bool cleanOnly, bool curve = false, bool find = false) => (operation, id) switch
+    internal static bool Allows(Operation operation, string id, bool cleanOnly, bool curve = false, bool find = false, bool chooser = false) => (operation, id) switch
     {
         (Operation.Invoke, "CloseButton") => cleanOnly,
         (Operation.Invoke, "CheckButton" or "UndoButton" or "RedoButton" or "BlocksButton" or "RestoreScriptButton") => !cleanOnly,
@@ -21,6 +21,9 @@ internal static class Scope
         (Operation.Edit, "ScriptBox" or "ScheduleField") => !cleanOnly,
         (Operation.Edit, "FindBox") or (Operation.Invoke, "FindButton" or "FindNextButton" or "FindPreviousButton" or "CloseFindButton")
             => find && !cleanOnly,
+        (Operation.Edit, "ActionSearchField") or
+            (Operation.Invoke, "AddActionButton" or "DismissActionPicker" or "ClearActionSearch" or "ResetActionFilter" or "LanguageButton")
+            => chooser && !cleanOnly,
         (Operation.SelectStep, "WorkflowList") or (Operation.Invoke, "EditStepButton") => curve && !cleanOnly,
         _ => false
     };
@@ -51,18 +54,20 @@ internal sealed partial class PreviewUi
     private readonly bool _cleanOnly;
     private readonly bool _curve;
     private readonly bool _find;
+    private readonly bool _chooser;
     private readonly string _project;
     private readonly IntPtr _hwnd;
     private readonly AutomationElement _root;
     private readonly PropertyCondition _owned;
 
-    internal PreviewUi(Process child, string project, bool cleanOnly, CancellationToken token, bool curve, bool find)
+    internal PreviewUi(Process child, string project, bool cleanOnly, CancellationToken token, bool curve, bool find, bool chooser)
     {
         _child = child;
         _project = project;
         _cleanOnly = cleanOnly;
         _curve = curve;
         _find = find;
+        _chooser = chooser;
         _token = token;
         _owned = new PropertyCondition(AutomationElement.ProcessIdProperty, child.Id);
         var wait = Stopwatch.StartNew();
@@ -192,7 +197,7 @@ internal sealed partial class PreviewUi
 
     private T GetCommand<T>(Operation operation, string id, ControlType type, AutomationPattern pattern) where T : class
     {
-        if (!Scope.Allows(operation, id, _cleanOnly, _curve, _find)) throw new InvalidOperationException($"Blocked {operation} on {id}.");
+        if (!Scope.Allows(operation, id, _cleanOnly, _curve, _find, _chooser)) throw new InvalidOperationException($"Blocked {operation} on {id}.");
         GuardDocument();
         var element = Require(id);
         var info = element.Current;
