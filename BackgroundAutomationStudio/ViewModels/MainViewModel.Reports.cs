@@ -1,12 +1,31 @@
 using System.IO;
 using System.Windows.Input;
 using BackgroundAutomationStudio.Services;
+using BackgroundAutomationStudio.Models;
 
 namespace BackgroundAutomationStudio.ViewModels;
 
 public sealed partial class MainViewModel
 {
     private RunReportRecorder? _lastReport;
+    private AutomationAction? _failedRow;
+    public bool HasFailedRow => _failedRow != null;
+
+    // A row number from an older revision can point at a different action after editing.
+    // Keep only the exact row, and invalidate this shortcut on the first document change.
+    private void ClearFailedRow()
+    {
+        if (_failedRow == null) return;
+        _failedRow = null;
+        OnPropertyChanged(nameof(HasFailedRow));
+    }
+
+    internal AutomationAction? SelectFailedRow()
+    {
+        if (!IsIdle || _failedRow is not { } row || !Actions.Contains(row)) return null;
+        SelectedAction = row;
+        return row;
+    }
     public ICommand ExportReportCommand { get; }
     public bool HasReport => _lastReport?.IsFinished == true;
     internal string? LastReportJson => _lastReport?.ToJson();
@@ -42,7 +61,13 @@ public sealed partial class MainViewModel
                 : L($"{run.Started:N0} steps started", $"Đã bắt đầu {run.Started:N0} bước");
             var detail = L($"{rows}   ·   {run.Submitted:N0} input steps sent   ·   {run.Matched:N0} visual checks passed",
                 $"{rows}   ·   Đã gửi {run.Submitted:N0} bước   ·   Đạt {run.Matched:N0} điều kiện hình ảnh");
-            if (run.SourceRow is { } line) detail += L($"   ·   Row {line}", $"   ·   Dòng {line}");
+            if (run.SourceRow is { } line)
+            {
+                var location = L($"Row {line}", $"Dòng {line}");
+                if (run.ExpandedStep is { } step && step != line)
+                    location += L($" (playback step {step})", $" (bước chạy {step})");
+                detail = location + "   ·   " + detail;
+            }
             if (run.PartialInput) detail += L(". Some input may have been sent before stopping.",
                 ". Một phần thao tác có thể đã gửi trước khi dừng.");
             if (run.Omitted > 0) detail += L($" Export contains the last {RunReportRecorder.Capacity} steps.",
@@ -54,6 +79,12 @@ public sealed partial class MainViewModel
     private void SetLastReport(RunReportRecorder? report)
     {
         _lastReport = report;
+        ClearFailedRow();
+        if (LastRunFailed && report?.Totals.SourceRow is int line && line > 0 && line <= Actions.Count)
+        {
+            _failedRow = Actions[line - 1];
+            OnPropertyChanged(nameof(HasFailedRow));
+        }
         OnPropertyChanged(nameof(HasReport));
         RefreshReportText();
     }

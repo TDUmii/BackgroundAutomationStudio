@@ -612,6 +612,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_syncingScript) return;
         _editRevision++;
+        ClearFailedRow();
         IsModified = true;
     }
 

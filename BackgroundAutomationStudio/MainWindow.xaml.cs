@@ -40,9 +40,12 @@ public partial class MainWindow : Window
             AutomationProperties.SetAutomationId(this, "StudioPreview");
         }
         viewModel.FindResultSelected += ViewModel_FindResultSelected;
+        viewModel.PropertyChanged += PlaybackViewChanged;
         Closed += (_, _) =>
         {
             viewModel.FindResultSelected -= ViewModel_FindResultSelected;
+            viewModel.PropertyChanged -= PlaybackViewChanged;
+            _followTimer?.Stop();
             viewModel.ClearFind();
         };
         FunctionPanel.IsVisibleChanged += FunctionPanel_IsVisibleChanged;
@@ -80,6 +83,54 @@ public partial class MainWindow : Window
         !OwnedWindows.Cast<Window>().Any(window => window.IsVisible && window.ShowActivated);
 
     private void ViewLog_Click(object sender, RoutedEventArgs e) => LogTab.IsSelected = true;
+
+    // Only repaint the latest row. The runner and its timing never wait for scrolling.
+    private System.Windows.Threading.DispatcherTimer? _followTimer;
+
+    private void PlaybackViewChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is not MainViewModel vm) return;
+        if (e.PropertyName == nameof(MainViewModel.IsRunning) && !vm.IsRunning)
+        {
+            _followTimer?.Stop();
+            if (vm.HasFailedRow && vm.SelectedAction != null && VisualTab.IsSelected)
+                WorkflowList.ScrollIntoView(vm.SelectedAction);
+        }
+        if (e.PropertyName == nameof(MainViewModel.ActiveWorkflowRow) && vm.ActiveWorkflowRow != null &&
+            VisualTab.IsSelected && FollowPlayback.IsChecked == true)
+        {
+            if (_followTimer == null)
+            {
+                _followTimer = new System.Windows.Threading.DispatcherTimer(
+                    System.Windows.Threading.DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(110) };
+                _followTimer.Tick += (_, _) =>
+                {
+                    _followTimer.Stop();
+                    FollowActiveRow();
+                };
+            }
+            if (!_followTimer.IsEnabled) _followTimer.Start();
+        }
+    }
+
+    private void FollowActiveRow()
+    {
+        if (VisualTab?.IsSelected == true && FollowPlayback?.IsChecked == true &&
+            DataContext is MainViewModel { IsRunning: true, ActiveWorkflowRow: { } row })
+            WorkflowList.ScrollIntoView(row);
+    }
+
+    private void FollowPlayback_Checked(object sender, RoutedEventArgs e) => FollowActiveRow();
+
+    private void JumpToIssue_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || vm.SelectFailedRow() is not { } row) return;
+        VisualTab.IsSelected = true;
+        WorkflowList.ScrollIntoView(row);
+        if (!IsActive) return;
+        WorkflowList.UpdateLayout();
+        if (WorkflowList.ItemContainerGenerator.ContainerFromItem(row) is ListBoxItem item) item.Focus();
+    }
 
     private void BuildBlockPalette(MainViewModel viewModel)
     {
@@ -435,7 +486,9 @@ public partial class MainWindow : Window
 
     private void EditorTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ReferenceEquals(e.OriginalSource, EditorTabs) && e.RemovedItems.Contains(VisualTab)) HideFind(false);
+        if (!ReferenceEquals(e.OriginalSource, EditorTabs)) return;
+        if (e.RemovedItems.Contains(VisualTab)) HideFind(false);
+        else if (e.AddedItems.Contains(VisualTab)) FollowActiveRow();
     }
 
     private void HideFind(bool returnFocus)

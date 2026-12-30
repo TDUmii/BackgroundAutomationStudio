@@ -33,6 +33,18 @@ public sealed partial class MainViewModel
     public bool CanPlay => !IsPreview && CanUseTarget && GameModeMatches && CanEditWorkflow && ScheduleError.Length == 0 && _stopAvailable && HasTarget && Actions.Count != 0;
     public string RunSummary { get => _runSummary; private set => SetProperty(ref _runSummary, value); }
     public bool LastRunFailed { get => _lastRunFailed; private set => SetProperty(ref _lastRunFailed, value); }
+    internal AutomationAction? ActiveWorkflowRow => _currentRow;
+    public bool HasPlaybackStep => _currentRow != null && _plan is { Steps.Count: > 0 } && IsRunning;
+    public double PlaybackPosition => _plan is { Steps.Count: > 0 } plan && _currentRow != null
+        ? Math.Clamp((double)_currentStep / plan.Steps.Count, 0, 1) : 0;
+
+    private void NotifyPlaybackPosition()
+    {
+        OnPropertyChanged(nameof(ActiveWorkflowRow));
+        OnPropertyChanged(nameof(HasPlaybackStep));
+        OnPropertyChanged(nameof(PlaybackPosition));
+    }
+
     public string ActiveStepLabel => _currentStep <= 0 ? string.Empty : L($"Step {_currentStep}", $"Bước {_currentStep}");
 
     internal void SetShortcutAvailability(bool runAvailable, bool pauseAvailable, bool recordAvailable)
@@ -186,6 +198,7 @@ public sealed partial class MainViewModel
             if (_currentRow != null) _currentRow.IsCurrent = false;
             _currentRow = null;
             _plan = null;
+            NotifyPlaybackPosition();
             _playCancellation = null;
             _playCompletion = null;
             IsRunning = false;
@@ -239,6 +252,7 @@ public sealed partial class MainViewModel
         _currentStep = step;
         _currentIteration = iteration;
         var current = plan.Steps[step - 1];
+        NotifyPlaybackPosition();
         OnPropertyChanged(nameof(ActiveStepLabel));
         var name = Infrastructure.ActionTypeLocalizationConverter.Translate(current.ActionType);
         RunSummary = L($"Run {_currentIteration} - step {_currentStep}/{plan.Steps.Count} - {name}",

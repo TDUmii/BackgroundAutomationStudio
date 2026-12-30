@@ -42,7 +42,7 @@ internal static class Program
                 foreach (var (state, width, height) in new[]
                     { ("empty", 1280, 820), ("loaded", 1280, 820), ("compact", 940, 600), ("find", 940, 600),
                       ("example", 1280, 820), ("example-compact", 940, 600), ("practice", 1240, 808),
-                      ("script", 1060, 700), ("history", 1120, 720), ("functions", 1120, 720), ("invalid", 1120, 720) })
+                      ("script", 1060, 700), ("history", 1120, 720), ("issue", 940, 600), ("palette", 940, 600), ("functions", 1120, 720), ("invalid", 1120, 720) })
                 {
                     using var picker = new WindowPickerService(windows);
                     using var vm = new MainViewModel(windows, picker, new(windows), new BackgroundAutomationRunner(windows),
@@ -93,6 +93,13 @@ internal static class Program
                         if (vm.ScriptErrors.Length > 0) throw new InvalidOperationException(vm.ScriptErrors);
                     }
                     if (state == "functions") vm.ManageFunctionsCommand.Execute(null);
+                    if (state == "issue")
+                    {
+                        vm.ScriptText += "\nCLICK 1280 360";
+                        vm.CheckCommand.Execute(null);
+                        if (!vm.HasFailedRow || !vm.LastRunFailed)
+                            throw new InvalidOperationException("Failed preflight did not retain an issue location.");
+                    }
                     if (state == "history")
                     {
                         vm.CheckCommand.Execute(null);
@@ -109,8 +116,16 @@ internal static class Program
                             throw new InvalidOperationException("Find bar did not open.");
                     }
                     if (state == "script") shell.ScriptTab.IsSelected = true;
-                    if (state == "history") shell.LogTab.IsSelected = true;
+                    if (state is "history" or "issue") shell.LogTab.IsSelected = true;
+                    if (state == "palette") shell.BlocksButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Render(shell, root, $"{language}-{state}", width, height, log);
+                    if (state == "issue")
+                    {
+                        vm.SelectedAction = null;
+                        shell.JumpToIssueButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        if (!shell.VisualTab.IsSelected || vm.SelectedAction != vm.Actions.Last())
+                            throw new InvalidOperationException("Failed to return from the report to the failed row.");
+                    }
                 }
                 using var actionPicker = new WindowPickerService(windows);
                 var drag = new BackgroundAutomationStudio.Models.DragAction
@@ -130,6 +145,7 @@ internal static class Program
                     PollIntervalMilliseconds = 120, RegionX = 410, RegionY = 170, RegionWidth = 120, RegionHeight = 72,
                     HoldKeys = "RIGHT"
                 }, null, actionPicker, windows), root, $"{language}-hold-color", 578, 900, log);
+                ReviewPlayback(language, root, settings, log);
                 ReviewFrameTools(language, root, log);
                 var steam = new SteamLibraryWindow(new SteamGameService(windows), null);
                 steam.ShowTitles([
@@ -155,6 +171,64 @@ internal static class Program
             return 0;
         }
         finally { bindings.Listeners.Remove(listener); }
+    }
+
+    // Render the real VM halfway through a run. This provider cannot resolve a
+    // native window and the runner only publishes events to the view model.
+    private static void ReviewPlayback(string language, string root, SettingsService settings, List<string> log)
+    {
+        var windows = new PreviewWindows();
+        var runner = new PreviewRun();
+        using var picker = new WindowPickerService(windows);
+        using var vm = new MainViewModel(windows, picker, new(windows), runner,
+            new(), new(), new DialogService(picker, windows), new(windows), settings: settings);
+        vm.SetTarget(new WindowTarget { ProcessName = "Sandbox.exe", WindowTitle = "Sandbox", ReferenceClientWidth = 1280,
+            ReferenceClientHeight = 720, ScaleToClient = true }, markModified: false);
+        vm.ScriptText = "KEY R\nWAIT 200\nWAIT_COLOR #46E6A1 9 240 12000 100 APPEAR 574 120 86 36 HOLD RIGHT\n" +
+            "# DRAG_POINT 500 333 227\nDRAG 150 380 510 310 1200\nWAIT 300\nCLICK 610 322";
+        vm.SelectedAction = vm.Actions[0];
+        var shell = new MainWindow(vm, settings);
+        vm.RunCommand.Execute(null);
+        try
+        {
+            if (!vm.IsRunning || !vm.HasPlaybackStep || vm.ActiveWorkflowRow != vm.Actions[2] ||
+                !vm.Actions[2].IsCurrent || vm.PlaybackPosition != .5 || vm.SelectedAction != vm.Actions[0])
+                throw new InvalidOperationException("Playback row and edit selection are inconsistent.");
+            Render(shell, root, $"{language}-running", 1050, 722, log);
+            if (shell.PlaybackBar.Visibility != Visibility.Visible || shell.PlaybackBar.Value != .5)
+                throw new InvalidOperationException("Live position bar did not update.");
+        }
+        finally { runner.Stop(); }
+    }
+
+    private sealed class PreviewWindows : IWindowManager
+    {
+        public WindowTarget GetTarget(IntPtr handle) => throw new NotSupportedException();
+        public IntPtr Resolve(WindowTarget target) => IntPtr.Zero;
+        public void RestoreLayout(WindowTarget target, IntPtr hwnd) => throw new NotSupportedException();
+        public bool IsLayoutCurrent(WindowTarget target, IntPtr hwnd) => false;
+        public void Activate(IntPtr hwnd) => throw new NotSupportedException();
+        public bool IsPointInsideTarget(IntPtr target, BackgroundAutomationStudio.Native.POINT point) => false;
+    }
+
+    private sealed class PreviewRun : IAutomationRunner
+    {
+        private readonly TaskCompletionSource _end = new();
+        public bool IsRunning { get; private set; }
+        public bool IsPaused => false;
+        public event EventHandler<AutomationAction?>? CurrentActionChanged;
+        public event EventHandler<string>? StatusChanged;
+        public Task RunAsync(WindowTarget target, IReadOnlyList<AutomationAction> actions,
+            PlaybackRunOptions options, CancellationToken cancellationToken = default)
+        {
+            IsRunning = true;
+            foreach (var action in actions.Take(3)) CurrentActionChanged?.Invoke(this, action);
+            StatusChanged?.Invoke(this, LocalizationService.Get("WaitForColor"));
+            return _end.Task;
+        }
+        public void Pause() => throw new NotSupportedException();
+        public void Resume() => throw new NotSupportedException();
+        public void Stop() { IsRunning = false; _end.TrySetResult(); }
     }
 
     private static void ReviewFrameTools(string language, string root, List<string> log)
