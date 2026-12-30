@@ -1,82 +1,204 @@
-<Window x:Class="BackgroundAutomationStudio.Views.SettingsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="{DynamicResource SettingsTitle}" Icon="/BackgroundAutomationStudio;component/Assets/app-icon.ico" Width="740" Height="800" MinWidth="560" MinHeight="520" ResizeMode="CanResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" PreviewMouseWheel="SettingsWindow_PreviewMouseWheel" Background="{StaticResource AppBackground}" Foreground="{StaticResource TextPrimary}">
+<Window x:Class="BackgroundAutomationStudio.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource SettingsTitle}" Icon="/BackgroundAutomationStudio;component/Assets/app-icon.ico"
+        Width="740" Height="724" MinWidth="560" MinHeight="490" ResizeMode="CanResize" WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False" Background="{StaticResource AppBackground}" Foreground="{StaticResource TextPrimary}"
+        UseLayoutRounding="True" FontSize="13" FontFamily="Segoe UI Variable Text, Segoe UI">
     <Window.Resources>
-        <Style x:Key="LanguageChoice" TargetType="RadioButton"><Setter Property="Foreground" Value="{StaticResource TextPrimary}"/><Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="14,10"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton"><Border x:Name="Chrome" Background="{StaticResource PanelRaised}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Chrome" Property="Background" Value="#1D355D"/><Setter TargetName="Chrome" Property="BorderBrush" Value="#5A8FE4"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Chrome" Property="BorderBrush" Value="#9EC0FF"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
-        <Style x:Key="PlaybackChoice" TargetType="RadioButton"><Setter Property="Foreground" Value="{StaticResource TextPrimary}"/><Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="12,8"/><Setter Property="Margin" Value="0,6,0,0"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton"><Border x:Name="Chrome" Background="{StaticResource PanelRaised}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chrome" Property="Background" Value="#292F39"/></Trigger><Trigger Property="IsChecked" Value="True"><Setter TargetName="Chrome" Property="Background" Value="#1D355D"/><Setter TargetName="Chrome" Property="BorderBrush" Value="#5A8FE4"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Chrome" Property="BorderBrush" Value="#9EC0FF"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
-    </Window.Resources>
-    <Grid Margin="0" Background="{StaticResource AppBackground}"><Grid Margin="24">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <StackPanel>
-            <TextBlock Text="{DynamicResource SettingsTitle}" FontSize="24" FontWeight="SemiBold"/>
-            <TextBlock Text="Background Automation Studio" Foreground="{StaticResource TextSecondary}" Margin="0,5,0,0"/>
-        </StackPanel>
-        <Border Grid.Row="1" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,20,0,0">
-            <ScrollViewer x:Name="SettingsScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0"><ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/></ScrollViewer.Resources>
-            <StackPanel>
-                <TextBlock Text="{DynamicResource Language}" FontSize="17" FontWeight="SemiBold"/>
-                <TextBlock Text="English is used by default. Changes apply immediately after saving." Foreground="{StaticResource TextSecondary}" Margin="0,5,0,10" x:Name="LanguageHelp"/>
-                <UniformGrid Columns="2"><RadioButton x:Name="EnglishRadio" Content="English" GroupName="Language" Style="{StaticResource LanguageChoice}" Margin="0,0,5,0" Checked="LanguageChoice_Checked"/><RadioButton x:Name="VietnameseRadio" Content="Tiếng Việt" GroupName="Language" Style="{StaticResource LanguageChoice}" Margin="5,0,0,0" Checked="LanguageChoice_Checked"/></UniformGrid>
-                <Separator Margin="0,18"/>
-                <TextBlock Text="{DynamicResource GlobalHotkeys}" FontSize="17" FontWeight="SemiBold"/>
-                <TextBlock Text="{DynamicResource PressShortcut}" Foreground="{StaticResource TextSecondary}" Margin="0,5,0,10"/>
-                <UniformGrid Columns="3" Margin="-5,0,-5,0">
-                    <StackPanel Margin="5,0">
-                        <TextBlock Text="{DynamicResource RecordHotkey}" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                        <TextBox x:Name="RecordHotkeyBox" IsReadOnly="True" FontFamily="Consolas" FontSize="14"
-                            MinHeight="42" PreviewKeyDown="HotkeyBox_PreviewKeyDown" AutomationProperties.Name="{DynamicResource RecordHotkey}"/>
-                        <TextBlock x:Name="RecordHotkeyError" Foreground="#FFB8BE" Margin="0,7,0,0" Visibility="Collapsed"/>
-                    </StackPanel>
-                    <StackPanel Margin="5,0">
-                        <TextBlock Text="{DynamicResource RunHotkey}" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                        <TextBox x:Name="HotkeyBox" IsReadOnly="True" FontFamily="Consolas" FontSize="14"
-                            MinHeight="42" PreviewKeyDown="HotkeyBox_PreviewKeyDown" AutomationProperties.Name="{DynamicResource RunHotkey}"/>
-                        <TextBlock x:Name="HotkeyError" Foreground="#FFB8BE" Margin="0,7,0,0" Visibility="Collapsed"/>
-                    </StackPanel>
-                    <StackPanel Margin="5,0">
-                        <TextBlock Text="{DynamicResource PauseHotkey}" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                        <TextBox x:Name="PauseHotkeyBox" IsReadOnly="True" FontFamily="Consolas" FontSize="14"
-                            MinHeight="42" PreviewKeyDown="HotkeyBox_PreviewKeyDown" AutomationProperties.Name="{DynamicResource PauseHotkey}"/>
-                        <TextBlock x:Name="PauseHotkeyError" Foreground="#FFB8BE" Margin="0,7,0,0" Visibility="Collapsed"/>
-                    </StackPanel>
-                </UniformGrid>
-                <Separator Margin="0,18"/>
-                <TextBlock Text="{DynamicResource InputMode}" FontSize="17" FontWeight="SemiBold"/>
-                <TextBlock Text="{DynamicResource PlaybackModeHelp}" Foreground="{StaticResource TextSecondary}" Margin="0,5,0,2" TextWrapping="Wrap"/>
-                <RadioButton x:Name="AutomaticRadio" GroupName="PlaybackMode" Style="{StaticResource PlaybackChoice}" AutomationProperties.Name="Automatic playback compatibility">
-                    <StackPanel><TextBlock Text="{DynamicResource AutomaticMode}" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource AutomaticModeHelp}" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap"/></StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="GameForegroundRadio" GroupName="PlaybackMode" Style="{StaticResource PlaybackChoice}" AutomationProperties.Name="Game foreground macro mode">
-                    <StackPanel><TextBlock Text="{DynamicResource GameForegroundMode}" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource GameForegroundModeHelp}" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap"/></StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="GameBackgroundRadio" GroupName="PlaybackMode" Style="{StaticResource PlaybackChoice}" AutomationProperties.Name="Experimental targeted game background mode">
-                    <StackPanel><TextBlock Text="{DynamicResource GameBackgroundMode}" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource GameBackgroundModeHelp}" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap"/></StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="UiAutomationRadio" GroupName="PlaybackMode" Style="{StaticResource PlaybackChoice}" AutomationProperties.Name="Modern controls mode, may take focus">
-                    <StackPanel><TextBlock Text="{DynamicResource UiAutomationMode}" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource UiAutomationModeHelp}" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap"/></StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="Win32Radio" GroupName="PlaybackMode" Style="{StaticResource PlaybackChoice}" AutomationProperties.Name="Classic Win32 messages mode">
-                    <StackPanel><TextBlock Text="{DynamicResource Win32Mode}" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource Win32ModeHelp}" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap"/></StackPanel>
-                </RadioButton>
-                <Border Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,12,0,0">
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/>
+        <Style x:Key="SectionScroll" TargetType="ScrollViewer">
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Padding" Value="0,0,9,0"/>
+            <Setter Property="Margin" Value="0,14,0,0"/>
+            <Setter Property="TextElement.FontWeight" Value="Normal"/>
+        </Style>
+        <Style x:Key="SectionTitle" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="AutomationProperties.HeadingLevel" Value="Level2"/>
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="#B9C4D5"/><Setter Property="LineHeight" Value="19"/>
+        </Style>
+        <Style x:Key="Shortcuts" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="FontFamily" Value="Consolas"/><Setter Property="FontSize" Value="14"/>
+            <Setter Property="MinHeight" Value="39"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="IsReadOnly" Value="True"/><Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="ToolTip" Value="{DynamicResource SettingsShortcutHelp}"/>
+            <EventSetter Event="PreviewKeyDown" Handler="HotkeyBox_PreviewKeyDown"/>
+        </Style>
+        <Style x:Key="FieldError" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="#FFB8BE"/><Setter Property="Visibility" Value="Collapsed"/>
+            <Setter Property="AutomationProperties.LiveSetting" Value="Assertive"/>
+            <Setter Property="Margin" Value="0,6,0,0"/>
+        </Style>
+        <Style x:Key="Choice" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="BorderBrush" Value="#394351"/><Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="12,9"/><Setter Property="Margin" Value="0,6,0,0"/>
+            <Setter Property="MinHeight" Value="40"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template"><Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
                     <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,16,0"><TextBlock x:Name="GamePressDurationLabel" Text="{DynamicResource GamePressDuration}" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource GamePressDurationHelp}" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap"/></StackPanel>
-                        <StackPanel Grid.Column="1"><TextBlock Text="{DynamicResource Milliseconds}" Foreground="{StaticResource TextSecondary}" FontSize="11" Margin="0,0,0,5"/><TextBox x:Name="GamePressDurationBox" FontFamily="Consolas" FontSize="15" MinHeight="42" VerticalContentAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=GamePressDurationLabel}" AutomationProperties.HelpText="{DynamicResource GamePressDurationHelp}"/><TextBlock x:Name="GamePressDurationError" Foreground="#FFB8BE" Margin="0,7,0,0" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive"/></StackPanel>
+                        <Border x:Name="Chrome" Background="{StaticResource PanelRaised}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <Grid Width="16" Height="16" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                    <Ellipse x:Name="Ring" Stroke="#8192A9" StrokeThickness="1.4"/>
+                                    <Ellipse x:Name="Dot" Fill="#B6D5FF" Width="8" Height="8" Visibility="Hidden"/>
+                                </Grid>
+                                <ContentPresenter Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <Border x:Name="FocusRing" BorderThickness="2" CornerRadius="8" IsHitTestVisible="False"/>
                     </Grid>
-                </Border>
-                <CheckBox x:Name="RecordPointerPathBox" Margin="2,14,0,0" VerticalContentAlignment="Top" AutomationProperties.Name="{DynamicResource RecordPointerPath}" AutomationProperties.HelpText="{DynamicResource RecordPointerPathHelp}">
-                    <StackPanel Margin="8,0,0,0"><TextBlock Text="{DynamicResource RecordPointerPath}" FontWeight="SemiBold"/><TextBlock Text="{DynamicResource RecordPointerPathHelp}" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap"/></StackPanel>
-                </CheckBox>
-                <CheckBox x:Name="RecordDragPathBox" Margin="2,14,0,0" VerticalContentAlignment="Top"
-                          AutomationProperties.Name="{DynamicResource RecordDragPath}" AutomationProperties.HelpText="{DynamicResource RecordDragPathHelp}">
-                    <StackPanel Margin="8,0,0,0">
-                        <TextBlock Text="{DynamicResource RecordDragPath}" FontWeight="SemiBold"/>
-                        <TextBlock Text="{DynamicResource RecordDragPathHelp}" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chrome" Property="Background" Value="#29313C"/></Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="#1D355D"/>
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="#5A8FE4"/>
+                            <Setter TargetName="Ring" Property="Stroke" Value="#9EC8FF"/>
+                            <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="BorderBrush" Value="#B2D1FF"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value></Setter>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="22,19,22,20">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TextBlock Text="{DynamicResource SettingsTitle}" FontSize="24" FontWeight="SemiBold" Margin="2,0,0,13"/>
+        <TabControl x:Name="SettingsTabs" Grid.Row="1" AutomationProperties.Name="{DynamicResource SettingsTitle}">
+            <TabItem x:Name="GeneralTab" Header="{DynamicResource GeneralSettings}">
+                <ScrollViewer x:Name="GeneralScroll" Style="{StaticResource SectionScroll}">
+                    <StackPanel Margin="4,0,2,4">
+                        <TextBlock Text="{DynamicResource Language}" Style="{StaticResource SectionTitle}"/>
+                        <UniformGrid Columns="2" Margin="0,4,0,0">
+                            <RadioButton x:Name="EnglishRadio" Content="English" GroupName="Language" Style="{StaticResource Choice}" Margin="0,3,5,0"/>
+                            <RadioButton x:Name="VietnameseRadio" Content="Tiếng Việt" GroupName="Language" Style="{StaticResource Choice}" Margin="5,3,0,0"/>
+                        </UniformGrid>
+                        <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,22,0,17"/>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" x:Name="ShortcutDefaults" Content="{DynamicResource ResetShortcuts}"
+                                    ToolTip="{DynamicResource ResetShortcutHelp}" AutomationProperties.HelpText="{DynamicResource ResetShortcutHelp}"
+                                    MinHeight="32" Padding="11,5" Click="RestoreShortcut_Click"/>
+                            <TextBlock Text="{DynamicResource GlobalHotkeys}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock Text="{DynamicResource PressShortcut}" Style="{StaticResource Hint}" Margin="0,5,0,13"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.07*"/><ColumnDefinition Width="1.35*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="{DynamicResource RecordHotkey}" FontWeight="SemiBold" Margin="0,11,12,10" VerticalAlignment="Top"/>
+                            <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,8">
+                                <TextBox x:Name="RecordHotkeyBox" Style="{StaticResource Shortcuts}" AutomationProperties.Name="{DynamicResource RecordHotkey}"/>
+                                <TextBlock x:Name="RecordHotkeyError" Style="{StaticResource FieldError}"/>
+                            </StackPanel>
+                            <TextBlock Grid.Row="1" Text="{DynamicResource RunHotkey}" FontWeight="SemiBold" Margin="0,11,12,10" VerticalAlignment="Top"/>
+                            <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,8">
+                                <TextBox x:Name="HotkeyBox" Style="{StaticResource Shortcuts}" AutomationProperties.Name="{DynamicResource RunHotkey}"/>
+                                <TextBlock x:Name="HotkeyError" Style="{StaticResource FieldError}"/>
+                            </StackPanel>
+                            <TextBlock Grid.Row="2" Text="{DynamicResource PauseHotkey}" FontWeight="SemiBold" Margin="0,11,12,10" VerticalAlignment="Top"/>
+                            <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,0,8">
+                                <TextBox x:Name="PauseHotkeyBox" Style="{StaticResource Shortcuts}" AutomationProperties.Name="{DynamicResource PauseHotkey}"/>
+                                <TextBlock x:Name="PauseHotkeyError" Style="{StaticResource FieldError}"/>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock x:Name="ShortcutStatus" Margin="0,6,0,0" Foreground="#9DDECB" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
+                        <TextBlock Text="{DynamicResource ShortcutStopInfo}" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
                     </StackPanel>
-                </CheckBox>
-                <TextBlock Text="{DynamicResource Compatibility}" Foreground="{StaticResource TextSecondary}" Margin="0,10,0,0" TextWrapping="Wrap"/>
-            </StackPanel>
-            </ScrollViewer>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem x:Name="InputTab" Header="{DynamicResource InputMode}">
+                <ScrollViewer x:Name="ModesScroll" Style="{StaticResource SectionScroll}">
+                    <StackPanel Margin="4,0,2,4">
+                        <TextBlock Text="{DynamicResource PlaybackModeHelp}" Style="{StaticResource Hint}" Margin="0,0,0,6"/>
+                        <RadioButton x:Name="AutomaticRadio" Style="{StaticResource Choice}" GroupName="PlaybackMode"
+                                     AutomationProperties.Name="{DynamicResource AutomaticMode}" AutomationProperties.HelpText="{DynamicResource AutomaticModeHelp}">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource AutomaticMode}" FontWeight="SemiBold" FontSize="14"/>
+                                <TextBlock Text="{DynamicResource AutomaticModeHelp}" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="GameForegroundRadio" Style="{StaticResource Choice}" GroupName="PlaybackMode"
+                                     AutomationProperties.Name="{DynamicResource GameForegroundMode}" AutomationProperties.HelpText="{DynamicResource GameForegroundModeHelp}">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource GameForegroundMode}" FontWeight="SemiBold" FontSize="14"/>
+                                <TextBlock Text="{DynamicResource GameForegroundModeHelp}" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="GameBackgroundRadio" Style="{StaticResource Choice}" GroupName="PlaybackMode"
+                                     AutomationProperties.Name="{DynamicResource GameBackgroundMode}" AutomationProperties.HelpText="{DynamicResource GameBackgroundModeHelp}">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource GameBackgroundMode}" FontWeight="SemiBold" FontSize="14"/>
+                                <TextBlock Text="{DynamicResource GameBackgroundModeHelp}" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="UiAutomationRadio" Style="{StaticResource Choice}" GroupName="PlaybackMode"
+                                     AutomationProperties.Name="{DynamicResource UiAutomationMode}" AutomationProperties.HelpText="{DynamicResource UiAutomationModeHelp}">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource UiAutomationMode}" FontWeight="SemiBold" FontSize="14"/>
+                                <TextBlock Text="{DynamicResource UiAutomationModeHelp}" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="Win32Radio" Style="{StaticResource Choice}" GroupName="PlaybackMode"
+                                     AutomationProperties.Name="{DynamicResource Win32Mode}" AutomationProperties.HelpText="{DynamicResource Win32ModeHelp}">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource Win32Mode}" FontWeight="SemiBold" FontSize="14"/>
+                                <TextBlock Text="{DynamicResource Win32ModeHelp}" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <TextBlock Text="{DynamicResource Compatibility}" Style="{StaticResource Hint}" Margin="0,13,0,0"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem x:Name="RecordingTab" Header="{DynamicResource RecordingSettings}">
+                <ScrollViewer x:Name="RecordingScroll" Style="{StaticResource SectionScroll}">
+                    <StackPanel Margin="4,0,2,4">
+                        <TextBlock Text="{DynamicResource CaptureSettingsTitle}" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="{DynamicResource CaptureSettingsIntro}" Style="{StaticResource Hint}" Margin="0,6,0,6"/>
+                        <CheckBox x:Name="RecordPointerPathBox" Margin="1,15,0,0" AutomationProperties.Name="{DynamicResource RecordPointerPath}"
+                                  AutomationProperties.HelpText="{DynamicResource RecordPointerPathHelp}">
+                            <StackPanel Margin="7,0,0,0">
+                                <TextBlock Text="{DynamicResource RecordPointerPath}" FontWeight="SemiBold" FontSize="14"/>
+                                <TextBlock Text="{DynamicResource RecordPointerPathHelp}" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <CheckBox x:Name="RecordDragPathBox" Margin="1,15,0,0" AutomationProperties.Name="{DynamicResource RecordDragPath}"
+                                  AutomationProperties.HelpText="{DynamicResource RecordDragPathHelp}">
+                            <StackPanel Margin="7,0,0,0">
+                                <TextBlock Text="{DynamicResource RecordDragPath}" FontWeight="SemiBold" FontSize="14"/>
+                                <TextBlock Text="{DynamicResource RecordDragPathHelp}" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,22,0,18"/>
+                        <TextBlock x:Name="GamePressDurationLabel" Text="{DynamicResource GamePressDuration}" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="{DynamicResource GamePressDurationHelp}" Style="{StaticResource Hint}" Margin="0,6,0,12"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBox x:Name="GamePressDurationBox" Width="118" FontFamily="Consolas" FontSize="15" MinHeight="40"
+                                     VerticalContentAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=GamePressDurationLabel}"
+                                     AutomationProperties.HelpText="{DynamicResource GamePressDurationHelp}" TextChanged="TapTime_Changed"/>
+                            <TextBlock Text="{DynamicResource TapRange}" Style="{StaticResource Hint}" Margin="12,0" VerticalAlignment="Center"/>
+                            <Button x:Name="DefaultTap" Click="DefaultTap_Click" Content="{DynamicResource TapDefault}" MinHeight="34" Padding="12,6"/>
+                        </StackPanel>
+                        <TextBlock x:Name="GamePressDurationError" Style="{StaticResource FieldError}"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+        <Border Grid.Row="2" Margin="0,12,0,0" Padding="0,15,0,0" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="{DynamicResource Cancel}" IsCancel="True" Margin="0,0,8,0" MinWidth="80"/>
+                    <Button x:Name="SaveSettingsButton" Content="{DynamicResource SaveSettings}" Style="{StaticResource PrimaryButton}" Click="Save_Click"/>
+                </StackPanel>
+                <TextBlock Text="{DynamicResource SettingsSaveHint}" Style="{StaticResource Hint}" Margin="0,0,14,0" VerticalAlignment="Center"/>
+            </DockPanel>
         </Border>
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0"><Button Content="{DynamicResource Cancel}" IsCancel="True" Margin="0,0,8,0"/><Button Content="{DynamicResource SaveSettings}" Style="{StaticResource PrimaryButton}" Click="Save_Click"/></StackPanel>
-    </Grid></Grid>
+    </Grid>
 </Window>

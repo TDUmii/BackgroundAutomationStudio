@@ -355,7 +355,7 @@ public partial class MainWindow : Window
     }
 
     private void SettingsButton_Click(object sender, RoutedEventArgs e) => ShowSettings();
-    private void HotkeyButton_Click(object sender, RoutedEventArgs e) => ShowSettings();
+    private void HotkeyButton_Click(object sender, RoutedEventArgs e) => ShowSettings(shortcuts: true);
 
     private void SetupFixButton_Click(object sender, RoutedEventArgs e)
     {
@@ -387,7 +387,7 @@ public partial class MainWindow : Window
                 }
                 break;
             case SetupAction.Settings:
-                ShowSettings();
+                ShowSettings(shortcuts: true);
                 break;
             case SetupAction.Mode:
                 if (vm.UseGameModeCommand.CanExecute(null)) vm.UseGameModeCommand.Execute(null);
@@ -425,10 +425,11 @@ public partial class MainWindow : Window
         UpdateTitleBarTooltips();
     }
 
-    private void ShowSettings()
+    private void ShowSettings(bool shortcuts = false)
     {
         if (DataContext is not MainViewModel { IsIdle: true }) return;
         var dialog = new SettingsWindow(_settings.Current) { Owner = this };
+        if (shortcuts) dialog.ContentRendered += (_, _) => dialog.ShowShortcuts();
         _runHotkey.Unregister();
         _pauseHotkey.Unregister();
         _recordHotkey.Unregister();

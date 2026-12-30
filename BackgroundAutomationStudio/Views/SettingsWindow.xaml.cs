@@ -33,27 +33,67 @@ public partial class SettingsWindow : Window
             case PlaybackModes.GameBackground: GameBackgroundRadio.IsChecked = true; break;
             default: AutomaticRadio.IsChecked = true; break;
         }
-        UpdateLanguageHelp();
+        ClearShortcutErrors();
     }
 
-    private void LanguageChoice_Checked(object sender, RoutedEventArgs e) => UpdateLanguageHelp();
-
-    private void SettingsWindow_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    internal void ShowShortcuts()
     {
-        if (SettingsScrollViewer.ScrollableHeight <= 0) return;
-        SettingsScrollViewer.ScrollToVerticalOffset(SettingsScrollViewer.VerticalOffset - e.Delta);
-        e.Handled = true;
+        GeneralTab.IsSelected = true;
+        HotkeyBox.BringIntoView();
+        if (IsActive) HotkeyBox.Focus();
     }
 
-    private void UpdateLanguageHelp()
+    private void ClearShortcutErrors()
     {
-        if (LanguageHelp is null) return;
-        LanguageHelp.Text = VietnameseRadio?.IsChecked == true ? "Tiếng Anh là ngôn ngữ mặc định. Thay đổi có hiệu lực ngay sau khi lưu." : "English is used by default. Changes apply immediately after saving.";
+        foreach (var (box, error) in new[] { (RecordHotkeyBox, RecordHotkeyError), (HotkeyBox, HotkeyError), (PauseHotkeyBox, PauseHotkeyError) })
+        {
+            error.Visibility = Visibility.Collapsed;
+            AutomationProperties.SetHelpText(box, LocalizationService.Get("SettingsShortcutHelp"));
+        }
+        ShortcutStatus.Visibility = Visibility.Collapsed;
+    }
+
+    private void RestoreShortcut_Click(object sender, RoutedEventArgs e)
+    {
+        var defaults = new AppSettings();
+        RecordHotkeyBox.Text = defaults.RecordHotkey;
+        HotkeyBox.Text = defaults.RunHotkey;
+        PauseHotkeyBox.Text = defaults.PauseHotkey;
+        ClearShortcutErrors();
+        ShortcutStatus.Text = LocalizationService.Get("ShortcutRestoreResult");
+        ShortcutStatus.Visibility = Visibility.Visible;
+        ShortcutStatus.BringIntoView();
+    }
+
+    private void DefaultTap_Click(object sender, RoutedEventArgs e)
+    {
+        GamePressDurationBox.Text = AppSettings.DefaultGamePressDurationMilliseconds.ToString();
+        GamePressDurationBox.SelectAll();
+        if (IsActive) GamePressDurationBox.Focus();
+    }
+
+    private void TapTime_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (GamePressDurationError == null) return;
+        GamePressDurationError.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetHelpText(GamePressDurationBox, LocalizationService.Get("GamePressDurationHelp"));
+    }
+
+    private void ShowError(TabItem tab, TextBox box, TextBlock error, string message)
+    {
+        tab.IsSelected = true;
+        error.Text = message;
+        AutomationProperties.SetHelpText(box, message);
+        error.Visibility = Visibility.Visible;
+        SettingsTabs.UpdateLayout();
+        if (IsActive) { box.Focus(); box.SelectAll(); }
+        error.BringIntoView();
     }
 
     private void HotkeyBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key == Key.Tab && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
         if (key == Key.Tab)
         {
             e.Handled = true;
@@ -68,53 +108,61 @@ public partial class SettingsWindow : Window
         if (!string.IsNullOrEmpty(text) && sender is TextBox box)
         {
             box.Text = text;
-            PauseHotkeyError.Visibility = HotkeyError.Visibility = RecordHotkeyError.Visibility = Visibility.Collapsed;
+            ClearShortcutErrors();
+            ValidateShortcuts(box);
         }
+        else if (sender is TextBox invalid)
+        {
+            // Keep the old binding until the operator types a supported combination.
+            ClearShortcutErrors();
+            var message = (LocalizationService.Language == "vi" ? "Đã giữ phím cũ. " : "Previous shortcut kept. ") +
+                LocalizationService.Get("SettingsShortcutHelp");
+            var error = invalid == RecordHotkeyBox ? RecordHotkeyError : invalid == HotkeyBox ? HotkeyError : PauseHotkeyError;
+            ShowError(GeneralTab, invalid, error, message);
+        }
+    }
+
+    private bool ValidateShortcuts(TextBox? changed = null)
+    {
+        var items = new[] { (RecordHotkeyBox, RecordHotkeyError), (HotkeyBox, HotkeyError), (PauseHotkeyBox, PauseHotkeyError) };
+        // During capture identify the field the user actually changed, even when it is the first row.
+        if (changed != null)
+        {
+            var other = items.FirstOrDefault(pair => pair.Item1 != changed &&
+                HotkeyParser.SameShortcut(pair.Item1.Text, changed.Text));
+            if (other.Item1 != null)
+            {
+                var row = items.Single(pair => pair.Item1 == changed);
+                var label = AutomationProperties.GetName(other.Item1);
+                ShowError(GeneralTab, changed, row.Item2, LocalizationService.Language == "vi"
+                    ? $"Trùng với “{label}”. Hãy chọn phím khác." : $"Already used by “{label}”. Choose another shortcut.");
+                return false;
+            }
+        }
+        var seen = new HashSet<(uint, uint)>();
+        foreach (var (box, error) in items)
+        {
+            var ok = HotkeyParser.TryParse(box.Text, out var modifiers, out var key);
+            if (ok && seen.Add((modifiers, key))) continue;
+            ShowError(GeneralTab, box, error, LocalizationService.Get(ok ? "ShortcutDuplicate" : "SettingsShortcutHelp"));
+            return false;
+        }
+        return true;
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
-        if (!HotkeyParser.TryParse(HotkeyBox.Text, out _, out _))
-        {
-            HotkeyError.Text = VietnameseRadio.IsChecked == true ? "Hãy dùng ít nhất một phím bổ trợ (Ctrl/Shift/Alt/Win) và một phím F, chữ hoặc số." : "Use at least one modifier (Ctrl/Shift/Alt/Win) plus an F-key, letter, or number.";
-            HotkeyError.Visibility = Visibility.Visible;
-            return;
-        }
-        if (!HotkeyParser.TryParse(PauseHotkeyBox.Text, out _, out _))
-        {
-            PauseHotkeyError.Text = VietnameseRadio.IsChecked == true ? "Hãy chọn một tổ hợp phím tạm dừng hợp lệ." : "Choose a valid pause shortcut.";
-            PauseHotkeyError.Visibility = Visibility.Visible;
-            return;
-        }
-        if (!HotkeyParser.TryParse(RecordHotkeyBox.Text, out _, out _) ||
-            HotkeyParser.SameShortcut(RecordHotkeyBox.Text, HotkeyBox.Text) ||
-            HotkeyParser.SameShortcut(RecordHotkeyBox.Text, PauseHotkeyBox.Text))
-        {
-            RecordHotkeyError.Text = VietnameseRadio.IsChecked == true
-                ? "Chọn một phím tắt riêng để ghi." : "Pick a distinct recording shortcut.";
-            RecordHotkeyError.Visibility = Visibility.Visible;
-            RecordHotkeyBox.Focus();
-            return;
-        }
-        if (HotkeyParser.SameShortcut(HotkeyBox.Text, PauseHotkeyBox.Text))
-        {
-            PauseHotkeyError.Text = VietnameseRadio.IsChecked == true ? "Hai chức năng cần hai phím tắt khác nhau." : "Run/Stop and Pause/Resume need different shortcuts.";
-            PauseHotkeyError.Visibility = Visibility.Visible;
-            return;
-        }
-        if (!int.TryParse(GamePressDurationBox.Text, out var gamePressDuration) ||
+        ClearShortcutErrors();
+        if (!ValidateShortcuts()) return;
+        if (!int.TryParse(GamePressDurationBox.Text.Trim(), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var gamePressDuration) ||
             gamePressDuration < AppSettings.MinimumGamePressDurationMilliseconds ||
             gamePressDuration > AppSettings.MaximumGamePressDurationMilliseconds)
         {
-            GamePressDurationError.Text = VietnameseRadio.IsChecked == true ? "Nhập từ 10 đến 1000 mili giây." : "Enter a value from 10 to 1000 milliseconds.";
-            AutomationProperties.SetHelpText(GamePressDurationBox, GamePressDurationError.Text);
-            GamePressDurationError.Visibility = Visibility.Visible;
-            GamePressDurationBox.Focus();
-            GamePressDurationBox.SelectAll();
+            ShowError(RecordingTab, GamePressDurationBox, GamePressDurationError,
+                LocalizationService.Language == "vi" ? "Nhập số nguyên từ 10 đến 1.000 mili giây." : "Enter 10 to 1,000 whole milliseconds.");
             return;
         }
-        GamePressDurationError.Visibility = Visibility.Collapsed;
-        AutomationProperties.SetHelpText(GamePressDurationBox, LocalizationService.Get("GamePressDurationHelp"));
         Result = new AppSettings
         {
             Language = VietnameseRadio.IsChecked == true ? "vi" : "en",

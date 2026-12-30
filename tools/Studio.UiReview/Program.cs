@@ -203,7 +203,7 @@ internal static class Program
                 ]);
                 Render(steam, root, $"{language}-steam", 700, 624, log);
                 Render(new RecordChoiceWindow(), root, $"{language}-record", 474, 210, log);
-                Render(new SettingsWindow(settings.Current), root, $"{language}-settings", 724, 746, log);
+                ReviewSettings(settings.Current, language, root, log);
             }
             File.WriteAllLines(Path.Combine(root, "layout.log"), log);
             foreach (var item in log) Console.WriteLine(item);
@@ -218,6 +218,43 @@ internal static class Program
             return 0;
         }
         finally { bindings.Listeners.Remove(listener); }
+    }
+
+    private static void ReviewSettings(AppSettings settings, string language, string root, List<string> log)
+    {
+        var original = (settings.RunHotkey, settings.PauseHotkey, settings.RecordHotkey,
+            settings.GamePressDurationMilliseconds, settings.PlaybackMode);
+        var options = new SettingsWindow(settings);
+        Render(options, root, $"{language}-settings", 724, 665, log);
+        if (options.GeneralScroll.ScrollableHeight > 1) throw new InvalidOperationException("Default General tab requires scrolling.");
+        options.InputTab.IsSelected = true;
+        Render(options, root, $"{language}-modes", 724, 665, log);
+        if (options.GameBackgroundRadio.ActualHeight < 40 || options.GameForegroundRadio.IsChecked != true ||
+            string.IsNullOrEmpty(System.Windows.Automation.AutomationProperties.GetHelpText(options.Win32Radio)))
+            throw new InvalidOperationException("Input modes lack selection or localized help.");
+        options.RecordingTab.IsSelected = true;
+        Render(options, root, $"{language}-recording-settings", 724, 665, log);
+        if (options.RecordingScroll.ScrollableHeight > 1 || options.RecordDragPathBox.ActualHeight < 28)
+            throw new InvalidOperationException("Recording settings require scrolling on a full-size screen.");
+
+        static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        options.GamePressDurationBox.Text = "0";
+        options.HotkeyBox.Text = options.RecordHotkeyBox.Text;
+        Press(options.SaveSettingsButton);
+        if (!options.GeneralTab.IsSelected || options.HotkeyError.Visibility != Visibility.Visible || options.Result != null)
+            throw new InvalidOperationException("A duplicate shortcut was not explained on General.");
+        Render(options, root, $"{language}-shortcut-conflict", 544, 446, log);
+        Press(options.ShortcutDefaults);
+        if (options.HotkeyError.Visibility != Visibility.Collapsed || options.HotkeyBox.Text != new AppSettings().RunHotkey)
+            throw new InvalidOperationException("Failed to restore default shortcuts.");
+        Press(options.SaveSettingsButton);
+        if (!options.RecordingTab.IsSelected || options.GamePressDurationError.Visibility != Visibility.Visible || options.Result != null)
+            throw new InvalidOperationException("A bad tap time did not reopen the recording tab.");
+        Render(options, root, $"{language}-recording-invalid", 544, 446, log);
+        Press(options.DefaultTap);
+        if (options.GamePressDurationBox.Text != "45" || options.GamePressDurationError.Visibility != Visibility.Collapsed ||
+            original != (settings.RunHotkey, settings.PauseHotkey, settings.RecordHotkey, settings.GamePressDurationMilliseconds, settings.PlaybackMode))
+            throw new InvalidOperationException("Restoring a draft touched persisted settings or did not clear its error.");
     }
 
     private static void VerifySetup(MainWindow shell, MainViewModel vm, string state, string language)
