@@ -18,6 +18,7 @@ internal static class SelfChecks
     {
         Require(Plan.Parse([]) == null && Plan.Parse(["--headless"]) == null, "unsafe-default");
         string[] valid = ["--live", "--mode", "background", "--exe", Path, "--sha256", Digest];
+        QuietSelfChecks.Run(valid, Path, Digest, Id);
         foreach (var input in new string[][]
         {
             ["--live"], ["--mode", "foreground"], ["--inspect", "--exe", Path, "--sha256", "a"],

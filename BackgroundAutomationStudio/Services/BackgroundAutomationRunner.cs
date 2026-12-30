@@ -12,12 +12,20 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
     private readonly Func<string> _playbackModeProvider;
     private readonly Func<int> _gamePressDurationProvider;
     private readonly IVisualMatchingService _visualMatching;
+    private readonly bool _allowForegroundRecovery;
     private readonly InputPause _pauseGate = new();
     private CancellationTokenSource? _runCts;
     private volatile bool _autoFocusPaused;
 
     public BackgroundAutomationRunner(IWindowManager windowManager, Func<string>? playbackModeProvider = null, Func<int>? gamePressDurationProvider = null, IVisualMatchingService? visualMatching = null)
+        : this(windowManager, playbackModeProvider, gamePressDurationProvider, visualMatching, allowForegroundRecovery: true) { }
+
+    // The quiet practice verifier supplies its own guarded, non-activating window.
+    // It must fail closed instead of restoring any application on the user's desktop.
+    internal BackgroundAutomationRunner(IWindowManager windowManager, Func<string>? playbackModeProvider,
+        Func<int>? gamePressDurationProvider, IVisualMatchingService? visualMatching, bool allowForegroundRecovery)
     {
+        _allowForegroundRecovery = allowForegroundRecovery;
         _windowManager = windowManager;
         _playbackModeProvider = playbackModeProvider ?? (() => PlaybackModes.Automatic);
         _gamePressDurationProvider = gamePressDurationProvider ?? (() => AppSettings.DefaultGamePressDurationMilliseconds);
@@ -41,6 +49,8 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         if (IsRunning) throw AlreadyRunning();
         var enabled = PlaybackSteps.Enabled(actions, cancellationToken);
         var playbackMode = PlaybackModes.Normalize(_playbackModeProvider());
+        if (!_allowForegroundRecovery && (playbackMode != PlaybackModes.GameBackground || !target.IsPractice || target.IsSteam))
+            throw new InvalidOperationException("Passive delivery requires a background practice room.");
         if (enabled.Count == 0) throw new InvalidOperationException(L("Enable at least one workflow action before running.", "Hãy bật ít nhất một thao tác trước khi chạy."));
         // Reject a malformed saved chord before activation, even if it appears late in a workflow.
         foreach (var action in enabled)
@@ -75,7 +85,8 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         if (Interlocked.CompareExchange(ref _runCts, run, null) is not null) throw AlreadyRunning();
 
         bool IsReady() => !token.IsCancellationRequested && _pauseGate.IsSet && window.IsAvailable && !NativeMethods.IsIconic(hwnd)
-            && (!gameForeground || IsTargetWindow(hwnd, NativeMethods.GetForegroundWindow()));
+            && (!gameForeground || IsTargetWindow(hwnd, NativeMethods.GetForegroundWindow()))
+            && (_allowForegroundRecovery || !window.IsForeground);
         Task WaitUntilReady(CancellationToken ct) => WaitForTargetAsync(window, gameForeground, ct);
 
         long completedRuns = 0;
@@ -100,7 +111,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
             await WaitForManualResumeAsync(token);
             // Some engines stop updating after a false WM_KILLFOCUS, even though the real
             // foreground never changed. A run started in the active game needs no focus shim.
-            var guardBackground = !gameForeground && !window.IsForeground;
+            var guardBackground = _allowForegroundRecovery && !gameForeground && !window.IsForeground;
             using var activationShield = guardBackground ? new ActivationShield(window) : null;
             using var syntheticFocus = guardBackground && gameBackground ? new SyntheticFocusSession(
                 () => window.IsOwner && !window.IsForeground,
@@ -303,6 +314,11 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         var hwnd = window.Handle;
         await WaitForManualResumeAsync(token);
         window.EnsureAvailable();
+        if (!_allowForegroundRecovery)
+        {
+            RequirePassiveWindow(window);
+            return;
+        }
         if (gameForeground && (NativeMethods.IsIconic(hwnd) || !IsTargetWindow(hwnd, NativeMethods.GetForegroundWindow())))
         {
             StatusChanged?.Invoke(this, L("Activating the target for foreground game input...", "Đang đưa cửa sổ đích lên trước để gửi thao tác..."));
@@ -494,6 +510,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
 
     private void RestoreUserForegroundIfStolen(IntPtr target, IntPtr previousForeground, int epoch, CancellationToken token)
     {
+        if (!_allowForegroundRecovery) throw new GameInputInterruptedException(false);
         if (previousForeground == IntPtr.Zero || IsTargetWindow(target, previousForeground) || !NativeMethods.IsWindow(previousForeground)) return;
         if (!IsTargetWindow(target, NativeMethods.GetForegroundWindow())) return;
         if (token.IsCancellationRequested || !_pauseGate.IsSet || _autoFocusPaused || _pauseGate.Epoch != epoch) return;
@@ -517,6 +534,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         {
             token.ThrowIfCancellationRequested();
             window.EnsureAvailable();
+            if (!_allowForegroundRecovery) RequirePassiveWindow(window);
             if (!_pauseGate.IsSet)
             {
                 await WaitForManualResumeAsync(token);
@@ -543,6 +561,13 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
             }
             await Task.Delay(35, token);
         }
+    }
+
+    private static void RequirePassiveWindow(PlaybackWindow window)
+    {
+        if (window.IsForeground || NativeMethods.IsIconic(window.Handle) ||
+            (NativeMethods.GetWindowLongPtr(window.Handle, NativeMethods.GwlExStyle).ToInt64() & NativeMethods.WsExNoActivate) == 0)
+            throw new GameInputInterruptedException(false);
     }
 
     private readonly record struct PlaybackWindow(IntPtr Handle, uint ProcessId, uint ThreadId)

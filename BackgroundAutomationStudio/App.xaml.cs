@@ -15,12 +15,20 @@ public partial class App : Application
         base.OnStartup(e);
         // A practice child is a passive WPF target. Never create Studio settings,
         // global shortcuts, an input dispatcher, or an editor in this process.
-        if (e.Args.FirstOrDefault() == PracticeActivation.Flag)
+        if (e.Args.FirstOrDefault() is PracticeActivation.Flag or PracticeActivation.QuietFlag)
         {
-            var room = PracticeActivation.Parse(e.Args)?.Open();
-            if (room == null) { Shutdown(2); return; }
-            MainWindow = room;
-            room.Show();
+            try
+            {
+                var room = PracticeActivation.Parse(e.Args)?.Open();
+                if (room == null) { Shutdown(2); return; }
+                MainWindow = room;
+                room.Show();
+            }
+            catch (Exception) when (e.Args[0] == PracticeActivation.QuietFlag)
+            {
+                // Never show a modal error or start the editor for an unattended QA child.
+                Shutdown(2);
+            }
             return;
         }
         StudioStartupOptions options;

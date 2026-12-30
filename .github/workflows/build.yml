@@ -52,5 +52,8 @@ jobs:
       - name: Verify the packaged UI checker without opening a window
         run: dotnet run --project .\tools\Studio.ShellChecks\Studio.ShellChecks.csproj -c Release -- --headless
 
+      - name: Check practice room safeguards with synthetic data only
+        run: dotnet run --project .\tools\Studio.PracticeChecks\Studio.PracticeChecks.csproj -c Release -- --headless
+
       - name: Render English and Vietnamese windows without registering input hooks
         run: dotnet run --project .\tools\Studio.UiReview\Studio.UiReview.csproj -c Release -- .\artifacts\ui-review

@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Studio.UiReview")]
 [assembly: InternalsVisibleTo("Studio.CaptureSoak")]
 [assembly: InternalsVisibleTo("Studio.GameProbe")]
+[assembly: InternalsVisibleTo("Studio.PracticeChecks")]
 
 [assembly:ThemeInfo(
     ResourceDictionaryLocation.None,            //where theme specific resource dictionaries are located

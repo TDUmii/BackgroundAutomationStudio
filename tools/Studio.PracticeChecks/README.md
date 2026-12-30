@@ -11,6 +11,8 @@ $check = '.\artifacts\practice-qa\bin\Studio.PracticeChecks\release\Studio.Pract
 
 No arguments and `--headless` run the same local checks. The practice state machine follows the generated two-bend path and both languages and game modes. Negative controls check argument parsing, session and PID mismatch, modified plans, invalid scan ordering, wrong capture backends, stale status colors and cursor bounds. No window opens, no desktop pixels are read and no input is sent. The success marker is `PRACTICE_CHECKS_HEADLESS_OK`.
 
+Headless checks also exercise the quiet launch contract, passive window and cover identities, z-order, changed geometry, six exact action bodies and synthetic WGC-labeled color frames at two sizes. The synthetic frames verify the evidence checks. They cannot establish that Windows Graphics Capture is available on a live machine.
+
 ## Inspect without launching
 
 Use the absolute local path to the extracted `BackgroundAutomationStudio.exe` and its 64-digit SHA-256 from a trusted build record. A ZIP checksum covers a different file. Use a fixed drive without links or junctions.
@@ -23,7 +25,33 @@ $digest = '<trusted SHA-256 of the extracted executable>'
 
 Inspection reuses the shell verifier and the .NET SDK bundle reader. It verifies the digest and Studio identity, then checks managed metadata for the practice window and its launch switch. No assembly from the supplied path is loaded into the checker. Inspection accepts a framework-dependent development apphost with its adjacent Studio DLL. The executable digest alone does not authenticate that DLL, so only single-file bundles qualify for live checks. Success ends in `PRACTICE_CHECKS_INSPECT_OK`.
 
-## Opt in to live checks
+## Opt in to quiet background practice
+
+For a local unlocked Windows desktop, use a trusted single-file build that includes the separate `--practice-room-quiet` child switch. Older packages without that switch are rejected before launch. The tool accepts `--quiet` only with `--live --mode background`. The foreground path cannot be selected in this mode.
+
+```powershell
+& $check --live --quiet --mode background --exe $studio --sha256 $digest --iterations 2 --language vi
+if ($LASTEXITCODE -ne 0) { throw 'Quiet practice checks failed' }
+```
+
+The checker starts only its own verified practice child, with a fresh session GUID and the parent process ID and start time. The quiet window starts outside the virtual desktop, skips the taskbar and uses the no-activate tool-window styles. A disabled, non-activating private cover is placed at the bottom of the normal z-order. The child accepts its initial move behind the matching cover only after verifying the parent and per-session marker. Both surfaces are real windows. The cover may be visible in an exposed part of the desktop or if higher windows are moved. Windows may display its capture indicator.
+
+Keyboard and mouse activity in other applications are not sampled. Changes from one unrelated foreground window to another are allowed. Quiet mode does not register a hotkey, install global hooks, request foreground, restore a user's previous foreground window, reposition the pointer or wait for an idle keyboard. Use **Ctrl+C in the checker's console** to cancel. Escape in another application has no effect. The deadline is 45 seconds for startup plus 45 seconds per iteration.
+
+The checker verifies the package digest, retained child image, PID, owner threads, original handles, session marker and private room caption. It checks the window styles, exact bounds, full coverage, adjacency and the original z-order tail. A monitor checks every 10 ms, with additional checks at step and capture boundaries. Activation of either test surface, loss of identity or changes to the covered pair abort the check. The cover stays in place while the checker shuts down its retained child. A forced exit fails acceptance.
+
+Only the six built-in actions are allowed. The runner uses mode 3 targeted messages with foreground recovery and compatibility focus hints disabled. Each scan reads the verified child directly through the production Windows Graphics Capture backend with cursor capture disabled. The production color matcher and independent cue checks use the same pixels. No screen copy or PrintWindow fallback is allowed. Every iteration must verify the blue reset, observe a closed gate before the Right hold, reach green, follow the two-bend drag, locate the amber light, and verify the green finish. Separate WGC frames check the initial and final states.
+
+Look for the specific screen evidence label `evidence=covered-wgc-every-scan` and exit code zero.
+
+```text
+PASS quiet_guards=... fixture_activation=not-observed recovery=disabled cursor=not-sampled physical_keys=not-sampled input=targeted-messages-only
+PRACTICE_CHECKS_LIVE_OK iterations=2 engine=3 quiet=true evidence=covered-wgc-every-scan
+```
+
+This reports receiver state and covered pixels. It makes no claim that the physical cursor or keyboard stayed still. The ordinary modes below remain separate desktop tests.
+
+## Opt in to ordinary live checks
 
 Leave an unlocked local desktop idle before starting and throughout the run. Escape or Ctrl+C cancels. The checker uses a temporary, ordinary non-topmost window and requires it to obtain focus before starting the child. If Windows refuses, the check stops. Use 1–10 iterations and either `vi` or `en`. Defaults are one iteration and Vietnamese.
 

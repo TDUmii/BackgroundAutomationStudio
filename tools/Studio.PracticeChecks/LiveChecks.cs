@@ -16,12 +16,13 @@ using static Studio.PracticeChecks.PrivateWindows;
 
 namespace Studio.PracticeChecks;
 
-internal sealed class LiveChecks(Plan plan, CancellationTokenSource stop)
+internal sealed partial class LiveChecks(Plan plan, CancellationTokenSource stop)
 {
     private CancellationToken Token => stop.Token;
 
     internal async Task RunAsync()
     {
+        Require(!plan.Quiet, "quiet-requires-passive-checks");
         // A live check is a deliberate desktop operation. Do not take focus while a user
         // is interacting with another program. Never inspect the original window's title.
         var prior = NativeMethods.GetForegroundWindow();
@@ -117,11 +118,13 @@ internal sealed class LiveChecks(Plan plan, CancellationTokenSource stop)
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
                     deadline.CancelAfter(TimeSpan.FromSeconds(43));
                     using var runner = new BackgroundAutomationRunner(windows, () => plan.Engine, () => 75, new ObservedMatcher(windows, proof));
+                    using var report = new PracticeReport(runner, project, plan.Engine);
                     runner.CurrentActionChanged += (_, action) =>
                     {
                         if (action == null) return;
                         windows.Check();
                         proof.Advance(action);
+                        report.Advance();
                     };
                     var start = Stopwatch.GetTimestamp();
                     // Production runner, in-source project and ordinary matcher. Never run
@@ -131,6 +134,7 @@ internal sealed class LiveChecks(Plan plan, CancellationTokenSource stop)
                     deadline.Token.ThrowIfCancellationRequested();
                     Require(!runner.IsRunning && !runner.IsPaused, "runner-not-idle");
                     proof.Finish();
+                    report.Verify();
                     windows.Check();
                     Require(Released && (plan.Background || windows.SawButton && windows.SawRight), "missing-input-evidence");
                     current = await ObserveAsync(windows, room, complete: true, deadline.Token);

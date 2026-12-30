@@ -10,17 +10,19 @@ namespace BackgroundAutomationStudio.Practice;
 internal sealed record PracticeActivation(Guid Session, int ParentId, long StartedUtc, bool Vietnamese)
 {
     internal const string Flag = "--practice-room";
+    internal const string QuietFlag = "--practice-room-quiet";
+    internal bool Quiet { get; init; }
     internal string Id => Session.ToString("N");
 
     internal static PracticeActivation? Parse(IReadOnlyList<string> args)
     {
-        if (args.Count != 5 || args[0] != Flag || args[1].Length != 32 ||
+        if (args.Count != 5 || args[0] is not (Flag or QuietFlag) || args[1].Length != 32 ||
             !Guid.TryParseExact(args[1], "N", out var session) || session == Guid.Empty ||
             !int.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out var pid) ||
             pid <= 0 || pid == Environment.ProcessId ||
             !long.TryParse(args[3], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) ||
             ticks <= 0 || ticks > DateTime.MaxValue.Ticks || args[4] is not ("vi" or "en")) return null;
-        return new(session, pid, ticks, args[4] == "vi");
+        return new(session, pid, ticks, args[4] == "vi") { Quiet = args[0] == QuietFlag };
     }
 
     internal static PracticeActivation Create(bool vietnamese)
@@ -30,7 +32,7 @@ internal sealed record PracticeActivation(Guid Session, int ParentId, long Start
     }
 
     internal string[] Arguments() =>
-        [Flag, Id, ParentId.ToString(CultureInfo.InvariantCulture), StartedUtc.ToString(CultureInfo.InvariantCulture),
+        [Quiet ? QuietFlag : Flag, Id, ParentId.ToString(CultureInfo.InvariantCulture), StartedUtc.ToString(CultureInfo.InvariantCulture),
             Vietnamese ? "vi" : "en"];
 
     internal bool Matches(Process candidate)
@@ -55,6 +57,7 @@ internal sealed record PracticeActivation(Guid Session, int ParentId, long Start
         try
         {
             var room = new PracticeRoomWindow(Vietnamese, Id);
+            if (Quiet) room.PrepareQuietRoom(Id, ParentId);
             var guard = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
             guard.Tick += CheckController;
             room.Closed += (_, _) =>
