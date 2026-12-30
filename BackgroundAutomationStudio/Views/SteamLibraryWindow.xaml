@@ -1,7 +1,7 @@
 <Window x:Class="BackgroundAutomationStudio.Views.SteamLibraryWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="{DynamicResource SteamLibrary}" Width="716" Height="666" MinWidth="540" MinHeight="480"
+    Title="{DynamicResource SteamLibrary}" Width="736" Height="686" MinWidth="550" MinHeight="496" FontSize="13" FontFamily="Segoe UI Variable Text, Segoe UI"
     ResizeMode="CanResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
     Background="{StaticResource AppBackground}" Foreground="{StaticResource TextPrimary}"
     Icon="/BackgroundAutomationStudio;component/Assets/app-icon.ico" Loaded="OnLoaded" Closed="OnClosed" PreviewKeyDown="OnPreviewKeyDown">
@@ -12,19 +12,28 @@
                 <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <StackPanel>
-                <TextBlock Text="{DynamicResource SteamLibrary}" FontSize="24" FontWeight="SemiBold"/>
+                <DockPanel>
+                    <TextBlock x:Name="CountLabel" DockPanel.Dock="Right" Margin="12,0,0,0" Foreground="#BCD2F7"
+                               VerticalAlignment="Center" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock Text="{DynamicResource SteamLibrary}" FontSize="24" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level1"/>
+                </DockPanel>
                 <TextBlock Text="{DynamicResource SteamIntro}" Foreground="{StaticResource TextSecondary}" Margin="0,5,0,0"/>
             </StackPanel>
             <Grid Grid.Row="1" Margin="0,18,0,12">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Grid>
-                    <TextBox x:Name="Search" Padding="38,9,10,9" MinHeight="42" VerticalContentAlignment="Center"
+                    <TextBox x:Name="Search" Padding="38,9,40,9" MaxLength="256" AutomationProperties.AcceleratorKey="Ctrl+F" MinHeight="42" VerticalContentAlignment="Center"
                         AutomationProperties.Name="{DynamicResource SteamSearch}" TextChanged="SearchChanged" PreviewKeyDown="SearchKeyDown"/>
                     <Path Width="15" Height="15" Stretch="Uniform" HorizontalAlignment="Left" Margin="13,0,0,0" IsHitTestVisible="False"
                         Data="M12.5 7.25 A5.25 5.25 0 1 1 2 7.25 A5.25 5.25 0 1 1 12.5 7.25 M11 11 L16.25 16.25"
                         StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stroke="{StaticResource TextSecondary}"/>
                     <TextBlock x:Name="Hint" Text="{DynamicResource SteamSearch}" Foreground="{StaticResource TextSecondary}"
                         Margin="39,0,10,0" IsHitTestVisible="False" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                    <Button x:Name="ClearSearch" Click="ClearSearch_Click" Visibility="Collapsed" Background="Transparent" BorderThickness="0"
+                            AutomationProperties.Name="{DynamicResource ActionClearSearch}" ToolTip="{DynamicResource ActionClearSearch}"
+                            Width="32" MinHeight="32" Padding="0" Margin="0,4,5,4" HorizontalAlignment="Right">
+                        <Path Width="13" Height="13" Data="M1 1 L12 12 M1 12 L12 1" Stroke="#CAE0FF" StrokeThickness="1.5"/>
+                    </Button>
                 </Grid>
                 <Button x:Name="Reload" Grid.Column="1" Margin="10,0,0,0" Content="{DynamicResource Refresh}" Click="RefreshClick"/>
             </Grid>
@@ -39,7 +48,7 @@
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                                <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                                <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
                                 <Setter Property="Template"><Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
                                         <Border x:Name="Row" CornerRadius="7" Background="Transparent" BorderBrush="Transparent"
@@ -50,11 +59,18 @@
                                                     HorizontalAlignment="Left" StrokeThickness="1.8" Stroke="#A9CAFF" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                                                 <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
                                                     ToolTip="{Binding Name}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                                <TextBlock Grid.Column="2" Text="{Binding AppId, StringFormat=AppID  {0}}" Margin="14,0,2,0"
-                                                    FontFamily="Consolas" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="CheckInstall" Text="{DynamicResource SteamUnverified}" Margin="8,0,2,0"
+                                                               Visibility="Collapsed" FontSize="12" Foreground="#FFD1A1" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding AppId, StringFormat=AppID  {0}}" Margin="14,0,2,0"
+                                                               FontFamily="Consolas" Foreground="#CAD5E8" VerticalAlignment="Center"/>
+                                                </StackPanel>
                                             </Grid>
                                         </Border>
                                         <ControlTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding NeedsReview}" Value="True">
+                                                <Setter TargetName="CheckInstall" Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
                                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#242A34"/></Trigger>
                                             <Trigger Property="IsSelected" Value="True">
                                                 <Setter TargetName="Row" Property="Background" Value="#1D355D"/>
@@ -68,28 +84,37 @@
                             </Style>
                         </ListBox.ItemContainerStyle>
                     </ListBox>
-                    <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
-                        Foreground="{StaticResource TextSecondary}" MaxWidth="380" Margin="16" IsHitTestVisible="False"/>
+                    <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10,4" Visibility="Collapsed">
+                        <TextBlock x:Name="EmptyHint" TextAlignment="Center" Foreground="#C3CEE0" MaxWidth="390" LineHeight="19"/>
+                        <Button x:Name="ShowAll" Content="{DynamicResource SteamClearFilter}" HorizontalAlignment="Center" Margin="0,9,0,0"
+                                MinHeight="32" Padding="13,6" Click="ClearSearch_Click"/>
+                    </StackPanel>
                 </Grid>
             </Border>
-            <Grid Grid.Row="3" Margin="0,12,0,4" x:Name="Options">
+            <Grid Grid.Row="3" Margin="0,11,0,4" x:Name="Options">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <CheckBox x:Name="LaunchOnRun" Content="{DynamicResource LaunchOnRun}" IsChecked="True" Margin="0,0,10,0"
                     Checked="OptionChanged" Unchecked="OptionChanged"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
                     <TextBlock Text="{DynamicResource SteamWarmup}" VerticalAlignment="Center" Margin="0,0,10,0"
                         Foreground="{StaticResource TextSecondary}"/>
-                    <TextBox x:Name="Warmup" Width="62" Text="5" MaxLength="3" VerticalContentAlignment="Center"
+                    <TextBox x:Name="Warmup" Width="62" Text="5" MaxLength="4" VerticalContentAlignment="Center"
+                             ToolTip="{DynamicResource SteamStartupHelp}" TextChanged="Warmup_TextChanged"
+                             AutomationProperties.HelpText="{DynamicResource SteamStartupHelp}"
                         FontFamily="Consolas" AutomationProperties.Name="{DynamicResource SteamWarmup}"/>
                 </StackPanel>
             </Grid>
-            <TextBlock x:Name="Feedback" Grid.Row="4" TextWrapping="Wrap" Margin="0,6,0,12" MinHeight="32"
-                Foreground="{StaticResource TextSecondary}" AutomationProperties.LiveSetting="Polite"/>
+            <StackPanel Grid.Row="4" Margin="0,5,0,12">
+                <TextBlock x:Name="SelectionText" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="#CEE0FA" Margin="0,0,0,3"/>
+                <TextBlock x:Name="Feedback" TextWrapping="Wrap" MinHeight="36" LineHeight="18" Foreground="{StaticResource TextSecondary}"
+                           AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
             <Grid Grid.Row="5">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Button x:Name="Cancel" Grid.Column="0" Content="{DynamicResource Cancel}" Click="CancelClick"/>
-                <Button x:Name="Link" Grid.Column="2" Content="{DynamicResource SteamLink}" Click="LinkClick" Margin="0,0,10,0" IsEnabled="False"/>
-                <Button x:Name="Open" Grid.Column="3" Content="{DynamicResource SteamOpen}" Click="OpenClick" IsEnabled="False"
+                <Button x:Name="Link" Grid.Column="2" Content="{DynamicResource SteamLink}" ToolTip="{DynamicResource SteamLinkTip}" AutomationProperties.HelpText="{DynamicResource SteamLinkTip}" Click="LinkClick" Margin="0,0,10,0" IsEnabled="False"/>
+                <Button x:Name="Open" Grid.Column="3" Content="{DynamicResource SteamOpen}" ToolTip="{DynamicResource SteamOpenTip}" AutomationProperties.HelpText="{DynamicResource SteamOpenTip}" Click="OpenClick" IsEnabled="False"
                     Style="{StaticResource PrimaryButton}"/>
             </Grid>
         </Grid>

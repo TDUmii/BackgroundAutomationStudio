@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Media;
 using BackgroundAutomationStudio.Models;
@@ -35,8 +36,8 @@ public partial class SteamLibraryWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        Search.Focus();
         await LoadTitlesAsync();
+        if (!_closed && IsActive && _pending == null) Search.Focus();
     }
 
     private async void RefreshClick(object sender, RoutedEventArgs e) => await LoadTitlesAsync();
@@ -67,10 +68,18 @@ public partial class SteamLibraryWindow : Window
         if (Hint != null && Titles != null) Filter();
     }
 
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pending != null) return;
+        Search.Clear();
+        if (IsActive) Search.Focus();
+    }
+
     private void Filter()
     {
         var query = Search.Text.Trim();
-        Hint.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Hint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearSearch.Visibility = Search.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         var selected = (Titles.SelectedItem as SteamGame)?.AppId ?? _previous?.SteamAppId;
         var matches = _games.Where(game => Matches(game, query)).ToList();
         Titles.ItemsSource = matches;
@@ -80,18 +89,35 @@ public partial class SteamLibraryWindow : Window
             ? L("No installed titles found. Open Steam and check your local library, then refresh.",
                 "Chưa tìm thấy ứng dụng đã cài. Hãy mở Steam, kiểm tra thư viện trên máy rồi làm mới.")
             : L("No matching title. Try a name or numeric AppID.", "Không có kết quả. Hãy thử tên game hoặc mã AppID.");
-        EmptyHint.Visibility = matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        CountLabel.Text = L($"{matches.Count} of {_games.Count}", $"{matches.Count}/{_games.Count} game");
+        EmptyState.Visibility = matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowAll.Visibility = _games.Count > 0 && matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Titles.Visibility = matches.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         ShowSelectionHint();
         UpdateButtons();
     }
 
     private void ShowSelectionHint()
     {
-        if (Titles.SelectedItem is SteamGame { InstallationConflict: true } game)
-            Message(game.InstallationHint(LocalizationService.Language == "vi"), true);
-        else
-            Message(L($"{Titles.Items.Count} of {_games.Count} installed titles. Link only saves the selection. Open connects now.",
-                $"{Titles.Items.Count}/{_games.Count} ứng dụng đã cài. Chọn game để lưu vào dự án hoặc mở ngay để kết nối."));
+        var game = Titles.SelectedItem as SteamGame;
+        SelectionText.Text = game == null ? "" : $"{LocalizationService.Get("SteamSelected")} · {game.Name}  (AppID {game.AppId})";
+        SelectionText.Visibility = game == null ? Visibility.Collapsed : Visibility.Visible;
+        if (game is { InstallationConflict: true }) Message(game.InstallationHint(LocalizationService.Language == "vi"), true);
+        else if (!ValidDelay(Warmup.Text, out _)) Message(LocalizationService.Get("SteamWarmupError"), true);
+        else Message(game == null ? "" : LocalizationService.Get("SteamSearchKeys"));
+    }
+
+    internal static bool ValidDelay(string? text, out int seconds) =>
+        int.TryParse(text?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out seconds) && seconds is >= 0 and <= 600;
+
+    private void Warmup_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (Warmup == null || Feedback == null || _pending != null) return;
+        var valid = ValidDelay(Warmup.Text, out _);
+        Warmup.SetResourceReference(BorderBrushProperty, valid ? "BorderBrush" : "DangerBrush");
+        AutomationProperties.SetHelpText(Warmup, LocalizationService.Get(valid ? "SteamStartupHelp" : "SteamWarmupError"));
+        ShowSelectionHint();
+        UpdateButtons();
     }
 
     internal static SteamGame? SuggestedTitle(IReadOnlyList<SteamGame> matches, string query, uint? selected)
@@ -100,7 +126,17 @@ public partial class SteamLibraryWindow : Window
         // beat another title containing those digits, even if it was selected before.
         if (uint.TryParse(query, NumberStyles.None, CultureInfo.InvariantCulture, out var id) &&
             matches.FirstOrDefault(item => item.AppId == id) is { } exact) return exact;
-        return matches.FirstOrDefault(item => item.AppId == selected) ?? matches.FirstOrDefault();
+        // Prefer an exact title over a longer title containing the same words. Never
+        // skip a previously selected conflicting installation to silently pick another.
+        var previous = matches.FirstOrDefault(item => item.AppId == selected);
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            bool Exact(SteamGame game) => CultureInfo.InvariantCulture.CompareInfo.Compare(
+                FoldStroke(game.Name.Trim()), FoldStroke(query.Trim()), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) == 0;
+            if (previous != null && Exact(previous)) return previous;
+            if (matches.FirstOrDefault(Exact) is { } title) return title;
+        }
+        return previous ?? matches.FirstOrDefault();
     }
 
     internal static bool Matches(SteamGame game, string query) =>
@@ -120,11 +156,18 @@ public partial class SteamLibraryWindow : Window
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) { e.Handled = true; CancelOrClose(); }
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && _pending == null)
+        {
+            e.Handled = true;
+            Search.Focus();
+            Search.SelectAll();
+        }
+        else if (e.Key == Key.Escape) { e.Handled = true; CancelOrClose(); }
         else if (e.Key == Key.Enter && _pending == null && (Search.IsKeyboardFocusWithin || Titles.IsKeyboardFocusWithin))
         {
             e.Handled = true;
             if (Link.IsEnabled) LinkSelection();
+            else if (!ValidDelay(Warmup.Text, out _)) { Warmup.Focus(); Warmup.SelectAll(); }
         }
     }
 
@@ -144,7 +187,7 @@ public partial class SteamLibraryWindow : Window
     private WindowTarget? Profile()
     {
         if (Titles.SelectedItem is not SteamGame { InstallationConflict: false } game) return null;
-        if (!int.TryParse(Warmup.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) || seconds is < 0 or > 600)
+        if (!ValidDelay(Warmup.Text, out var seconds))
         {
             Message(L("Use 0 to 600 whole seconds for the delay after a fresh launch.",
                 "Hãy nhập số giây chờ sau khi mở game, từ 0 đến 600."), true);
@@ -220,8 +263,9 @@ public partial class SteamLibraryWindow : Window
     {
         if (Open == null || Titles == null) return;
         var idle = _pending == null;
-        Search.IsEnabled = Reload.IsEnabled = Titles.IsEnabled = Options.IsEnabled = idle;
-        Link.IsEnabled = Open.IsEnabled = idle && Titles.SelectedItem is SteamGame { InstallationConflict: false };
+        Search.IsEnabled = Reload.IsEnabled = Titles.IsEnabled = Options.IsEnabled = ClearSearch.IsEnabled = ShowAll.IsEnabled = idle;
+        Link.IsEnabled = Open.IsEnabled = idle && ValidDelay(Warmup.Text, out _) &&
+            Titles.SelectedItem is SteamGame { InstallationConflict: false };
         // Explicit Open also uses this delay, even if future runs must not start the game.
         Warmup.IsEnabled = idle;
         Cancel.Content = LocalizationService.Get(idle ? "Cancel" : "CancelWait");
@@ -230,7 +274,7 @@ public partial class SteamLibraryWindow : Window
     private void Message(string message, bool error = false)
     {
         Feedback.Text = message;
-        Feedback.Foreground = (Brush)FindResource(error ? "DangerBrush" : "TextSecondary");
+        Feedback.Foreground = error ? new SolidColorBrush(Color.FromRgb(255, 184, 190)) : (Brush)FindResource("TextSecondary");
     }
 
     private void CancelClick(object sender, RoutedEventArgs e) => CancelOrClose();

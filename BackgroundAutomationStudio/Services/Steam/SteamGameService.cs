@@ -11,6 +11,9 @@ public sealed record SteamGame(uint AppId, string Name, string InstallDirectory)
 {
     internal SteamInstallIssue InstallIssue { get; init; }
     internal bool InstallationConflict => InstallIssue != SteamInstallIssue.None;
+    public bool NeedsReview => InstallationConflict;
+    public string AccessibleName => $"{Name}, AppID {AppId}" +
+        (InstallationConflict ? ". " + InstallationHint(LocalizationService.Language == "vi") : "");
 
     internal string InstallationHint(bool vi) => InstallIssue switch
     {

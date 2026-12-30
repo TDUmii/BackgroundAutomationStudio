@@ -194,14 +194,7 @@ internal static class Program
                     throw new InvalidOperationException("The confirmation count did not reach the draft.");
                 ReviewPlayback(language, root, settings, log);
                 ReviewFrameTools(language, root, log);
-                var steam = new SteamLibraryWindow(new SteamGameService(windows), null);
-                steam.ShowTitles([
-                    new(12345, "Sandbox - Training arena", @"C:\Synthetic\Arena"),
-                    new(23456, "Neon Racing - Local Edition", @"C:\Synthetic\Race"),
-                    new(34567, "Tiny trains", @"C:\Synthetic\Trains"),
-                    new(98765, "Hành trình trên đảo", @"C:\Synthetic\Islands")
-                ]);
-                Render(steam, root, $"{language}-steam", 700, 624, log);
+                ReviewSteam(windows, language, root, log);
                 Render(new RecordChoiceWindow(), root, $"{language}-record", 474, 210, log);
                 ReviewSettings(settings.Current, language, root, log);
             }
@@ -218,6 +211,47 @@ internal static class Program
             return 0;
         }
         finally { bindings.Listeners.Remove(listener); }
+    }
+
+    private static void ReviewSteam(WindowManager windows, string language, string root, List<string> log)
+    {
+        var steam = new SteamLibraryWindow(new SteamGameService(windows), null);
+        var conflict = new SteamGame(81234, "Training arena - Duplicate", @"C:\Synthetic\Duplicate")
+            { InstallIssue = SteamInstallIssue.Duplicate };
+        steam.ShowTitles([
+            new(12345, "Sandbox - Training arena", @"C:\Synthetic\Arena"),
+            new(23456, "Neon Racing - Local Edition", @"C:\Synthetic\Race"),
+            new(34567, "Tiny trains", @"C:\Synthetic\Trains"),
+            new(98765, "Hành trình trên đảo", @"C:\Synthetic\Islands"),
+            conflict
+        ]);
+        Render(steam, root, $"{language}-steam", 720, 642, log);
+        steam.Search.Text = "hanh trinh tren dao";
+        if (steam.Titles.SelectedItem is not SteamGame { AppId: 98765 } || !steam.Link.IsEnabled ||
+            !steam.Open.IsEnabled || steam.ClearSearch.Visibility != Visibility.Visible || !steam.SelectionText.Text.Contains("98765"))
+            throw new InvalidOperationException("Missing unaccented Steam selection.");
+        steam.Warmup.Text = "601";
+        if (steam.Link.IsEnabled || steam.Open.IsEnabled || steam.Feedback.Text != LocalizationService.Get("SteamWarmupError"))
+            throw new InvalidOperationException("Invalid delay allowed a launch.");
+        Render(steam, root, $"{language}-steam-delay", 534, 452, log);
+        steam.Warmup.Text = "0";
+        if (!steam.Link.IsEnabled || !steam.Open.IsEnabled) throw new InvalidOperationException("An explicit zero delay is valid.");
+        steam.Search.Text = "123456789";
+        if (steam.ShowAll.Visibility != Visibility.Visible || steam.Link.IsEnabled || steam.Open.IsEnabled ||
+            steam.Titles.SelectedItem != null) throw new InvalidOperationException("Stale Steam target survived a search with no matches.");
+        Render(steam, root, $"{language}-steam-search", 534, 452, log);
+        steam.ShowAll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!steam.Link.IsEnabled || steam.Titles.Items.Count != 5 || steam.Search.Text != "")
+            throw new InvalidOperationException("Steam search did not reset.");
+        steam.Search.Text = "81234";
+        if (steam.Link.IsEnabled || steam.Open.IsEnabled || !ReferenceEquals(steam.Titles.SelectedItem, conflict) ||
+            !steam.Feedback.Text.Contains("81234") || steam.Result != null)
+            throw new InvalidOperationException("Conflicting install linked or lost its message.");
+        Render(steam, root, $"{language}-steam-conflict", 534, 452, log);
+        steam.ShowTitles([]);
+        if (steam.Open.IsEnabled || steam.Link.IsEnabled || steam.ShowAll.Visibility != Visibility.Collapsed ||
+            steam.EmptyState.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Empty library suggests clearing a nonexistent filter.");
     }
 
     private static void ReviewSettings(AppSettings settings, string language, string root, List<string> log)
