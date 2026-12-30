@@ -225,7 +225,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (!GameModeMatches) { StatusText = GameModeMismatchHint; return; }
         if (!_stopAvailable) { StatusText = LocalizationService.Get("HotkeyUnavailable"); return; }
         if (RunCommand.CanExecute(null)) RunCommand.Execute(null);
-        else StatusText = LocalizationService.Language == "vi" ? "Không thể chạy - hãy chọn cửa sổ đích và thêm ít nhất một thao tác" : "Cannot run - select a target window and add at least one action";
+        else if (IsIdle) StatusText = RunHelp;
     }
 
     public void TogglePauseFromHotkey()
@@ -660,12 +660,37 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SyncCoordinateOverlay();
         RaiseCommandStates();
     }
-    private void AttachCollection(ObservableCollection<AutomationAction> actions) { actions.CollectionChanged += ActionsOnCollectionChanged; foreach (var action in actions) action.PropertyChanged += ActionOnPropertyChanged; }
-    private void DetachCollection(ObservableCollection<AutomationAction> actions) { actions.CollectionChanged -= ActionsOnCollectionChanged; foreach (var action in actions) action.PropertyChanged -= ActionOnPropertyChanged; }
-    private void ActionsOnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) { if (e.OldItems is not null) foreach (AutomationAction action in e.OldItems) action.PropertyChanged -= ActionOnPropertyChanged; if (e.NewItems is not null) foreach (AutomationAction action in e.NewItems) action.PropertyChanged += ActionOnPropertyChanged; MarkModified(); SyncScriptFromVisual(); CaptureWorkflowHistory(); RaiseCommandStates(); SyncCoordinateOverlay(); }
+    private void AttachCollection(ObservableCollection<AutomationAction> actions)
+    {
+        actions.CollectionChanged += ActionsOnCollectionChanged;
+        foreach (var action in actions) action.PropertyChanged += ActionOnPropertyChanged;
+        RefreshEnabledSteps();
+    }
+
+    private void DetachCollection(ObservableCollection<AutomationAction> actions)
+    {
+        actions.CollectionChanged -= ActionsOnCollectionChanged;
+        foreach (var action in actions) action.PropertyChanged -= ActionOnPropertyChanged;
+    }
+
+    private void ActionsOnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.OldItems is not null)
+            foreach (AutomationAction action in e.OldItems) action.PropertyChanged -= ActionOnPropertyChanged;
+        if (e.NewItems is not null)
+            foreach (AutomationAction action in e.NewItems) action.PropertyChanged += ActionOnPropertyChanged;
+        RefreshEnabledSteps();
+        MarkModified();
+        SyncScriptFromVisual();
+        CaptureWorkflowHistory();
+        RaiseCommandStates();
+        SyncCoordinateOverlay();
+    }
+
     private void ActionOnPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (_suspendWorkflowHistory || e.PropertyName is nameof(AutomationAction.IsCurrent) or nameof(AutomationAction.Summary)) return;
+        if (e.PropertyName == nameof(AutomationAction.Enabled)) RefreshEnabledSteps();
         MarkModified(); SyncScriptFromVisual(); CaptureWorkflowHistory(); SyncCoordinateOverlay();
     }
     private void SyncScriptFromVisual() { if (_syncingScript) return; _syncingScript = true; try { _scriptText = _scriptParser.Serialize(Actions); OnPropertyChanged(nameof(ScriptText)); ScriptErrors = string.Empty; } finally { _syncingScript = false; } }
@@ -698,6 +723,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanEditWorkflow));
         OnPropertyChanged(nameof(CanChooseTarget));
         OnPropertyChanged(nameof(StartPrompt));
+        NotifyGuidance();
         OnPropertyChanged(nameof(ShowSteamConnect));
         OnPropertyChanged(nameof(CanConnectSteam));
         OnPropertyChanged(nameof(IsConnectingSteam));

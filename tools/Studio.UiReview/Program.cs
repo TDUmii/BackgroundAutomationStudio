@@ -40,10 +40,10 @@ internal static class Program
                 settings.Current.PlaybackMode = PlaybackModes.GameForeground;
                 var windows = new WindowManager();
                 foreach (var (state, width, height) in new[]
-                    { ("empty", 1280, 820), ("linked", 940, 600), ("connected", 1060, 690),
+                    { ("empty", 1280, 820), ("empty-compact", 940, 600), ("linked", 940, 600), ("connected", 1060, 690),
                       ("loaded", 1280, 820), ("compact", 940, 600), ("find", 940, 600),
-                      ("example", 1280, 820), ("example-compact", 940, 600), ("practice", 1240, 808),
-                      ("script", 1060, 700), ("history", 1120, 720), ("issue", 940, 600), ("palette", 940, 600), ("functions", 1120, 720), ("invalid", 1120, 720) })
+                      ("example", 1280, 820), ("example-compact", 940, 600), ("example-blocked", 940, 600), ("practice", 1240, 808),
+                      ("skipped", 940, 600), ("script", 1060, 700), ("history", 1120, 720), ("issue", 940, 600), ("palette", 940, 600), ("functions", 1120, 720), ("invalid", 1120, 720) })
                 {
                     using var picker = new WindowPickerService(windows);
                     using var vm = new MainViewModel(windows, picker, new(windows), new BackgroundAutomationRunner(windows),
@@ -53,7 +53,7 @@ internal static class Program
                         vm.OpenGameExampleAsync().GetAwaiter().GetResult();
                         if (!vm.ExampleOpen || !vm.GameLocked || vm.Actions.Count == 0)
                             throw new InvalidOperationException("Game example did not load.");
-                        if (state == "example") vm.ActiveMode = PlaybackModes.Automatic;
+                        if (state is "example" or "example-blocked") vm.ActiveMode = PlaybackModes.Automatic;
                         else vm.ActiveMode = PlaybackModes.GameForeground;
                     }
                     else if (state is "linked" or "connected")
@@ -80,7 +80,7 @@ internal static class Program
                         vm.ScriptText = new ScriptParser().Serialize(example.Actions);
                         vm.SelectedAction = vm.Actions[2];
                     }
-                    else if (state != "empty")
+                    else if (!state.StartsWith("empty", StringComparison.Ordinal))
                     {
                         vm.SetTarget(new WindowTarget
                         {
@@ -120,6 +120,7 @@ internal static class Program
                         if (!vm.HasReport || vm.LastRunFailed)
                             throw new InvalidOperationException("Offline preflight did not produce its report.");
                     }
+                    if (state == "skipped") vm.ScriptText = "# DISABLED KEY W";
                     if (state == "invalid") { vm.RepeatMode = RepeatModes.UntilTime; vm.ScheduleValue = "26:33"; }
                     if (state == "script") vm.ScriptText += "\nHOLD W+ 120";
                     var shell = new MainWindow(vm, settings);
@@ -133,6 +134,7 @@ internal static class Program
                     if (state is "history" or "issue") shell.LogTab.IsSelected = true;
                     if (state == "palette") shell.BlocksButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Render(shell, root, $"{language}-{state}", width, height, log);
+                    VerifySetup(shell, vm, state, language);
                     if (state is "connected" or "linked")
                     {
                         var expected = state == "linked" ? vm.ConnectSteamCommand : vm.StartRecordCommand;
@@ -209,6 +211,52 @@ internal static class Program
             return 0;
         }
         finally { bindings.Listeners.Remove(listener); }
+    }
+
+    private static void VerifySetup(MainWindow shell, MainViewModel vm, string state, string language)
+    {
+        static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (state.StartsWith("empty", StringComparison.Ordinal))
+        {
+            if (shell.PracticeButton.Command != vm.PracticeCommand || shell.SteamExampleButton.Command != vm.OpenGameExampleCommand ||
+                shell.MovementExampleButton.Command != vm.SampleCommand || shell.StarterExamples.ActualHeight < 160 ||
+                shell.StartScroll.ScrollableHeight > 1 || shell.StarterExamples.Visibility != Visibility.Visible)
+                throw new InvalidOperationException($"Starter choices do not fit in {state} ({shell.StartScroll.ScrollableHeight} DIP overflow).");
+            if (state == "empty" && shell.HarborPreview.ActualHeight < 110)
+                throw new InvalidOperationException("Missing full-size practice illustration.");
+            if (state == "empty-compact")
+            {
+                Press(shell.LanguageButton);
+                if (vm.EditorLanguage == language || vm.Actions.Count != 0 || vm.IsModified) throw new InvalidOperationException("Language switch edited the project.");
+                Press(shell.LanguageButton);
+                if (vm.EditorLanguage != language || vm.IsModified) throw new InvalidOperationException("Language did not switch back.");
+            }
+        }
+
+        var fix = state switch
+        {
+            "invalid" => SetupAction.Schedule,
+            "skipped" => SetupAction.Steps,
+            "example-blocked" or "example" => SetupAction.Mode,
+            "practice" => SetupAction.Room,
+            "script" => SetupAction.Script,
+            _ => SetupAction.None
+        };
+        if (fix == SetupAction.None) return;
+        if (vm.Guidance.Action != fix || shell.SetupFixButton.Visibility != Visibility.Visible ||
+            shell.SetupFixButton.ActualHeight < 30 || shell.SetupMessage.ActualHeight < 12 || vm.CanPlay)
+            throw new InvalidOperationException($"Missing fix for {state}.");
+        if (fix == SetupAction.Room) return; // The live practice window is explicitly opt-in.
+        var script = vm.ScriptText;
+        var dirty = vm.IsModified;
+        var schedule = vm.ScheduleValue;
+        if (fix == SetupAction.Script) shell.VisualTab.IsSelected = true;
+        Press(shell.SetupFixButton);
+        if (vm.ScriptText != script || vm.ScheduleValue != schedule || vm.IsModified != dirty || vm.IsRecording || vm.IsRunning ||
+            (fix == SetupAction.Mode && (!vm.GameModeMatches || !vm.CanPlay)) ||
+            (fix == SetupAction.Script && !shell.ScriptTab.IsSelected) ||
+            (fix == SetupAction.Steps && (vm.SelectedAction != vm.Actions[0] || vm.SelectedAction.Enabled || vm.CanPlay)))
+            throw new InvalidOperationException($"Unexpected effect of fix for {state}.");
     }
 
     // Render the real VM halfway through a run. This provider cannot resolve a

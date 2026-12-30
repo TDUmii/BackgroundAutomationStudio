@@ -312,6 +312,74 @@ public partial class MainWindow : Window
     private void SettingsButton_Click(object sender, RoutedEventArgs e) => ShowSettings();
     private void HotkeyButton_Click(object sender, RoutedEventArgs e) => ShowSettings();
 
+    private void SetupFixButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel { IsIdle: true } vm) return;
+        // Re-read the current blocker. The selection or schedule can change after mouse-down.
+        switch (vm.Guidance.Action)
+        {
+            case SetupAction.Schedule:
+                ScheduleField.BringIntoView();
+                if (IsActive) { ScheduleField.Focus(); ScheduleField.SelectAll(); }
+                break;
+            case SetupAction.Script:
+                ScriptTab.IsSelected = true;
+                if (IsActive) ScriptBox.Focus();
+                break;
+            case SetupAction.Target:
+                SetupScroll.ScrollToTop();
+                if (IsActive) SelectWindowButton.Focus();
+                break;
+            case SetupAction.Steps:
+                VisualTab.IsSelected = true;
+                if (vm.Actions.FirstOrDefault() is not { } first) return;
+                vm.SelectedAction = first;
+                WorkflowList.ScrollIntoView(first);
+                if (IsActive)
+                {
+                    WorkflowList.UpdateLayout();
+                    if (WorkflowList.ItemContainerGenerator.ContainerFromItem(first) is ListBoxItem item) item.Focus();
+                }
+                break;
+            case SetupAction.Settings:
+                ShowSettings();
+                break;
+            case SetupAction.Mode:
+                if (vm.UseGameModeCommand.CanExecute(null)) vm.UseGameModeCommand.Execute(null);
+                EngineSelector.BringIntoView();
+                if (IsActive) EngineSelector.Focus();
+                break;
+            case SetupAction.Room:
+                if (vm.PracticeCommand.CanExecute(null)) vm.PracticeCommand.Execute(null);
+                break;
+        }
+    }
+
+    private void LanguageButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel { IsIdle: true } vm) return;
+        var previous = _settings.Current.Language;
+        _settings.Current.Language = previous == "vi" ? "en" : "vi";
+        try { _settings.Save(_settings.Current); }
+        catch (Exception error)
+        {
+            _settings.Current.Language = previous;
+            SettingsError(error);
+            return;
+        }
+        ApplyEditorLanguage(vm);
+        UpdateHotkeyLabel(_runRegistered, _pauseRegistered, _recordRegistered);
+    }
+
+    private void ApplyEditorLanguage(MainViewModel viewModel)
+    {
+        LocalizationService.Apply(_settings.Current.Language);
+        BuildBlockPalette(viewModel);
+        viewModel.RefreshLanguage();
+        UpdateBlockPaletteButton();
+        UpdateTitleBarTooltips();
+    }
+
     private void ShowSettings()
     {
         if (DataContext is not MainViewModel { IsIdle: true }) return;
@@ -324,15 +392,7 @@ public partial class MainWindow : Window
             if (dialog.ShowDialog() != true || dialog.Result is null) return;
             try { _settings.Save(dialog.Result); }
             catch (Exception error) { SettingsError(error); return; }
-            LocalizationService.Apply(dialog.Result.Language);
-            if (DataContext is MainViewModel vm)
-            {
-                BuildBlockPalette(vm);
-                vm.RefreshLanguage();
-            }
-            UpdateBlockPaletteButton();
-            UpdateHotkeyLabel();
-            UpdateTitleBarTooltips();
+            if (DataContext is MainViewModel vm) ApplyEditorLanguage(vm);
         }
         finally
         {
@@ -361,13 +421,16 @@ public partial class MainWindow : Window
                 MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
+    private bool _runRegistered = true, _pauseRegistered = true, _recordRegistered = true;
+
     private void UpdateHotkeyLabel(bool run = true, bool pause = true, bool record = true)
     {
+        (_runRegistered, _pauseRegistered, _recordRegistered) = (run, pause, record);
         if (_settings.IsPreview)
         {
             HotkeyText.Text = LocalizationService.Get("PreviewMode");
             HotkeyText.Foreground = new SolidColorBrush(Color.FromRgb(255, 204, 130));
-            HotkeyButton.ToolTip = RunButton.ToolTip = RecordButton.ToolTip = LocalizationService.Get("PreviewModeHelp");
+            HotkeyButton.ToolTip = LocalizationService.Get("PreviewModeHelp");
             AutomationProperties.SetName(HotkeyButton, HotkeyText.Text);
             return;
         }
@@ -379,8 +442,8 @@ public partial class MainWindow : Window
         HotkeyText.Foreground = ready ? (Brush)FindResource("TextPrimary") : new SolidColorBrush(Color.FromRgb(255, 184, 190));
         HotkeyButton.ToolTip = string.Join(Environment.NewLine, Line("RunStopShort", settings.RunHotkey, run),
             Line("PauseShort", settings.PauseHotkey, pause), Line("RecordHotkey", settings.RecordHotkey, record));
-        RunButton.ToolTip = run ? HotkeyButton.ToolTip : LocalizationService.Get("HotkeyUnavailable");
-        RecordButton.ToolTip = Line("RecordHotkey", settings.RecordHotkey, record);
+        AutomationProperties.SetAcceleratorKey(RunButton, run ? settings.RunHotkey : "");
+        AutomationProperties.SetAcceleratorKey(RecordButton, record ? settings.RecordHotkey : "");
         AutomationProperties.SetName(HotkeyButton, HotkeyButton.ToolTip.ToString());
     }
 

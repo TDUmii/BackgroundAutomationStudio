@@ -288,7 +288,7 @@ public sealed partial class MainViewModel
         if (IsPreview) return;
         if (IsRecording) StopRecording();
         else if (StartRecordCommand.CanExecute(null)) StartRecording();
-        else if (IsIdle) StatusText = L("Connect a target before recording.", "Hãy kết nối cửa sổ đích trước khi ghi.");
+        else if (IsIdle) StatusText = RecordHelp;
     }
 
     private void StartRecording()

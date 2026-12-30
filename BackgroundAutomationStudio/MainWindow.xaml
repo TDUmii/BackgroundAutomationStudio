@@ -1,4 +1,4 @@
-<Window x:Class="BackgroundAutomationStudio.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:infra="clr-namespace:BackgroundAutomationStudio.Infrastructure" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework" Title="Background Automation Studio" Icon="Assets/app-icon.ico" Width="1280" Height="820" MinWidth="940" MinHeight="600" UseLayoutRounding="True" WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize" Closing="Window_Closing" SourceInitialized="Window_SourceInitialized" StateChanged="Window_StateChanged" PreviewKeyDown="Window_PreviewKeyDown"
+<Window x:Class="BackgroundAutomationStudio.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:practice="clr-namespace:BackgroundAutomationStudio.Practice" xmlns:infra="clr-namespace:BackgroundAutomationStudio.Infrastructure" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework" Title="Background Automation Studio" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Icon="Assets/app-icon.ico" Width="1280" Height="820" MinWidth="940" MinHeight="600" UseLayoutRounding="True" WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize" Closing="Window_Closing" SourceInitialized="Window_SourceInitialized" StateChanged="Window_StateChanged" PreviewKeyDown="Window_PreviewKeyDown"
         AllowDrop="True" PreviewDragEnter="Window_PreviewDragOver" PreviewDragOver="Window_PreviewDragOver" PreviewDragLeave="Window_PreviewDragLeave" PreviewDrop="Window_PreviewDrop">
     <shell:WindowChrome.WindowChrome><shell:WindowChrome CaptionHeight="34" ResizeBorderThickness="6" CornerRadius="0" GlassFrameThickness="0" UseAeroCaptionButtons="False"/></shell:WindowChrome.WindowChrome>
     <Window.InputBindings><KeyBinding Key="N" Modifiers="Control" Command="{Binding NewCommand}"/><KeyBinding Key="O" Modifiers="Control" Command="{Binding OpenCommand}"/><KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveCommand}"/><KeyBinding Key="Z" Modifiers="Control" Command="{Binding UndoCommand}"/><KeyBinding Key="Y" Modifiers="Control" Command="{Binding RedoCommand}"/><KeyBinding Key="Z" Modifiers="Control+Shift" Command="{Binding RedoCommand}"/></Window.InputBindings>
@@ -23,6 +23,25 @@
             <Setter Property="StrokeEndLineCap" Value="Round"/>
             <Setter Property="StrokeLineJoin" Value="Round"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
+        </Style>
+        <infra:HarborPreviewHeight x:Key="HarborHeight"/>
+        <Style x:Key="ExampleRow" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="MinHeight" Value="48"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#202630"/></Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ExampleGlyph" TargetType="Path" BasedOn="{StaticResource ToolGlyph}">
+            <Setter Property="Width" Value="21"/><Setter Property="Height" Value="19"/>
+            <Setter Property="Stroke" Value="#99BDF3"/><Setter Property="HorizontalAlignment" Value="Left"/>
+        </Style>
+        <Style x:Key="ExampleArrow" TargetType="Path" BasedOn="{StaticResource ToolGlyph}">
+            <Setter Property="Data" Value="M3 1 L9 7 L3 13"/><Setter Property="Height" Value="13"/>
+            <Setter Property="Width" Value="8"/><Setter Property="Margin" Value="0"/>
         </Style>
     </Window.Resources>
     <Grid Background="{StaticResource AppBackground}">
@@ -49,8 +68,17 @@
         </Border>
         <DockPanel Grid.Row="1" Margin="4,0" Background="{StaticResource AppBackground}">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="LanguageButton" Style="{StaticResource TopMenuButton}" Click="LanguageButton_Click"
+                        IsEnabled="{Binding IsIdle}" ToolTip="{DynamicResource SwitchLanguageHelp}" Padding="9,0"
+                        AutomationProperties.Name="{DynamicResource SwitchLanguageHelp}">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Data="M2 12 A10 10 0 1 1 22 12 A10 10 0 1 1 2 12 M2 12 H22 M12 2 C5 8 5 16 12 22 C19 16 19 8 12 2"
+                              Style="{StaticResource ToolGlyph}" Margin="0,0,6,0"/>
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource SwitchLanguage}"/>
+                    </StackPanel>
+                </Button>
                 <Button x:Name="HotkeyButton" Style="{StaticResource TopMenuButton}" IsEnabled="{Binding IsIdle}" Click="HotkeyButton_Click"><StackPanel Orientation="Horizontal"><Path Data="M3,5 L21,5 M3,12 L21,12 M3,19 L21,19 M7,2 L7,8 M16,9 L16,15 M10,16 L10,22" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.5" Width="18" Height="18" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock x:Name="HotkeyText" MaxWidth="235" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center"/></StackPanel></Button>
-                <Button Style="{StaticResource TopMenuButton}" IsEnabled="{Binding IsIdle}" Click="SettingsButton_Click"><StackPanel Orientation="Horizontal"><Path Data="M12,3 A2,2 0 1 0 12,7 A2,2 0 1 0 12,3 M5,12 A2,2 0 1 0 5,16 A2,2 0 1 0 5,12 M18,12 A2,2 0 1 0 18,16 A2,2 0 1 0 18,12 M3,5 L10,5 M14,5 L21,5 M3,14 L3,14 M7,14 L16,14 M20,14 L21,14" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.4" Width="18" Height="18" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock Text="{DynamicResource MenuSettings}" VerticalAlignment="Center"/></StackPanel></Button>
+                <Button x:Name="SettingsButton" Style="{StaticResource TopMenuButton}" IsEnabled="{Binding IsIdle}" Click="SettingsButton_Click" AutomationProperties.Name="{DynamicResource MenuSettings}"><StackPanel Orientation="Horizontal"><Path Data="M12,3 A2,2 0 1 0 12,7 A2,2 0 1 0 12,3 M5,12 A2,2 0 1 0 5,16 A2,2 0 1 0 5,12 M18,12 A2,2 0 1 0 18,16 A2,2 0 1 0 18,12 M3,5 L10,5 M14,5 L21,5 M3,14 L3,14 M7,14 L16,14 M20,14 L21,14" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.4" Width="18" Height="18" Stretch="Uniform" Margin="0,0,8,0"/><TextBlock Text="{DynamicResource MenuSettings}" VerticalAlignment="Center"/></StackPanel></Button>
             </StackPanel>
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
                 <Button x:Name="FileMenuButton" Content="{DynamicResource MenuFile}" Style="{StaticResource TopMenuButton}" Click="MenuButton_Click"><Button.ContextMenu><ContextMenu Placement="Bottom"><MenuItem Header="{DynamicResource NewProject}" Command="{Binding NewCommand}" InputGestureText="Ctrl+N"/><MenuItem Header="{DynamicResource Open}" Command="{Binding OpenCommand}" InputGestureText="Ctrl+O"/><MenuItem Header="{DynamicResource Save}" Command="{Binding SaveCommand}" InputGestureText="Ctrl+S"/><MenuItem Header="{DynamicResource SaveAs}" Command="{Binding SaveAsCommand}"/><Separator/><MenuItem Header="{DynamicResource PracticeMenu}" Command="{Binding PracticeCommand}"/><MenuItem Header="{DynamicResource SteamExampleMenu}" Command="{Binding OpenGameExampleCommand}" ToolTip="{DynamicResource SteamExampleTip}"/></ContextMenu></Button.ContextMenu></Button>
@@ -80,7 +108,7 @@
             <Border Style="{StaticResource Panel}" Padding="0">
                 <Grid>
                     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ScrollViewer x:Name="SetupScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/></ScrollViewer.Resources>
                         <StackPanel Margin="17,16,17,12">
                             <TextBlock Text="{DynamicResource TargetWindow}" FontWeight="SemiBold" FontSize="18"/>
@@ -111,7 +139,7 @@
                                     </StackPanel>
                                 </Button>
                             </Grid>
-                            <TextBlock Text="{DynamicResource TargetHelp}" Foreground="{StaticResource TextSecondary}" Margin="0,10,0,0">
+                            <TextBlock Text="{DynamicResource ChooseTargetHelp}" Foreground="{StaticResource TextSecondary}" Margin="0,10,0,0">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                                         <Style.Triggers><DataTrigger Binding="{Binding HasTarget}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
@@ -184,8 +212,17 @@
                                 </TextBlock.Style>
                             </TextBlock>
                             <Button x:Name="UseGameModeButton" Command="{Binding UseGameModeCommand}" Content="{Binding UseGameModeLabel}"
-                                ToolTip="{DynamicResource UseGameModeHelp}" Visibility="{Binding OfferGameMode, Converter={StaticResource BoolToVisibility}}"
-                                Background="#213B64" BorderBrush="#426CA8" Foreground="#D6E6FF" Margin="0,9,0,0" Padding="9,7"/>
+                                ToolTip="{DynamicResource UseGameModeHelp}"
+                                Background="#213B64" BorderBrush="#426CA8" Foreground="#D6E6FF" Margin="0,9,0,0" Padding="9,7">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Setter Property="Visibility" Value="{Binding OfferGameMode, Converter={StaticResource BoolToVisibility}}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Guidance.Action}" Value="Mode"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
                             <Border Margin="0,14,0,0" BorderThickness="2,0,0,0" BorderBrush="#578BD6" Padding="10,0,0,0"
                                 Visibility="{Binding ExampleOpen, Converter={StaticResource BoolToVisibility}}">
                                 <StackPanel>
@@ -206,7 +243,8 @@
                                         </Style></TextBlock.Style>
                                     </TextBlock>
                                     <Button x:Name="ReopenPracticeButton" Command="{Binding PracticeCommand}" Content="{Binding PracticeButtonLabel}"
-                                            HorizontalAlignment="Left" Padding="10,6" Margin="0,8,0,0"/>
+                                            HorizontalAlignment="Left" Padding="10,6" Margin="0,8,0,0"
+                                            Visibility="{Binding CanUseTarget, Converter={StaticResource BoolToVisibility}}"/>
                                 </StackPanel>
                             </Border>
                             <TextBlock Text="{DynamicResource RepeatMode}" FontSize="16" FontWeight="SemiBold" Margin="0,19,0,9"/>
@@ -245,11 +283,26 @@
                     </ScrollViewer>
                     <Border Grid.Row="1" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,14,16,16">
                         <StackPanel>
-                            <TextBlock Text="{Binding ScheduleError}" Foreground="#FFB8BE" Margin="0,0,0,10" AutomationProperties.LiveSetting="Polite">
-                                <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Style.Triggers>
-                                    <DataTrigger Binding="{Binding ScheduleError}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
-                                </Style.Triggers></Style></TextBlock.Style>
-                            </TextBlock>
+                            <DockPanel x:Name="SetupHintBar" Margin="0,0,0,11"
+                                       Visibility="{Binding Guidance.Visible, Converter={StaticResource BoolToVisibility}}">
+                                <Button x:Name="SetupFixButton" DockPanel.Dock="Right" Padding="10,5" MinHeight="32" Margin="9,0,0,0"
+                                        Content="{Binding Guidance.Label}" Click="SetupFixButton_Click" VerticalAlignment="Center"
+                                        AutomationProperties.HelpText="{Binding Guidance.Message}"
+                                        Visibility="{Binding Guidance.CanFix, Converter={StaticResource BoolToVisibility}}"/>
+                                <TextBlock x:Name="SetupMessage" Text="{Binding Guidance.Message}" VerticalAlignment="Center"
+                                           FontSize="12.5" LineHeight="17" AutomationProperties.LiveSetting="Polite">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                            <Setter Property="Foreground" Value="#D2DFEF"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Guidance.Action}" Value="Schedule"><Setter Property="Foreground" Value="#FFB8BE"/></DataTrigger>
+                                                <DataTrigger Binding="{Binding Guidance.Action}" Value="Script"><Setter Property="Foreground" Value="#FFB8BE"/></DataTrigger>
+                                                <DataTrigger Binding="{Binding Guidance.Action}" Value="Settings"><Setter Property="Foreground" Value="#FFB8BE"/></DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </DockPanel>
                             <StackPanel Visibility="{Binding IsRecording, Converter={StaticResource BoolToVisibility}}">
                                 <DockPanel Margin="0,0,0,12">
                                     <TextBlock DockPanel.Dock="Right" Text="{Binding RecordingTime}" FontFamily="Consolas" Foreground="#FFD8DB"/>
@@ -272,14 +325,14 @@
                                     <DataTrigger Binding="{Binding IsRunning}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                                 </Style.Triggers></Style></Grid.Style>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width=".85*"/><ColumnDefinition Width="9"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                                <Button x:Name="RecordButton" ToolTipService.ShowOnDisabled="True" Command="{Binding StartRecordCommand}" MinHeight="42" Padding="10,8"
+                                <Button x:Name="RecordButton" ToolTip="{Binding RecordHelp}" AutomationProperties.HelpText="{Binding RecordHelp}" ToolTipService.ShowOnDisabled="True" Command="{Binding StartRecordCommand}" MinHeight="42" Padding="10,8"
                                     AutomationProperties.Name="{DynamicResource Record}">
                                     <StackPanel Orientation="Horizontal">
                                         <Ellipse Width="9" Height="9" Fill="#FF949E" Margin="0,0,9,0"/>
                                         <TextBlock Text="{DynamicResource Record}" VerticalAlignment="Center" FontWeight="SemiBold"/>
                                     </StackPanel>
                                 </Button>
-                                <Button Grid.Column="2" x:Name="RunButton" ToolTipService.ShowOnDisabled="True" Command="{Binding RunCommand}" Style="{StaticResource PrimaryButton}"
+                                <Button Grid.Column="2" x:Name="RunButton" ToolTip="{Binding RunHelp}" AutomationProperties.HelpText="{Binding RunHelp}" ToolTipService.ShowOnDisabled="True" Command="{Binding RunCommand}" Style="{StaticResource PrimaryButton}"
                                     Padding="10,8" MinHeight="42" AutomationProperties.Name="{DynamicResource RunWorkflow}">
                                     <StackPanel Orientation="Horizontal">
                                         <Path Data="M1 0 L11 6 L1 12 Z" Fill="White" Width="12" Height="12" Margin="0,0,7,0"/>
@@ -306,7 +359,7 @@
                                 <Path Data="M14 1 L20 7 L14 13 M20 7 H9 Q0 7 1 17" Style="{StaticResource ToolGlyph}" Margin="0"/>
                             </Button>
                             <Button x:Name="CheckButton" Command="{Binding CheckCommand}" Content="{DynamicResource CheckWorkflow}" Margin="0,0,8,0"
-                                Padding="12,7" ToolTip="{DynamicResource CheckWorkflowHelp}"/>
+                                Padding="12,7" ToolTip="{Binding CheckHelp}" ToolTipService.ShowOnDisabled="True" AutomationProperties.HelpText="{Binding CheckHelp}"/>
                             <Button x:Name="AddActionButton" IsEnabled="{Binding CanEditWorkflow}" Content="{DynamicResource AddAction}" Style="{StaticResource PrimaryButton}" Click="MenuButton_Click"><Button.ContextMenu><ContextMenu Placement="Bottom"><MenuItem Header="{DynamicResource Click}" Command="{Binding AddActionCommand}" CommandParameter="Click"/><MenuItem Header="{DynamicResource RightClick}" Command="{Binding AddActionCommand}" CommandParameter="RightClick"/><MenuItem Header="{DynamicResource DoubleClick}" Command="{Binding AddActionCommand}" CommandParameter="DoubleClick"/><MenuItem Header="{DynamicResource Drag}" Command="{Binding AddActionCommand}" CommandParameter="Drag"/><MenuItem Header="{DynamicResource Scroll}" Command="{Binding AddActionCommand}" CommandParameter="Scroll"/><MenuItem Header="{DynamicResource MovePointer}" Command="{Binding AddActionCommand}" CommandParameter="MovePointer"/><MenuItem Header="{DynamicResource WaitForImage}" Command="{Binding AddActionCommand}" CommandParameter="WaitForImage"/><MenuItem Header="{DynamicResource ClickImage}" Command="{Binding AddActionCommand}" CommandParameter="ClickImage"/><MenuItem Header="{DynamicResource TypeText}" Command="{Binding AddActionCommand}" CommandParameter="TypeText"/><MenuItem Header="{DynamicResource KeyPress}" Command="{Binding AddActionCommand}" CommandParameter="KeyPress"/><MenuItem Header="{DynamicResource KeyHold}" Command="{Binding AddActionCommand}" CommandParameter="KeyHold"/><MenuItem Header="{DynamicResource Wait}" Command="{Binding AddActionCommand}" CommandParameter="Wait"/><MenuItem Header="{DynamicResource CallFunction}" Command="{Binding AddActionCommand}" CommandParameter="CallFunction"/></ContextMenu></Button.ContextMenu></Button>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -315,7 +368,7 @@
                             <TextBlock Text="{DynamicResource StepCounter}" Margin="0,4,0,0" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </DockPanel>
-                <TabControl x:Name="EditorTabs" SelectionChanged="EditorTabs_SelectionChanged" Grid.Row="1" Margin="12,0,12,12"><TabItem x:Name="VisualTab" Header="{DynamicResource VisualEditor}"><Grid Margin="8"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <TabControl x:Name="EditorTabs" SelectionChanged="EditorTabs_SelectionChanged" Grid.Row="1" Margin="12,0,12,12"><TabItem x:Name="VisualTab" Header="{DynamicResource VisualEditor}"><Grid Margin="8" TextElement.FontWeight="Normal"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <StackPanel Margin="0,0,0,10"><WrapPanel><Button x:Name="BlocksButton" Content="{DynamicResource ShowActionBlocks}" Click="ActionBlocksButton_Click" ToolTip="{DynamicResource ShowActionBlocksHelp}" Margin="0,0,10,6"/><Button Content="{DynamicResource FunctionsTitle}" Command="{Binding ManageFunctionsCommand}" Margin="0,0,10,6"/>
                         <Button x:Name="FindButton" Click="FindButton_Click" Padding="10,5" Margin="0,0,14,6"
                             IsEnabled="{Binding IsIdle}" AutomationProperties.Name="{DynamicResource FindWorkflow}"
@@ -366,7 +419,7 @@
                             </Button>
                         </Grid>
                     </StackPanel>
-                    <ListBox Grid.Row="1" x:Name="WorkflowList" ItemsSource="{Binding Actions}" SelectedItem="{Binding SelectedAction}" Background="Transparent" BorderThickness="0" AllowDrop="True" AlternationCount="250000" VirtualizingPanel.VirtualizationMode="Recycling" PreviewMouseRightButtonDown="WorkflowList_PreviewMouseRightButtonDown" PreviewMouseLeftButtonDown="WorkflowList_PreviewMouseLeftButtonDown" PreviewMouseMove="WorkflowList_MouseMove" PreviewDragEnter="WorkflowList_DragOver" PreviewDragOver="WorkflowList_DragOver" PreviewDrop="WorkflowList_Drop" MouseDoubleClick="WorkflowList_MouseDoubleClick">
+                    <ListBox Grid.Row="1" x:Name="WorkflowList" AutomationProperties.Name="{DynamicResource Workflow}" ItemsSource="{Binding Actions}" SelectedItem="{Binding SelectedAction}" Background="Transparent" BorderThickness="0" AllowDrop="True" AlternationCount="250000" VirtualizingPanel.VirtualizationMode="Recycling" PreviewMouseRightButtonDown="WorkflowList_PreviewMouseRightButtonDown" PreviewMouseLeftButtonDown="WorkflowList_PreviewMouseLeftButtonDown" PreviewMouseMove="WorkflowList_MouseMove" PreviewDragEnter="WorkflowList_DragOver" PreviewDragOver="WorkflowList_DragOver" PreviewDrop="WorkflowList_Drop" MouseDoubleClick="WorkflowList_MouseDoubleClick">
                         <ListBox.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/></ListBox.Resources>
                         <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border Background="Transparent" Padding="0,0,0,7"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
@@ -417,7 +470,7 @@
                                                     </MultiBinding>
                                                 </TextBlock.Text>
                                             </TextBlock>
-                                            <TextBlock x:Name="NoteText" Text="{Binding Note}" TextWrapping="NoWrap" ToolTip="{Binding Note}"
+                                            <TextBlock x:Name="NoteText" Text="{Binding Note}" FontWeight="Normal" TextWrapping="NoWrap" ToolTip="{Binding Note}"
                                                        Foreground="#A7B2C4" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                         <TextBlock x:Name="CurrentBadge" Grid.Column="5" Text="{DynamicResource Current}" Foreground="#BBD4FF"
@@ -462,9 +515,80 @@
                         <ListBox.ContextMenu><ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"><MenuItem Header="{DynamicResource RunOnce}" Command="{Binding RunStepCommand}"/><MenuItem Header="{DynamicResource RunFromHere}" Command="{Binding RunFromCommand}"/><Separator/><MenuItem Header="{DynamicResource Edit}" Command="{Binding EditCommand}"/><MenuItem Header="{DynamicResource CopyAction}" Command="{Binding CopyCommand}"/><MenuItem Header="{DynamicResource CutAction}" Command="{Binding CutCommand}"/><MenuItem Header="{DynamicResource PasteAction}" Command="{Binding PasteCommand}"/><MenuItem Header="{DynamicResource Duplicate}" Command="{Binding DuplicateCommand}"/><MenuItem Header="{DynamicResource ToggleSkip}" Command="{Binding ToggleEnabledCommand}"/><MenuItem Header="{DynamicResource Delete}" Command="{Binding DeleteCommand}"/><MenuItem Header="{DynamicResource MoveUp}" Command="{Binding MoveUpCommand}"/><MenuItem Header="{DynamicResource MoveDown}" Command="{Binding MoveDownCommand}"/></ContextMenu></ListBox.ContextMenu>
                     </ListBox>
                     <Grid Grid.Row="1" x:Name="EmptyWorkflow" Background="Transparent" AllowDrop="True" PreviewDragEnter="WorkflowList_DragOver" PreviewDragOver="WorkflowList_DragOver" PreviewDrop="WorkflowList_Drop" Visibility="{Binding Actions.Count, Converter={StaticResource EmptyCollectionToVisibility}}">
-                        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                        <ScrollViewer x:Name="StartScroll" FontWeight="Normal" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
                             HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center">
+                            <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/></ScrollViewer.Resources>
+                            <Grid>
+                            <Grid x:Name="StarterExamples" MaxWidth="492" Margin="12,4" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Visibility="{Binding StartPrompt.Examples, Converter={StaticResource BoolToVisibility}}">
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Viewbox x:Name="HarborPreview" IsHitTestVisible="False" Stretch="Uniform" MaxWidth="450"
+                                         MaxHeight="{Binding ActualHeight, ElementName=EmptyWorkflow, Converter={StaticResource HarborHeight}}">
+                                    <Viewbox.Style>
+                                        <Style TargetType="Viewbox">
+                                            <Setter Property="Margin" Value="0,0,0,14"/>
+                                            <Style.Triggers>
+                                                <Trigger Property="MaxHeight" Value="0"><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Viewbox.Style>
+                                    <Canvas Width="680" Height="286" ClipToBounds="True">
+                                        <practice:PracticeBoard Canvas.Left="-20" Canvas.Top="-69" Width="720" Height="448" Focusable="False"/>
+                                    </Canvas>
+                                </Viewbox>
+                                <StackPanel Grid.Row="1" HorizontalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource PracticeStart}" TextAlignment="Center" FontSize="23"
+                                               FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"/>
+                                    <TextBlock Text="{DynamicResource PracticeStartHint}" MaxWidth="416" Margin="0,5,0,12"
+                                               TextAlignment="Center" LineHeight="20" FontSize="14" FontWeight="Normal" Foreground="#C1CBDA"/>
+                                    <Button x:Name="PracticeButton" Command="{Binding PracticeCommand}" ToolTip="{DynamicResource PracticeTip}"
+                                            Style="{StaticResource PrimaryButton}" Padding="20,9" MinHeight="40" HorizontalAlignment="Center"
+                                            AutomationProperties.Name="{DynamicResource OpenPracticeRoom}" AutomationProperties.HelpText="{DynamicResource PracticeTip}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Data="M2 5 L12 0 L22 5 L12 10 Z M2 5 V16 L12 22 L22 16 V5 M12 10 V22 M7 2.5 L17 7.5"
+                                                  Style="{StaticResource ToolGlyph}" Stroke="White" Width="17" Height="17"/>
+                                            <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Text="{DynamicResource OpenPracticeRoom}"/>
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                                <StackPanel Grid.Row="2" Margin="0,14,0,0">
+                                    <DockPanel Margin="8,0,8,3">
+                                        <TextBlock DockPanel.Dock="Left" Text="{DynamicResource StartFromExample}" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,12,0"/>
+                                        <Border VerticalAlignment="Center" Height="1" Background="#38404D"/>
+                                    </DockPanel>
+                                    <Button x:Name="MovementExampleButton" Style="{StaticResource ExampleRow}" Command="{Binding SampleCommand}"
+                                            ToolTip="{DynamicResource RunOnceHelp}" AutomationProperties.Name="{DynamicResource MovementExample}"
+                                            AutomationProperties.HelpText="{DynamicResource MovementExampleHint}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition/><ColumnDefinition Width="22"/></Grid.ColumnDefinitions>
+                                            <Path Style="{StaticResource ExampleGlyph}" Data="M2 4 H22 V18 H2 Z M5 8 H6 M9 8 H10 M13 8 H14 M17 8 H18 M5 11 H6 M9 11 H10 M13 11 H14 M17 11 H18 M8 15 H16"/>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{DynamicResource MovementExample}" FontWeight="SemiBold" FontSize="14"/>
+                                                <TextBlock Text="{DynamicResource MovementExampleHint}" Margin="0,2,0,0" Foreground="{StaticResource TextSecondary}"/>
+                                            </StackPanel>
+                                            <Path Grid.Column="2" Style="{StaticResource ExampleArrow}"/>
+                                        </Grid>
+                                    </Button>
+                                    <Button x:Name="SteamExampleButton" Style="{StaticResource ExampleRow}" Command="{Binding OpenGameExampleCommand}"
+                                            ToolTip="{DynamicResource SteamExampleTip}" AutomationProperties.Name="{DynamicResource SteamExampleMenu}"
+                                            AutomationProperties.HelpText="{DynamicResource GameExampleHint}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition/><ColumnDefinition Width="22"/></Grid.ColumnDefinitions>
+                                            <Path Style="{StaticResource ExampleGlyph}" Data="M7,5 H15 Q18,5 19,9 L21,16 Q21,20 18,19 L14,15 H8 L4,19 Q1,20 1,16 L3,9 Q4,5 7,5 Z M5,10 H10 M7.5,7.5 V12.5 M14.5,11 H15 M17,9 H17.5"/>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="PICO PARK Classic" FontWeight="SemiBold" FontSize="14"/>
+                                                <TextBlock Text="{DynamicResource GameExampleHint}" Margin="0,2,0,0" Foreground="{StaticResource TextSecondary}"/>
+                                            </StackPanel>
+                                            <Path Grid.Column="2" Style="{StaticResource ExampleArrow}"/>
+                                        </Grid>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="480" Margin="10,18">
+                                <StackPanel.Style><Style TargetType="StackPanel"><Style.Triggers>
+                                    <DataTrigger Binding="{Binding StartPrompt.Examples}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                </Style.Triggers></Style></StackPanel.Style>
                                 <Viewbox Width="114" Height="68" Margin="0,0,0,15" HorizontalAlignment="Center">
                                     <Canvas Width="114" Height="68">
                                         <Path Stroke="#6983AD" StrokeThickness="1.4" Data="M20 16 V51 Q20 55 25 55 H37 M20 34 H37"/>
@@ -489,14 +613,8 @@
                                         Content="{DynamicResource WaitForColor}" Margin="4,3"
                                         Visibility="{Binding StartPrompt.OfferColorWait, Converter={StaticResource BoolToVisibility}}"/>
                                 </WrapPanel>
-                                <WrapPanel HorizontalAlignment="Center" Visibility="{Binding StartPrompt.Examples, Converter={StaticResource BoolToVisibility}}">
-                                    <Button x:Name="PracticeButton" Content="{DynamicResource PracticeRoom}" Command="{Binding PracticeCommand}"
-                                            ToolTip="{DynamicResource PracticeTip}" Margin="4,3" Background="#143A34" BorderBrush="#32796A" Foreground="#ACF7E5"/>
-                                    <Button Content="{DynamicResource SampleSteps}" Command="{Binding SampleCommand}" Margin="4,3" ToolTip="{DynamicResource RunOnceHelp}"/>
-                                    <Button x:Name="SteamExampleButton" Content="{DynamicResource SteamExample}" Command="{Binding OpenGameExampleCommand}"
-                                            ToolTip="{DynamicResource SteamExampleTip}" Margin="4,3" Background="#213B64" BorderBrush="#426CA8" Foreground="#D6E6FF"/>
-                                </WrapPanel>
                             </StackPanel>
+                            </Grid>
                         </ScrollViewer>
                     </Grid>
                     <Grid Grid.Row="2" Margin="0,8,0,0">
