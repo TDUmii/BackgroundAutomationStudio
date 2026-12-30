@@ -25,6 +25,7 @@ public sealed class WorkflowStepGlyph : IMultiValueConverter
     private static readonly DrawingImage Hold = Path("M2 7 H16 V15 H2 Z M6 11 H12 M9 1 V5 M6.5 2.5 L9 5 L11.5 2.5");
     private static readonly DrawingImage Text = Path("M3 6 V3 H15 V6 M9 3 V15 M6 15 H12");
     private static readonly DrawingImage Picture = Path("M2 3 H16 V15 H2 Z M2 13 L6 9 L9 12 L12 9 L16 13 M11 6.3 A1 1 0 1 1 10.99 6.3");
+    private static readonly DrawingImage Swatch = Path("M3 10 L10 3 L15 8 L8 15 H3 Z M6 7 L11 12 M2 16 H16");
     private static readonly DrawingImage Function = Path("M6 2 H4.5 Q3 2 3 4 V7 L1.5 9 L3 11 V14 Q3 16 4.5 16 H6 M12 2 H13.5 Q15 2 15 4 V7 L16.5 9 L15 11 V14 Q15 16 13.5 16 H12 M7 9 H11");
 
     public object Convert(object[] values, Type targetType, object parameter, System.Globalization.CultureInfo culture)
@@ -32,6 +33,10 @@ public sealed class WorkflowStepGlyph : IMultiValueConverter
         if (values.Length == 0) return DependencyProperty.UnsetValue;
         return values[0] switch
         {
+            "Drag" => Drag, "Click" or "DoubleClick" => Mouse, "RightClick" => Right,
+            "MovePointer" => Pointer, "Scroll" => Wheel,
+            "KeyPress" => Key, "KeyHold" => Hold, "TypeText" => Text, "CallFunction" => Function,
+            "ClickImage" or "WaitForImage" => Picture, "ClickColor" or "WaitForColor" => Swatch,
             ColorScanAction color when ColorScanAction.TryParseColor(color.ColorHex, out var r, out var g, out var b) =>
                 Draw(null, new SolidColorBrush(Color.FromRgb(r, g, b))),
             ImageScanAction or ColorScanAction => Picture,

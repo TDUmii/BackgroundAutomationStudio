@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Windows;
 using BackgroundAutomationStudio.Models;
+using BackgroundAutomationStudio.Services;
 using BackgroundAutomationStudio.ViewModels;
 
 namespace BackgroundAutomationStudio.Infrastructure;
@@ -31,7 +32,7 @@ internal sealed class WorkflowDrag : IDisposable
 
     internal static WorkflowDrag? Start(MainViewModel vm, AutomationAction? row, string? block)
     {
-        if (!vm.CanEditWorkflow || (row is null ? string.IsNullOrWhiteSpace(block) :
+        if (!vm.CanEditWorkflow || (row is null ? block is null || ActionCatalog.Find(block) == null :
                 block != null || !vm.Actions.Contains(row))) return null;
         return new WorkflowDrag(vm, row, block);
     }

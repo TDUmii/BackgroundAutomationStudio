@@ -57,7 +57,7 @@ public partial class MainWindow : Window
             viewModel.ClearFind();
         };
         FunctionPanel.IsVisibleChanged += FunctionPanel_IsVisibleChanged;
-        AddColorActionsToMenu(viewModel);
+        Picker.Finished += FinishActionPicker;
         BuildBlockPalette(viewModel);
         UpdateBlockPaletteButton();
         Topmost = settings.Current.AlwaysOnTop;
@@ -86,7 +86,7 @@ public partial class MainWindow : Window
     private static extern bool IsWindowEnabled(IntPtr hwnd);
 
     // ShowDialog and native message boxes disable the owner outside WPF's IsEnabled property.
-    private bool CanStartFromShortcut() => !_allowClose && !_closePromptInProgress && IsEnabled &&
+    private bool CanStartFromShortcut() => !PickerOpen && !_allowClose && !_closePromptInProgress && IsEnabled &&
         IsWindowEnabled(new WindowInteropHelper(this).Handle) &&
         !OwnedWindows.Cast<Window>().Any(window => window.IsVisible && window.ShowActivated);
 
@@ -98,6 +98,9 @@ public partial class MainWindow : Window
     private void PlaybackViewChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (sender is not MainViewModel vm) return;
+        if (PickerOpen && (e.PropertyName == nameof(MainViewModel.IsIdle) && !vm.IsIdle ||
+            e.PropertyName == nameof(MainViewModel.CanEditWorkflow) && !vm.CanEditWorkflow))
+            FinishActionPicker(null);
         if (e.PropertyName == nameof(MainViewModel.IsRunning) && !vm.IsRunning)
         {
             _followTimer?.Stop();
@@ -154,27 +157,34 @@ public partial class MainWindow : Window
         Panel.SetZIndex(palette, 2);
         var stack = new StackPanel();
         stack.Children.Add(new TextBlock { Text = LocalizationService.Language == "vi" ? "KHỐI THAO TÁC" : "ACTION BLOCKS", Foreground = new SolidColorBrush(Color.FromRgb(135, 146, 163)), FontSize = 10, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 8) });
-        string? currentCategory = null;
-        foreach (var block in new[]
+        ActionGroup? current = null;
+        foreach (var block in ActionCatalog.All)
         {
-            ("Click", "Pointer", "#356FCC"), ("RightClick", "Pointer", "#356FCC"), ("DoubleClick", "Pointer", "#356FCC"),
-            ("Drag", "Pointer", "#356FCC"), ("Scroll", "Pointer", "#356FCC"), ("MovePointer", "Pointer", "#356FCC"),
-            ("WaitForImage", "Vision", "#7654B3"), ("ClickImage", "Vision", "#7654B3"),
-            ("WaitForColor", "Vision", "#7654B3"), ("ClickColor", "Vision", "#7654B3"),
-            ("TypeText", "Input", "#27835F"), ("KeyPress", "Input", "#27835F"), ("KeyHold", "Input", "#27835F"),
-            ("Wait", "Flow", "#A16A24"), ("CallFunction", "Reuse", "#A14572")
-        })
-        {
-            if (!string.Equals(currentCategory, block.Item2, StringComparison.Ordinal))
+            if (current != block.Group)
             {
-                currentCategory = block.Item2;
-                var categoryName = (block.Item2, LocalizationService.Language) switch
+                current = block.Group;
+                stack.Children.Add(new TextBlock
                 {
-                    ("Pointer", "vi") => "CHUỘT", ("Vision", "vi") => "NHẬN DIỆN", ("Input", "vi") => "BÀN PHÍM", ("Flow", "vi") => "LUỒNG", ("Reuse", "vi") => "DÙNG LẠI", _ => block.Item2.ToUpperInvariant()
-                };
-                stack.Children.Add(new TextBlock { Text = categoryName, Foreground = new SolidColorBrush(Color.FromRgb(175, 185, 201)), FontSize = 9, FontWeight = FontWeights.Bold, Margin = new Thickness(2, currentCategory == "Pointer" ? 0 : 7, 0, 4) });
+                    Text = block.Category, Foreground = new SolidColorBrush(Color.FromRgb(191, 204, 223)),
+                    FontSize = 12, FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(2, current == ActionGroup.Pointer ? 0 : 8, 0, 6)
+                });
             }
-            var button = new Button { Tag = block.Item1, Content = LocalizationService.Get(block.Item1), Command = viewModel.AddActionCommand, CommandParameter = block.Item1, Background = (Brush)new BrushConverter().ConvertFromString(block.Item3)!, Foreground = Brushes.White, BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 7, 8, 7), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand, ToolTip = LocalizationService.Language == "vi" ? "Kéo vào quy trình hoặc nhấp để thêm" : "Drag into the workflow or click to add" };
+            var tint = block.Group switch
+            {
+                ActionGroup.Pointer => "#244675", ActionGroup.Vision => "#493C6C",
+                ActionGroup.Keyboard => "#21564A", _ => "#554232"
+            };
+            var button = new Button
+            {
+                Tag = block.Key, Content = block.Name, Command = viewModel.AddActionCommand, CommandParameter = block.Key,
+                Background = (Brush)new BrushConverter().ConvertFromString(tint)!, Foreground = Brushes.White,
+                BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(9, 7, 6, 7), Margin = new Thickness(0, 0, 0, 5), Cursor = Cursors.Hand,
+                ToolTip = block.Description + Environment.NewLine + (LocalizationService.Language == "vi"
+                    ? "Kéo vào quy trình hoặc nhấp để thêm." : "Drag into the workflow or click to add.")
+            };
+            AutomationProperties.SetHelpText(button, block.Description);
             button.PreviewMouseLeftButtonDown += PaletteBlock_PreviewMouseLeftButtonDown;
             button.PreviewMouseMove += WorkflowList_MouseMove;
             stack.Children.Add(button);
@@ -208,16 +218,51 @@ public partial class MainWindow : Window
     private void PaletteBlock_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) =>
         _dragPress = sender is Button { Tag: string type } button ? (button, e.GetPosition(this), null, type) : null;
 
-    private void AddColorActionsToMenu(MainViewModel viewModel)
+    private bool PickerOpen => ActionPickerLayer.Visibility == Visibility.Visible;
+    private IInputElement? _pickerOpener;
+
+    private void AddActionButton_Click(object sender, RoutedEventArgs e) => ShowActionPicker();
+
+    private void ShowActionPicker()
     {
-        if (AddActionButton.ContextMenu is not { } menu) return;
-        var typeTextIndex = menu.Items.OfType<MenuItem>().ToList().FindIndex(item => Equals(item.CommandParameter, "TypeText"));
-        var insertAt = typeTextIndex < 0 ? menu.Items.Count : typeTextIndex;
-        foreach (var (resource, parameter) in new[] { ("WaitForColor", "WaitForColor"), ("ClickColor", "ClickColor") })
+        if (PickerOpen || _workflowDrag != null || DataContext is not MainViewModel { CanEditWorkflow: true, IsFunctionPanelOpen: false }) return;
+        _pickerOpener = Keyboard.FocusedElement;
+        Picker.Reset();
+        ActionPickerLayer.Visibility = Visibility.Visible;
+        MainToolbar.IsEnabled = Workspace.IsEnabled = false;
+        Picker.FocusSearch();
+    }
+
+    private void ActionPickerLayer_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource != ActionPickerLayer) return;
+        e.Handled = true;
+        FinishActionPicker(null);
+    }
+
+    private void FinishActionPicker(string? key)
+    {
+        if (!PickerOpen) return;
+        ActionPickerLayer.Visibility = Visibility.Collapsed;
+        MainToolbar.IsEnabled = Workspace.IsEnabled = true;
+        var opener = _pickerOpener;
+        _pickerOpener = null;
+        if (IsActive)
         {
-            var item = new MenuItem { Command = viewModel.AddActionCommand, CommandParameter = parameter };
-            item.SetResourceReference(HeaderedItemsControl.HeaderProperty, resource);
-            menu.Items.Insert(insertAt++, item);
+            if (opener is UIElement { IsEnabled: true, IsVisible: true } element) element.Focus();
+            else AddActionButton.Focus();
+        }
+        if (key == null || DataContext is not MainViewModel { CanEditWorkflow: true } vm ||
+            ActionCatalog.Find(key) == null || !vm.AddActionCommand.CanExecute(key)) return;
+        var count = vm.Actions.Count;
+        vm.AddActionCommand.Execute(key);
+        if (vm.Actions.Count <= count || vm.SelectedAction == null) return;
+        VisualTab.IsSelected = true;
+        WorkflowList.ScrollIntoView(vm.SelectedAction);
+        if (IsActive)
+        {
+            WorkflowList.UpdateLayout();
+            if (WorkflowList.ItemContainerGenerator.ContainerFromItem(vm.SelectedAction) is ListBoxItem item) item.Focus();
         }
     }
 
@@ -498,7 +543,7 @@ public partial class MainWindow : Window
 
     private string? DraggedProject(DragEventArgs e)
     {
-        if (DataContext is not MainViewModel { IsIdle: true } || _closePromptInProgress || _allowClose ||
+        if (PickerOpen || DataContext is not MainViewModel { IsIdle: true } || _closePromptInProgress || _allowClose ||
             (e.AllowedEffects & DragDropEffects.Copy) == 0) return null;
         return StudioStartupOptions.SingleProject(e.Data.GetData(DataFormats.FileDrop, false) as string[]);
     }
@@ -597,6 +642,36 @@ public partial class MainWindow : Window
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (DataContext is not MainViewModel vm) return;
+        if (PickerOpen)
+        {
+            // Keep document shortcuts out of the picker. Text editing commands belong to its search box.
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            {
+                if (e.Key is Key.N or Key.O or Key.S) e.Handled = true;
+                if (e.Key is Key.Z or Key.Y)
+                {
+                    e.Handled = true;
+                    if (Picker.Query.IsKeyboardFocusWithin)
+                    {
+                        if (e.Key == Key.Y || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) Picker.Query.Redo();
+                        else Picker.Query.Undo();
+                    }
+                }
+            }
+            if (!Picker.IsKeyboardFocusWithin && e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                FinishActionPicker(null);
+            }
+            return;
+        }
+        if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control &&
+            vm.CanEditWorkflow && !vm.IsFunctionPanelOpen)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) ShowActionPicker();
+            return;
+        }
         if (e.Key == Key.Escape && vm.IsConnectingSteam)
         {
             vm.CancelSteamConnectCommand.Execute(null);

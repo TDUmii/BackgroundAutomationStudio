@@ -1,0 +1,117 @@
+<UserControl x:Class="BackgroundAutomationStudio.Controls.ActionChooser"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:infra="clr-namespace:BackgroundAutomationStudio.Infrastructure"
+             Focusable="False" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" FontWeight="Normal"
+             KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle"
+             PreviewKeyDown="HandleKey" AutomationProperties.Name="{DynamicResource ActionPickTitle}">
+    <UserControl.Resources>
+        <infra:WorkflowStepGlyph x:Key="PickGlyph"/>
+        <Style x:Key="QuietClose" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+        </Style>
+    </UserControl.Resources>
+    <Border Background="#191D24" BorderBrush="#49576B" BorderThickness="1" CornerRadius="12" Padding="19,15,19,13">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <DockPanel Margin="1,0,0,12">
+                <Button x:Name="Dismiss" DockPanel.Dock="Right" Style="{StaticResource QuietClose}" Click="Dismiss_Click"
+                        KeyboardNavigation.TabIndex="5" ToolTip="{DynamicResource ActionClose}" AutomationProperties.Name="{DynamicResource ActionClose}">
+                    <Path Width="14" Height="14" Stroke="#D5E0F0" StrokeThickness="1.5" Data="M1 1 L13 13 M1 13 L13 1"/>
+                </Button>
+                <TextBlock Text="{DynamicResource ActionPickTitle}" FontWeight="SemiBold" FontSize="21" VerticalAlignment="Center"
+                           AutomationProperties.HeadingLevel="Level2"/>
+            </DockPanel>
+            <Grid Grid.Row="1" Margin="0,0,0,12">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid>
+                    <TextBox x:Name="Query" Padding="36,8,38,8" MinHeight="42" VerticalContentAlignment="Center" MaxLength="96"
+                             KeyboardNavigation.TabIndex="0" TextChanged="Query_Changed" AutomationProperties.Name="{DynamicResource SearchActions}"
+                             AutomationProperties.HelpText="{DynamicResource ActionSearchHelp}" ToolTip="{DynamicResource ActionSearchHelp}"/>
+                    <Path Data="M14 8 A6 6 0 1 1 2 8 A6 6 0 1 1 14 8 M12 12 L18 18" HorizontalAlignment="Left" Margin="10,0,0,0"
+                          Width="20" Height="20" VerticalAlignment="Center" StrokeThickness="1.6" Stroke="#A7BAD6" IsHitTestVisible="False"/>
+                    <TextBlock x:Name="Placeholder" Text="{DynamicResource ActionSearchPlaceholder}" Margin="37,0,11,0" VerticalAlignment="Center"
+                               IsHitTestVisible="False" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="#AEBBCD"/>
+                    <Button x:Name="Clear" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,5,0" KeyboardNavigation.TabIndex="1"
+                            Style="{StaticResource QuietClose}" Click="Clear_Click" Visibility="Collapsed"
+                            AutomationProperties.Name="{DynamicResource ActionClearSearch}" ToolTip="{DynamicResource ActionClearSearch}">
+                        <Path Width="12" Height="12" Stroke="#D5E0F0" StrokeThickness="1.5" Data="M1 1 L11 11 M1 11 L11 1"/>
+                    </Button>
+                </Grid>
+                <ComboBox x:Name="Filter" Grid.Column="2" MinWidth="184" SelectionChanged="Filter_Changed" KeyboardNavigation.TabIndex="2"
+                          AutomationProperties.Name="{DynamicResource ActionFilter}" ToolTip="{DynamicResource ActionFilter}"/>
+            </Grid>
+            <Grid Grid.Row="2">
+                <ListBox x:Name="Results" BorderThickness="0" Background="Transparent" Padding="0" HorizontalContentAlignment="Stretch"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         ScrollViewer.CanContentScroll="False" KeyboardNavigation.TabIndex="3" IsTextSearchEnabled="False"
+                         AutomationProperties.Name="{DynamicResource ActionResults}">
+                    <ListBox.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/></ListBox.Resources>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="Choice" CornerRadius="8" BorderThickness="1" BorderBrush="Transparent" Margin="0,1,4,1"
+                                                Background="Transparent">
+                                            <ContentPresenter/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Choice" Property="Background" Value="#272E3A"/></Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Choice" Property="Background" Value="#213859"/>
+                                                <Setter TargetName="Choice" Property="BorderBrush" Value="#4D78BA"/>
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Choice" Property="BorderBrush" Value="#A7C7FF"/></Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Button HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" Background="Transparent"
+                                    BorderThickness="0" Padding="11,8" MinHeight="55" Click="Pick_Click" Focusable="False" IsTabStop="False"
+                                    AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding Description}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="34"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Image Width="20" Height="20" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False">
+                                        <Image.Source><MultiBinding Converter="{StaticResource PickGlyph}"><Binding Path="Key"/></MultiBinding></Image.Source>
+                                    </Image>
+                                    <StackPanel Grid.Column="1" Margin="0,0,10,0">
+                                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding Description}" Margin="0,2,0,0" LineHeight="18" Foreground="#C0CADD" FontSize="12.5"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2" Text="{Binding Category}" VerticalAlignment="Center" FontSize="12" Foreground="#B0BED1"/>
+                                </Grid>
+                            </Button>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <StackPanel x:Name="NoResults" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16">
+                    <TextBlock Text="{DynamicResource ActionNoMatches}" FontSize="16" FontWeight="SemiBold" TextAlignment="Center"/>
+                    <Button x:Name="ResetSearch" Content="{DynamicResource ActionResetSearch}" Click="ResetSearch_Click"
+                            HorizontalAlignment="Center" Margin="0,12,0,0" KeyboardNavigation.TabIndex="4"/>
+                </StackPanel>
+            </Grid>
+            <Border Grid.Row="3" BorderBrush="#344051" BorderThickness="0,1,0,0" Margin="0,9,0,0" Padding="2,11,2,0">
+                <DockPanel>
+                    <TextBlock x:Name="ResultCount" DockPanel.Dock="Right" Margin="12,0,0,0" Foreground="#BDD4F7" FontWeight="SemiBold"
+                               AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock Text="{DynamicResource ActionKeyHint}" Foreground="#BAC5D4"/>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Border>
+</UserControl>

@@ -43,7 +43,8 @@ internal static class Program
                     { ("empty", 1280, 820), ("empty-compact", 940, 600), ("linked", 940, 600), ("connected", 1060, 690),
                       ("loaded", 1280, 820), ("compact", 940, 600), ("find", 940, 600),
                       ("example", 1280, 820), ("example-compact", 940, 600), ("example-blocked", 940, 600), ("practice", 1240, 808),
-                      ("skipped", 940, 600), ("script", 1060, 700), ("history", 1120, 720), ("issue", 940, 600), ("palette", 940, 600), ("functions", 1120, 720), ("invalid", 1120, 720) })
+                      ("skipped", 940, 600), ("choose", 1280, 820), ("choose-color", 940, 600),
+                      ("choose-empty", 940, 600), ("script", 1060, 700), ("history", 1120, 720), ("issue", 940, 600), ("palette", 940, 600), ("functions", 1120, 720), ("invalid", 1120, 720) })
                 {
                     using var picker = new WindowPickerService(windows);
                     using var vm = new MainViewModel(windows, picker, new(windows), new BackgroundAutomationRunner(windows),
@@ -124,6 +125,12 @@ internal static class Program
                     if (state == "invalid") { vm.RepeatMode = RepeatModes.UntilTime; vm.ScheduleValue = "26:33"; }
                     if (state == "script") vm.ScriptText += "\nHOLD W+ 120";
                     var shell = new MainWindow(vm, settings);
+                    if (state.StartsWith("choose", StringComparison.Ordinal))
+                    {
+                        shell.AddActionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        if (state == "choose-color") shell.Picker.Query.Text = "mau";
+                        if (state == "choose-empty") shell.Picker.Query.Text = "does-not-exist";
+                    }
                     if (state == "find")
                     {
                         shell.FindButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -216,6 +223,31 @@ internal static class Program
     private static void VerifySetup(MainWindow shell, MainViewModel vm, string state, string language)
     {
         static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (state.StartsWith("choose", StringComparison.Ordinal))
+        {
+            var picker = shell.Picker;
+            var wanted = state switch { "choose-color" => 2, "choose-empty" => 0, _ => 15 };
+            if (shell.ActionPickerLayer.Visibility != Visibility.Visible || shell.Workspace.IsEnabled ||
+                shell.MainToolbar.IsEnabled || picker.Results.Items.Count != wanted ||
+                picker.Results.SelectedIndex != (wanted == 0 ? -1 : 0) ||
+                (wanted == 0) != (picker.NoResults.Visibility == Visibility.Visible) ||
+                (wanted != 0 && picker.Results.ActualHeight < 170))
+                throw new InvalidOperationException($"Wrong action search state for {state}.");
+            var original = (vm.SelectedAction, vm.ScriptText, vm.IsModified, vm.ScheduleValue, vm.ActiveMode);
+            if (wanted == 0) Press(picker.ResetSearch);
+            else Press(picker.Clear);
+            if (picker.Results.Items.Count != 15) throw new InvalidOperationException("Action choices were not restored.");
+            picker.Filter.SelectedIndex = 2;
+            if (picker.Results.Items.Count != 3) throw new InvalidOperationException("Keyboard group did not filter.");
+            picker.MoveSelection(1);
+            if (picker.Results.SelectedIndex != 1) throw new InvalidOperationException("Cannot navigate action choices.");
+            picker.Query.Text = "giu phim";
+            if (picker.Results.SelectedItem is not ActionChoice { Key: "KeyHold" }) throw new InvalidOperationException("Wrong action suggestion.");
+            Press(picker.Dismiss);
+            if (shell.ActionPickerLayer.Visibility == Visibility.Visible || !shell.Workspace.IsEnabled || !shell.MainToolbar.IsEnabled ||
+                (vm.SelectedAction, vm.ScriptText, vm.IsModified, vm.ScheduleValue, vm.ActiveMode) != original || vm.IsRunning || vm.IsRecording)
+                throw new InvalidOperationException("Dismissing actions changed the document.");
+        }
         if (state.StartsWith("empty", StringComparison.Ordinal))
         {
             if (shell.PracticeButton.Command != vm.PracticeCommand || shell.SteamExampleButton.Command != vm.OpenGameExampleCommand ||
