@@ -131,7 +131,8 @@ public sealed class EditorPersistenceTests
 /// <summary>Runs real view-model commands on an isolated dispatcher without registering hooks or touching the desktop.</summary>
 internal static class EditorTest
 {
-    internal static Task Run(Func<MainViewModel, Dialogs, Runner, Task> check, ISteamGameService? steam = null)
+    internal static Task Run(Func<MainViewModel, Dialogs, Runner, Task> check, ISteamGameService? steam = null,
+        SettingsService? settings = null)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
@@ -143,11 +144,11 @@ internal static class EditorTest
                 var root = Directory.CreateTempSubdirectory("studio-editor-");
                 try
                 {
-                    var windows = new Windows();
+                    var windows = new Windows(settings?.IsPreview == true);
                     var dialogs = new Dialogs { Path = Path.Combine(root.FullName, "sample.json") };
                     var runner = new Runner();
                     using (var vm = new MainViewModel(windows, new(windows), new(windows), runner,
-                        new ScriptParser(), new ProjectService(), dialogs, new(windows), steam))
+                        new ScriptParser(), new ProjectService(), dialogs, new(windows), steam, settings))
                         await check(vm, dialogs, runner);
                     done.TrySetResult();
                 }
@@ -169,12 +170,17 @@ internal static class EditorTest
     {
         public required string Path { get; set; }
         public List<string> Errors { get; } = [];
+        public WindowTarget? LastEditedTarget { get; private set; }
         public string? OpenProject() => Path;
         public string? SaveProject(string suggestedName) => Path;
         public WindowTarget? SelectSteamGame(ISteamGameService steam, WindowTarget? previous) => null;
         public RecordChoice ChooseRecordMode() => RecordChoice.Append;
         public AutomationAction? EditAction(AutomationAction action, WindowTarget? target,
-            IEnumerable<AutomationFunction>? functions = null, bool isNew = false) => action.Clone();
+            IEnumerable<AutomationFunction>? functions = null, bool isNew = false)
+        {
+            LastEditedTarget = target;
+            return action.Clone();
+        }
         public IReadOnlyList<AutomationFunction>? ManageFunctions(IEnumerable<AutomationFunction> functions,
             IEnumerable<AutomationAction> workflowActions) => throw new NotSupportedException();
         public void Info(string title, string message) { }
@@ -213,10 +219,11 @@ internal static class EditorTest
         public void Stop() { }
     }
 
-    private sealed class Windows : IWindowManager
+    private sealed class Windows(bool rejectResolution) : IWindowManager
     {
         public WindowTarget GetTarget(IntPtr hwnd) => throw new NotSupportedException();
-        public IntPtr Resolve(WindowTarget target) => IntPtr.Zero;
+        public IntPtr Resolve(WindowTarget target) => rejectResolution
+            ? throw new InvalidOperationException("Preview resolved a live window.") : IntPtr.Zero;
         public void RestoreLayout(WindowTarget target, IntPtr hwnd) => throw new NotSupportedException();
         public bool IsLayoutCurrent(WindowTarget target, IntPtr hwnd) => true;
         public void Activate(IntPtr hwnd) => throw new NotSupportedException();

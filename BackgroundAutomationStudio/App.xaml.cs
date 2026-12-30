@@ -9,9 +9,17 @@ public partial class App : Application
 {
     private MainViewModel? _mainViewModel;
     private SettingsService? _settings;
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        StudioStartupOptions options;
+        try { options = StudioStartupOptions.Parse(e.Args); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or System.IO.IOException)
+        {
+            MessageBox.Show(error.Message, "Background Automation Studio", MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown(2);
+            return;
+        }
         try { _ = Cv2.GetVersionString(); }
         catch (Exception ex)
         {
@@ -19,10 +27,21 @@ public partial class App : Application
             Shutdown(1);
             return;
         }
-        _settings = new SettingsService(); _settings.Load(); LocalizationService.Apply(_settings.Current.Language);
-        var windowManager = new WindowManager(); var picker = new WindowPickerService(windowManager); var recorder = new RecorderService(windowManager, () => _settings.Current.PlaybackMode, () => _settings.Current.RecordPointerPath, () => _settings.Current); var runner = new BackgroundAutomationRunner(windowManager, () => _settings.Current.PlaybackMode, () => _settings.Current.GamePressDurationMilliseconds); var dialogs = new DialogService(picker, windowManager); var coordinateOverlay = new CoordinateOverlayService(windowManager);
-        _mainViewModel = new MainViewModel(windowManager, picker, recorder, runner, new ScriptParser(), new ProjectService(), dialogs, coordinateOverlay, settings: _settings);
-        var window = new MainWindow(_mainViewModel, _settings); MainWindow = window; window.Show();
+        _settings = options.Preview ? SettingsService.Preview(options.Language) : new SettingsService();
+        _settings.Load();
+        LocalizationService.Apply(_settings.Current.Language);
+        var windowManager = new WindowManager();
+        var picker = new WindowPickerService(windowManager);
+        var recorder = new RecorderService(windowManager, () => _settings.Current.PlaybackMode,
+            () => _settings.Current.RecordPointerPath, () => _settings.Current);
+        var runner = new BackgroundAutomationRunner(windowManager, () => _settings.Current.PlaybackMode,
+            () => _settings.Current.GamePressDurationMilliseconds);
+        var dialogs = new DialogService(picker, windowManager);
+        _mainViewModel = new MainViewModel(windowManager, picker, recorder, runner, new ScriptParser(),
+            new ProjectService(), dialogs, new CoordinateOverlayService(windowManager), settings: _settings);
+        MainWindow = new MainWindow(_mainViewModel, _settings);
+        MainWindow.Show();
+        if (options.ProjectPath != null) await _mainViewModel.OpenAsync(options.ProjectPath);
     }
     protected override void OnExit(ExitEventArgs e) { _mainViewModel?.Dispose(); base.OnExit(e); }
 }

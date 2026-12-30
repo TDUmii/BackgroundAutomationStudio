@@ -7,7 +7,16 @@ namespace BackgroundAutomationStudio.Services;
 public sealed class SettingsService
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
-    private readonly string _path;
+    private readonly string? _path;
+
+    internal bool IsPreview => _path is null;
+    private SettingsService(AppSettings transient) => Current = transient;
+    internal static SettingsService Preview(string? language = null)
+    {
+        var settings = new AppSettings { Language = language ?? "en" };
+        Normalize(settings);
+        return new SettingsService(settings);
+    }
 
     public SettingsService() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "BackgroundAutomationStudio", "settings.json")) { }
@@ -18,6 +27,7 @@ public sealed class SettingsService
 
     public void Load()
     {
+        if (_path == null) return;
         try
         {
             if (File.Exists(_path)) Current = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path), Options) ?? new();
@@ -47,6 +57,7 @@ public sealed class SettingsService
     public void Save(AppSettings settings)
     {
         Normalize(settings);
+        if (_path == null) { Current = settings; return; }
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var temp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try

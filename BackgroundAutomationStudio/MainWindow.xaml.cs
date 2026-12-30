@@ -34,6 +34,11 @@ public partial class MainWindow : Window
         Width = Math.Max(MinWidth, Math.Min(Width, SystemParameters.WorkArea.Width));
         Height = Math.Max(MinHeight, Math.Min(Height, SystemParameters.WorkArea.Height));
         DataContext = viewModel;
+        if (settings.IsPreview)
+        {
+            ShowActivated = false;
+            AutomationProperties.SetAutomationId(this, "StudioPreview");
+        }
         FunctionPanel.IsVisibleChanged += FunctionPanel_IsVisibleChanged;
         AddColorActionsToMenu(viewModel);
         BuildBlockPalette(viewModel);
@@ -43,6 +48,7 @@ public partial class MainWindow : Window
         PinButton.ToolTip = LocalizationService.Get(Topmost ? "UnpinWindow" : "PinWindow");
         AutomationProperties.SetName(PinButton, LocalizationService.Get(Topmost ? "UnpinWindow" : "PinWindow"));
         UpdateHotkeyLabel();
+        if (settings.IsPreview) return;
         _runHotkey.Pressed += (_, _) =>
         {
             if (viewModel.IsRunning || viewModel.IsRecording || CanStartFromShortcut())
@@ -279,6 +285,11 @@ public partial class MainWindow : Window
 
     private void RegisterHotkey(bool silent)
     {
+        if (_settings.IsPreview)
+        {
+            UpdateHotkeyLabel();
+            return;
+        }
         var hwnd = new WindowInteropHelper(this).Handle;
         var run = _runHotkey.Register(hwnd, _settings.Current.RunHotkey);
         var pause = _pauseHotkey.Register(hwnd, _settings.Current.PauseHotkey);
@@ -292,6 +303,14 @@ public partial class MainWindow : Window
 
     private void UpdateHotkeyLabel(bool run = true, bool pause = true, bool record = true)
     {
+        if (_settings.IsPreview)
+        {
+            HotkeyText.Text = LocalizationService.Get("PreviewMode");
+            HotkeyText.Foreground = new SolidColorBrush(Color.FromRgb(255, 204, 130));
+            HotkeyButton.ToolTip = RunButton.ToolTip = RecordButton.ToolTip = LocalizationService.Get("PreviewModeHelp");
+            AutomationProperties.SetName(HotkeyButton, HotkeyText.Text);
+            return;
+        }
         var settings = _settings.Current;
         static string Line(string label, string key, bool registered) =>
             $"{LocalizationService.Get(label)}   {key}" + (registered ? "" : $"  ({LocalizationService.Get("HotkeyUnavailable")})");
@@ -339,6 +358,34 @@ public partial class MainWindow : Window
         var action = _dragSource;
         _dragSource = null;
         DragDrop.DoDragDrop(WorkflowList, action, DragDropEffects.Move);
+    }
+
+    private string? DraggedProject(DragEventArgs e)
+    {
+        if (DataContext is not MainViewModel { IsIdle: true } || _closePromptInProgress || _allowClose ||
+            (e.AllowedEffects & DragDropEffects.Copy) == 0) return null;
+        return StudioStartupOptions.SingleProject(e.Data.GetData(DataFormats.FileDrop, false) as string[]);
+    }
+
+    private void Window_PreviewDragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
+        e.Handled = true;
+        var accepted = DraggedProject(e) != null;
+        e.Effects = accepted ? DragDropEffects.Copy : DragDropEffects.None;
+        DropHint.Visibility = accepted ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void Window_PreviewDragLeave(object sender, DragEventArgs e) => DropHint.Visibility = Visibility.Collapsed;
+
+    private async void Window_PreviewDrop(object sender, DragEventArgs e)
+    {
+        DropHint.Visibility = Visibility.Collapsed;
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
+        e.Handled = true;
+        var path = DraggedProject(e);
+        e.Effects = path == null ? DragDropEffects.None : DragDropEffects.Copy;
+        if (path != null && DataContext is MainViewModel vm) await vm.OpenAsync(path);
     }
 
     private void WorkflowList_Drop(object sender, DragEventArgs e)

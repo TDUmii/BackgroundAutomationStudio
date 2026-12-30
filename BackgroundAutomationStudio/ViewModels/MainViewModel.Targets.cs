@@ -21,7 +21,7 @@ public sealed partial class MainViewModel
     public ICommand SteamCommand { get; }
     public bool IsSteamTarget => Project.Target?.IsSteam == true;
     public bool HasReferenceSize => Project.Target?.HasReferenceSize == true;
-    public bool CanRecord => CanEditWorkflow && _stopAvailable && ScheduleError.Length == 0 && HasTarget && (!IsSteamTarget || _steamConnected);
+    public bool CanRecord => !IsPreview && CanEditWorkflow && _stopAvailable && ScheduleError.Length == 0 && HasTarget && (!IsSteamTarget || _steamConnected);
     public string TargetHandle => Project.Target is { LastKnownHwnd: not 0 } t
         ? t.HwndDisplay : L("Window not connected", "Chưa kết nối cửa sổ");
     public string TargetLayout => Project.Target is { RecordedWidth: > 0 } t
@@ -136,7 +136,7 @@ public sealed partial class MainViewModel
 
     private void SelectSteam()
     {
-        if (!IsIdle) return;
+        if (!IsIdle || IsPreview) return;
         IsPicking = true;
         try
         {
@@ -153,7 +153,7 @@ public sealed partial class MainViewModel
 
     private async Task SelectWindowAsync()
     {
-        if (!IsIdle) return;
+        if (!IsIdle || IsPreview) return;
         var owner = Application.Current.MainWindow;
         var hwnd = new WindowInteropHelper(owner).Handle;
         using var pick = new CancellationTokenSource();
@@ -212,6 +212,7 @@ public sealed partial class MainViewModel
 
     public void ToggleRecordingFromHotkey()
     {
+        if (IsPreview) return;
         if (IsRecording) StopRecording();
         else if (StartRecordCommand.CanExecute(null)) StartRecording();
         else if (IsIdle) StatusText = L("Connect a target before recording.", "Hãy kết nối cửa sổ đích trước khi ghi.");

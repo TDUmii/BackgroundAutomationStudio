@@ -71,8 +71,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OpenCommand = new AsyncRelayCommand(_ => OpenAsync(), _ => IsIdle);
         SaveCommand = new AsyncRelayCommand(_ => SaveAsync(false), _ => IsIdle);
         SaveAsCommand = new AsyncRelayCommand(_ => SaveAsync(true), _ => IsIdle);
-        SelectWindowCommand = new AsyncRelayCommand(_ => SelectWindowAsync(), _ => IsIdle);
-        SteamCommand = new RelayCommand(_ => SelectSteam(), _ => IsIdle);
+        SelectWindowCommand = new AsyncRelayCommand(_ => SelectWindowAsync(), _ => IsIdle && CanConnect);
+        SteamCommand = new RelayCommand(_ => SelectSteam(), _ => IsIdle && CanConnect);
         StartRecordCommand = new RelayCommand(_ => StartRecording(), _ => CanRecord);
         StopRecordCommand = new RelayCommand(_ => StopRecording(), _ => IsRecording);
         CancelRecordCommand = new RelayCommand(_ => CancelRecording(), _ => IsRecording);
@@ -113,6 +113,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _workflowHistory.Reset(Project);
     }
 
+    public bool IsPreview => _settings?.IsPreview == true;
+    public bool CanConnect => !IsPreview;
     public string EditorLanguage => LocalizationService.Language;
     public bool HasSelectedFunction => SelectedFunction != null;
     public bool IsIdle => !IsRecording && !IsRunning && !IsPicking && !_isSaving;
@@ -212,6 +214,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void ToggleRunFromHotkey()
     {
+        if (IsPreview) return;
         if (IsRunning) { StopRun(); return; }
         if (IsRecording) { StopRecording(); return; }
         if (IsPicking) { _pickCancellation?.Cancel(); return; }
@@ -309,18 +312,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RaiseCommandStates();
     }
 
-    internal async Task OpenAsync()
+    internal async Task OpenAsync(string? path = null)
     {
-        if (!await ConfirmContinueAsync()) return;
-        var path = _dialogs.OpenProject();
+        if (!IsIdle || !await ConfirmContinueAsync() || !IsIdle) return;
+        path ??= _dialogs.OpenProject();
         if (path is null) return;
         _isSaving = true;
         RaiseCommandStates();
         try
         {
             var loaded = await _projectService.LoadAsync(path);
-            if (loaded.Target is { IsSteam: false }) _windowManager.Resolve(loaded.Target);
-            LoadEditor(loaded, path);
+            if (!IsPreview && loaded.Target is { IsSteam: false }) _windowManager.Resolve(loaded.Target);
+            // Preview edits are made on a copy. The first save always asks for a destination.
+            LoadEditor(loaded, IsPreview ? null : path);
             StatusText = L("Opened ", "Đã mở ") + Path.GetFileName(path);
         }
         catch (Exception ex) { _dialogs.Error(L("Could not open project", "Không mở được dự án"), ex.Message); }
@@ -414,14 +418,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (Functions.Count == 0) NewFunction();
             return;
         }
-        var edited = _dialogs.EditAction(action, Project.Target, Functions, true); if (edited is null) return;
+        var edited = _dialogs.EditAction(action, IsPreview ? null : Project.Target, Functions, true); if (edited is null) return;
         var index = above is null || SelectedAction is null ? Actions.Count : Actions.IndexOf(SelectedAction) + (above.Value ? 0 : 1); Actions.Insert(index, edited); SelectedAction = edited;
     }
 
     private void EditSelected()
     {
         if (SelectedAction is not { } original) return;
-        var edited = _dialogs.EditAction(original, Project.Target, Functions);
+        var edited = _dialogs.EditAction(original, IsPreview ? null : Project.Target, Functions);
         if (edited is null) return;
         var index = Actions.IndexOf(original);
         if (index < 0) return;
@@ -592,7 +596,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void NotifyScheduleChanged() { ResetScheduleDraft(); OnPropertyChanged(nameof(RepeatMode)); OnPropertyChanged(nameof(RepeatCount)); OnPropertyChanged(nameof(RepeatDurationMinutes)); OnPropertyChanged(nameof(StopAtTime)); OnPropertyChanged(nameof(ShowCoordinateMap)); OnPropertyChanged(nameof(ShowCoordinateGrid)); OnPropertyChanged(nameof(MarkerColor)); OnPropertyChanged(nameof(MarkerShape)); OnPropertyChanged(nameof(Functions)); SyncCoordinateOverlay(); }
     private void SyncCoordinateOverlay()
     {
-        if (!ShowCoordinateMap || IsRecording || IsRunning)
+        if (IsPreview || !ShowCoordinateMap || IsRecording || IsRunning)
         {
             _coordinateOverlay.Configure(false, Project.Target, [], ShowCoordinateGrid, MarkerColor, MarkerShape);
             return;

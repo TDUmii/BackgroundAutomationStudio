@@ -31,7 +31,7 @@ public sealed partial class MainViewModel
     public ICommand RestoreScriptCommand { get; }
     public ICommand SampleCommand { get; }
     public ObservableCollection<RunEntry> RunLog { get; } = [];
-    public bool CanPlay => CanEditWorkflow && ScheduleError.Length == 0 && _stopAvailable && HasTarget && Actions.Count != 0;
+    public bool CanPlay => !IsPreview && CanEditWorkflow && ScheduleError.Length == 0 && _stopAvailable && HasTarget && Actions.Count != 0;
     public string RunSummary { get => _runSummary; private set => SetProperty(ref _runSummary, value); }
     public bool LastRunFailed { get => _lastRunFailed; private set => SetProperty(ref _lastRunFailed, value); }
     public string ActiveStepLabel => _currentStep <= 0 ? string.Empty : L($"Step {_currentStep}", $"Bước {_currentStep}");
@@ -111,7 +111,7 @@ public sealed partial class MainViewModel
                 Report(L("Connected to ", "Đã kết nối với ") + TargetName);
             }
 
-            var hwnd = target == null ? IntPtr.Zero : _windowManager.Resolve(target);
+            var hwnd = IsPreview || target == null ? IntPtr.Zero : _windowManager.Resolve(target);
             if (hwnd != IntPtr.Zero && !NativeMethods.IsIconic(hwnd))
             {
                 var size = ClientGeometry.ReadSize(hwnd);
@@ -147,7 +147,7 @@ public sealed partial class MainViewModel
         catch (Exception ex)
         {
             LastRunFailed = true;
-            if (IsSteamTarget && Project.Target is { } steam && _windowManager.Resolve(steam) == IntPtr.Zero)
+            if (!IsPreview && IsSteamTarget && Project.Target is { } steam && _windowManager.Resolve(steam) == IntPtr.Zero)
             {
                 _steamConnected = false;
                 NotifyTarget();
