@@ -171,7 +171,8 @@ internal static class GameHoldSequence
                             Transition(held, keys, bind, isDown, token);
                         }, token, final: index + 1 == parts.Count).ConfigureAwait(false);
                     }
-                    else remaining = await HoldAsync(held, remaining, index + 1 == parts.Count, ready, token).ConfigureAwait(false);
+                    else remaining = await HoldAsync(held, remaining, index + 1 == parts.Count,
+                        ready, verifyRecipient, token).ConfigureAwait(false);
                     if (remaining > TimeSpan.Zero) break;
                     if (++index == parts.Count) break;
                     remaining = parts[index].Duration;
@@ -192,7 +193,7 @@ internal static class GameHoldSequence
     }
 
     private static async Task<TimeSpan> HoldAsync(HeldGameInput held, TimeSpan duration, bool final,
-        Func<bool> ready, CancellationToken token)
+        Func<bool> ready, Action? verifyRecipient, CancellationToken token)
     {
         var started = Stopwatch.GetTimestamp();
         while (true)
@@ -209,6 +210,11 @@ internal static class GameHoldSequence
                 }
                 return held.RemainingAfterPause(started, duration);
             }
+            // A focused child can change while its top-level game stays available.
+            // Detect that before counting the current hold or reporting the next row.
+            verifyRecipient?.Invoke();
+            token.ThrowIfCancellationRequested();
+            if (held.Paused) return held.RemainingAfterPause(started, duration);
             var left = (duration - Stopwatch.GetElapsedTime(started)).TotalMilliseconds;
             if (left <= 0)
             {

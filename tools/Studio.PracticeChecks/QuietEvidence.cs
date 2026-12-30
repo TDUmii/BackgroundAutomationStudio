@@ -43,7 +43,14 @@ internal sealed class QuietEvidence(QuietWindows windows, Evidence proof, IReadO
         }
     }
 
-    internal static async Task<CapturedClientFrame> CaptureAsync(QuietWindows windows, CancellationToken token)
+    internal static async Task<CapturedClientFrame> CaptureAsync(QuietWindows windows, CancellationToken token) =>
+        (await CaptureObservationAsync(windows, token).ConfigureAwait(false)).Frame;
+
+    // Preserve the production pixel timestamp through PNG encoding and the independent
+    // evidence check. Starting the 500 ms click budget before WGC delivers pixels would
+    // reject fresh frames on a cold GPU. Starting it after verification would mask stale ones.
+    private static async Task<(CapturedClientFrame Frame, long ReadyAt)> CaptureObservationAsync(
+        QuietWindows windows, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         windows.Check();
@@ -71,7 +78,8 @@ internal sealed class QuietEvidence(QuietWindows windows, Evidence proof, IReadO
         token.ThrowIfCancellationRequested();
         windows.Check();
         Require(frame.Image.Width == windows.Bounds.Width && frame.Image.Height == windows.Bounds.Height, "quiet-frame-size");
-        return new CapturedClientFrame(VisionImage.Encode(frame.Image), frame.Image.Width, frame.Image.Height, frame.Method);
+        return (new CapturedClientFrame(VisionImage.Encode(frame.Image), frame.Image.Width, frame.Image.Height, frame.Method),
+            frame.ReadyAt);
     }
 
     public VisualMatchResult Find(IntPtr hwnd, byte[] template, int x, int y, int width, int height, double threshold) =>
@@ -92,14 +100,16 @@ internal sealed class QuietEvidence(QuietWindows windows, Evidence proof, IReadO
         Require((request.ColorHex, request.Tolerance, request.MinimumPixels, request.RegionX, request.RegionY,
             request.RegionWidth, request.RegionHeight) == (color, tolerance, pixels, x, y, width, height), "quiet-request-mismatch");
         CapturedClientFrame frame;
-        try { frame = CaptureAsync(windows, token).GetAwaiter().GetResult(); }
+        long readyAt;
+        try { (frame, readyAt) = CaptureObservationAsync(windows, token).GetAwaiter().GetResult(); }
         catch (VisualCaptureException)
         {
             // A production wait may retry a failed precheck. The acceptance suite
             // must not silently discard an unusable observation and pass on retry.
             throw new CheckFailure("quiet-unusable-wgc-frame");
         }
-        var match = VisualMatchingService.FindColorInPng(frame.Png, color, tolerance, pixels, x, y, width, height, token);
+        var match = VisualMatchingService.FindColorInPng(frame.Png, color, tolerance, pixels, x, y, width, height, token)
+            with { SourceFrame = (frame.Width, frame.Height, readyAt) };
         VerifyFrame(frame, step, match);
         token.ThrowIfCancellationRequested();
         windows.Check();

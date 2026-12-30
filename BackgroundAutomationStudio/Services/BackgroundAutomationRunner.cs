@@ -612,6 +612,20 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
                 "Cửa sổ đã đóng, bị ẩn hoặc đổi tiến trình. Hãy chọn lại game."));
         }
 
+        public PostedRecipient BindRecipient(IntPtr recipient)
+        {
+            EnsureRecipient(recipient);
+            var owner = PostedRecipient.Bind(recipient);
+            EnsureRecipient(recipient);
+            return owner;
+        }
+
+        public void VerifyRecipient(PostedRecipient owner)
+        {
+            EnsureRecipient(owner.Handle);
+            owner.Verify();
+        }
+
         public void EnsureRecipient(IntPtr recipient)
         {
             if (!IsOwner || (recipient != Handle && NativeMethods.GetAncestor(recipient, NativeMethods.GaRoot) != Handle))
@@ -733,20 +747,21 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
                 for (var i = 0; i < invokeCount; i++)
                 {
                     var recipient = GetKeyboardRecipient(root);
-                    window.EnsureRecipient(recipient);
+                    var owner = window.BindRecipient(recipient);
                     requireCurrent();
                     if (command.Text != null)
                     {
                         foreach (var ch in command.Text)
                         {
                             requireCurrent();
+                            window.VerifyRecipient(owner);
                             Post(recipient, NativeMethods.WmChar, new IntPtr(ch), IntPtr.Zero);
                         }
                     }
                     else
                     {
                         var keys = GameInputDispatcher.ResolveChord(command.Key!);
-                        HeldGameInput.PlayImmediate(held => PressPostedChord(window, recipient, keys, held),
+                        HeldGameInput.PlayImmediate(held => PressPostedChord(window, recipient, keys, held, owner),
                             token, _pauseGate, () => { requireCurrent(); return true; });
                     }
                 }
@@ -819,12 +834,15 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
             case DoubleClickAction click: DispatchClick(window, click, true, playbackMode, RequireCurrent, token); break;
             case TypeTextAction text:
                 var recipient = GetKeyboardRecipient(root);
+                var owner = window.BindRecipient(recipient);
                 var sequence = new InputSequence(isReady, waitUntilReady, _pauseGate);
                 for (var i = 0; i < text.Text.Length; i++)
                 {
                     if (i > 0 && i % 32 == 0) await Task.Delay(1, token);
                     await sequence.WaitAsync(token);
-                    window.EnsureRecipient(recipient);
+                    window.VerifyRecipient(owner);
+                    if (game && GetKeyboardRecipient(root) != recipient)
+                        throw new GameInputInterruptedException(false);
                     var epoch = _pauseGate.Epoch;
                     token.ThrowIfCancellationRequested();
                     if (!sequence.IsReady()) throw new GameInputInterruptedException(!_pauseGate.IsSet);
@@ -848,8 +866,8 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
             case DragAction drag:
                 await PostDragAsync(window, drag, isReady, waitUntilReady, token);
                 break;
-            case ScrollAction scroll: PostScroll(root, scroll, RequireCurrent); break;
-            case MovePointerAction move: PostMove(root, move, RequireCurrent); break;
+            case ScrollAction scroll: PostScroll(window, scroll, RequireCurrent); break;
+            case MovePointerAction move: PostMove(window, move, RequireCurrent); break;
             default: throw new InvalidOperationException($"Unsupported background action: {action.ActionType}.");
         }
         token.ThrowIfCancellationRequested();
@@ -867,6 +885,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         if (twice) duration = GameInputDispatcher.GetDoubleClickPressDuration(duration, cadence);
         var resolved = BackgroundMessageTargetResolver.Resolve(window.Handle, action.ClientX, action.ClientY);
         var recipient = resolved.Hwnd;
+        var owner = window.BindRecipient(recipient);
         var position = PackPoint(resolved.ClientPoint.X, resolved.ClientPoint.Y);
         var state = right ? NativeMethods.MkRButton : NativeMethods.MkLButton;
         var up = right ? NativeMethods.WmRButtonUp : NativeMethods.WmLButtonUp;
@@ -876,14 +895,20 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
             var down = right ? NativeMethods.WmRButtonDown : index == 0 ? NativeMethods.WmLButtonDown : NativeMethods.WmLButtonDblClk;
             await HeldGameInput.PlayAsync(duration, false, sequence.IsReady, sequence.WaitAsync, held =>
             {
-                window.EnsureRecipient(recipient);
+                window.VerifyRecipient(owner);
                 GamePointer.ValidateAction(window.Handle, action);
+                owner.VerifyPoint(resolved.ClientPoint,
+                    BackgroundMessageTargetResolver.Resolve(window.Handle, action.ClientX, action.ClientY));
                 token.ThrowIfCancellationRequested();
                 validateMatch?.Invoke();
                 Post(recipient, NativeMethods.WmMouseMove, IntPtr.Zero, position);
-                held.Press(() => Post(recipient, down, new IntPtr(state), position), () =>
+                held.Press(() =>
                 {
-                    window.EnsureRecipient(recipient);
+                    window.VerifyRecipient(owner);
+                    Post(recipient, down, new IntPtr(state), position);
+                }, () =>
+                {
+                    window.VerifyRecipient(owner);
                     Post(recipient, up, IntPtr.Zero, position);
                 }, right ? "RMB" : "LMB");
                 sequence.Start(held.PauseEpoch, twice ? cadence : null);
@@ -898,14 +923,15 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         int pressDuration, WindowTarget reference)
     {
         var recipient = GetKeyboardRecipient(window.Handle);
+        var owner = window.BindRecipient(recipient);
         void VerifyRecipient()
         {
-            window.EnsureRecipient(recipient);
+            window.VerifyRecipient(owner);
             if (GetKeyboardRecipient(window.Handle) != recipient)
                 throw new InvalidOperationException(L("The keyboard target changed during the hold.", "Điều khiển nhận phím đã thay đổi trong lúc giữ phím."));
         }
         (Action Down, Action Up) Bind(HeldGameInput held, ushort key) =>
-            BindPostedGameKey(recipient, held, key, () => window.EnsureRecipient(recipient));
+            BindPostedGameKey(recipient, held, key, () => window.VerifyRecipient(owner));
         return GameHoldSequence.PlayAsync(segments, _pauseGate, ready, waitUntilReady, reportNext, Bind, token,
             verifyRecipient: VerifyRecipient, bindPointer: (row, held) => BindPostedPointer(window, reference, row, held, pressDuration));
     }
@@ -920,10 +946,11 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         var (x, y) = GamePointerGesture.Start(action);
         var resolved = BackgroundMessageTargetResolver.Resolve(root, x, y);
         var recipient = resolved.Hwnd;
+        var owner = window.BindRecipient(recipient);
         var position = PackPoint(resolved.ClientPoint.X, resolved.ClientPoint.Y);
         void Check()
         {
-            window.EnsureRecipient(recipient);
+            window.VerifyRecipient(owner);
             if (ClientGeometry.ReadSize(root) != size)
                 throw new InvalidOperationException(L("The game resized during the gesture.", "Game đã đổi kích thước giữa thao tác."));
         }
@@ -947,13 +974,14 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         }
         void Down(bool right, bool second)
         {
+            window.VerifyRecipient(owner);
             var message = right ? NativeMethods.WmRButtonDown : second ? NativeMethods.WmLButtonDblClk : NativeMethods.WmLButtonDown;
             Post(recipient, message, Flags(right ? NativeMethods.MkRButton : NativeMethods.MkLButton), position);
         }
         void Up(bool right)
         {
             // Cleanup remains pinned to the recipient of down even on blur or resize.
-            window.EnsureRecipient(recipient);
+            window.VerifyRecipient(owner);
             Post(recipient, right ? NativeMethods.WmRButtonUp : NativeMethods.WmLButtonUp, Flags(), position);
         }
         void Wheel(int delta)
@@ -961,6 +989,7 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
             var screen = new POINT(x, y);
             if (!NativeMethods.ClientToScreen(root, ref screen)) throw new InvalidOperationException("Cannot resolve wheel point.");
             held.RequireReady();
+            window.VerifyRecipient(owner);
             Post(recipient, NativeMethods.WmMouseWheel, Flags(unchecked((uint)(ushort)(short)delta << 16)), PackPoint(screen.X, screen.Y));
         }
         return new GamePointerGesture(action, Move, Verify, Down, Up, Wheel, pressDuration, (int)NativeMethods.GetDoubleClickTime(),
@@ -972,30 +1001,46 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
     {
         var keys = GameInputDispatcher.ResolveChord(name);
         var recipient = GetKeyboardRecipient(window.Handle);
-        return HeldGameInput.PlayAsync(duration, resume, isReady, waitUntilReady, held =>
+        var owner = window.BindRecipient(recipient);
+        bool Ready()
         {
-            window.EnsureRecipient(recipient);
-            if (GetKeyboardRecipient(window.Handle) != recipient)
-                throw new InvalidOperationException(L("The keyboard target changed while paused.", "Điều khiển nhận phím đã thay đổi trong lúc tạm dừng."));
-            PressPostedChord(window, recipient, keys, held);
+            if (!isReady()) return false;
+            window.VerifyRecipient(owner);
+            // A single TAB/ENTER can legitimately move focus after its down.
+            // A continuing hold must still target the same focused control.
+            if (resume && GetKeyboardRecipient(window.Handle) != recipient)
+                throw new GameInputInterruptedException(false);
+            return true;
+        }
+        return HeldGameInput.PlayAsync(duration, resume, Ready, waitUntilReady, held =>
+        {
+            if (!resume && GetKeyboardRecipient(window.Handle) != recipient)
+                throw new GameInputInterruptedException(false);
+            PressPostedChord(window, recipient, keys, held, owner);
             return true;
         }, token, pause: _pauseGate);
     }
 
-    private static void PressPostedChord(PlaybackWindow window, IntPtr recipient, IReadOnlyList<ushort> keys, HeldGameInput held)
+    private static void PressPostedChord(PlaybackWindow window, IntPtr recipient, IReadOnlyList<ushort> keys,
+        HeldGameInput held, PostedRecipient? original = null)
     {
+        var owner = original ?? window.BindRecipient(recipient);
         var altDown = false;
         foreach (var key in keys)
         {
-            window.EnsureRecipient(recipient);
+            window.VerifyRecipient(owner);
             var scan = GameInputDispatcher.MapScanCode(recipient, key);
             var isAlt = KeyNames.IsAlt(key);
             var context = altDown;
             held.Press(
-                () => PostKeyMessage(recipient, key, scan, false, context),
                 () =>
                 {
-                    window.EnsureRecipient(recipient);
+                    window.VerifyRecipient(owner);
+                    PostKeyMessage(recipient, key, scan, false, context);
+                },
+                () =>
+                {
+                    window.VerifyRecipient(owner);
                     PostKeyMessage(recipient, key, scan, true, context || isAlt);
                 }, KeyNames.FromVirtualKey(key));
             altDown |= isAlt;
@@ -1008,18 +1053,25 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         var root = window.Handle;
         var resolved = BackgroundMessageTargetResolver.Resolve(root, action.StartX, action.StartY);
         var recipient = resolved.Hwnd;
+        var owner = window.BindRecipient(recipient);
+        var size = ClientGeometry.ReadSize(root);
         var current = PackPoint(resolved.ClientPoint.X, resolved.ClientPoint.Y);
         return HeldGameInput.PlayAsync(action.Milliseconds, false, isReady, waitUntilReady, held =>
         {
-            window.EnsureRecipient(recipient);
+            window.VerifyRecipient(owner);
             GamePointer.ValidateAction(root, action);
+            owner.VerifyPoint(resolved.ClientPoint, BackgroundMessageTargetResolver.Resolve(root, action.StartX, action.StartY));
             token.ThrowIfCancellationRequested();
             if (!isReady()) return false;
             Post(recipient, NativeMethods.WmMouseMove, IntPtr.Zero, current);
-            held.Press(() => Post(recipient, NativeMethods.WmLButtonDown, new IntPtr(NativeMethods.MkLButton), current),
+            held.Press(() =>
+                {
+                    window.VerifyRecipient(owner);
+                    Post(recipient, NativeMethods.WmLButtonDown, new IntPtr(NativeMethods.MkLButton), current);
+                },
                 () =>
                 {
-                    window.EnsureRecipient(recipient);
+                    window.VerifyRecipient(owner);
                     Post(recipient, NativeMethods.WmLButtonUp, IntPtr.Zero, current);
                 }, "LMB");
             return true;
@@ -1027,7 +1079,9 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         {
             var x = (int)Math.Round(action.StartX + (action.EndX - action.StartX) * progress);
             var y = (int)Math.Round(action.StartY + (action.EndY - action.StartY) * progress);
-            window.EnsureRecipient(recipient);
+            window.VerifyRecipient(owner);
+            if (ClientGeometry.ReadSize(root) != size)
+                throw new GameInputInterruptedException(false);
             GamePointer.ValidateClientPoint(root, x, y);
             var point = BackgroundMessageTargetResolver.TranslateRootPoint(root, recipient, x, y);
             var next = PackPoint(point.X, point.Y);
@@ -1081,11 +1135,12 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         GamePointer.ValidateAction(root, action);
         var resolved = BackgroundMessageTargetResolver.Resolve(root, action.ClientX, action.ClientY);
         var recipient = resolved.Hwnd;
+        var owner = window.BindRecipient(recipient);
         var position = PackPoint(resolved.ClientPoint.X, resolved.ClientPoint.Y);
         var down = right ? NativeMethods.WmRButtonDown : NativeMethods.WmLButtonDown;
         var up = right ? NativeMethods.WmRButtonUp : NativeMethods.WmLButtonUp;
         var state = right ? NativeMethods.MkRButton : NativeMethods.MkLButton;
-        window.EnsureRecipient(recipient);
+        window.VerifyRecipient(owner);
         requireCurrent();
         Post(recipient, NativeMethods.WmMouseMove, IntPtr.Zero, position);
         for (var index = 0; index < (twice ? 2 : 1); index++)
@@ -1093,11 +1148,15 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
             var message = index == 0 ? down : NativeMethods.WmLButtonDblClk;
             HeldGameInput.PlayImmediate(held =>
             {
-                window.EnsureRecipient(recipient);
+                window.VerifyRecipient(owner);
                 requireCurrent();
-                held.Press(() => Post(recipient, message, new IntPtr(state), position), () =>
+                held.Press(() =>
                 {
-                    window.EnsureRecipient(recipient);
+                    window.VerifyRecipient(owner);
+                    Post(recipient, message, new IntPtr(state), position);
+                }, () =>
+                {
+                    window.VerifyRecipient(owner);
                     Post(recipient, up, IntPtr.Zero, position);
                 }, right ? "RMB" : "LMB");
             }, token, _pauseGate);
@@ -1105,20 +1164,26 @@ public sealed partial class BackgroundAutomationRunner : IAutomationRunner, IRun
         token.ThrowIfCancellationRequested();
     }
 
-    private static void PostScroll(IntPtr root, ScrollAction action, Action requireCurrent)
+    private static void PostScroll(PlaybackWindow window, ScrollAction action, Action requireCurrent)
     {
+        var root = window.Handle;
         var resolved = BackgroundMessageTargetResolver.Resolve(root, action.ClientX, action.ClientY);
+        var owner = window.BindRecipient(resolved.Hwnd);
         var screen = new POINT(action.ClientX, action.ClientY);
         if (!NativeMethods.ClientToScreen(root, ref screen)) throw new InvalidOperationException("Could not convert the client scroll point.");
         var wheel = new IntPtr(unchecked((int)((uint)(ushort)(short)action.Delta << 16)));
         requireCurrent();
+        window.VerifyRecipient(owner);
         Post(resolved.Hwnd, NativeMethods.WmMouseWheel, wheel, PackPoint(screen.X, screen.Y));
     }
 
-    private static void PostMove(IntPtr root, MovePointerAction action, Action requireCurrent)
+    private static void PostMove(PlaybackWindow window, MovePointerAction action, Action requireCurrent)
     {
+        var root = window.Handle;
         var resolved = BackgroundMessageTargetResolver.Resolve(root, action.ClientX, action.ClientY);
+        var owner = window.BindRecipient(resolved.Hwnd);
         requireCurrent();
+        window.VerifyRecipient(owner);
         Post(resolved.Hwnd, NativeMethods.WmMouseMove, IntPtr.Zero, PackPoint(resolved.ClientPoint.X, resolved.ClientPoint.Y));
     }
 
