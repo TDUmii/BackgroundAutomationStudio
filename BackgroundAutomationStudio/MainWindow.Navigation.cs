@@ -2,11 +2,36 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using BackgroundAutomationStudio.ViewModels;
+using BackgroundAutomationStudio.Views;
 
 namespace BackgroundAutomationStudio;
 
 public partial class MainWindow
 {
+    private void GuideButton_Click(object sender, RoutedEventArgs e) => ShowGuide();
+
+    private void ShowGuide()
+    {
+        if (!GuideButton.IsEnabled || PickerOpen || _workflowDrag != null || _closePromptInProgress || _allowClose ||
+            DataContext is not MainViewModel { IsIdle: true, IsFunctionPanelOpen: false } vm) return;
+        var guide = new QuickGuideWindow(_settings.Current, new GuideAvailability(
+            _settings.IsPreview, vm.PracticeCommand.CanExecute(null), vm.SteamCommand.CanExecute(null),
+            _runRegistered, _pauseRegistered, _recordRegistered)) { Owner = this };
+        if (guide.ShowDialog() != true || !vm.IsIdle || !IsVisible) return;
+        switch (guide.Requested)
+        {
+            case GuideAction.Practice when vm.PracticeCommand.CanExecute(null):
+                vm.PracticeCommand.Execute(null);
+                break;
+            case GuideAction.Steam when vm.SteamCommand.CanExecute(null):
+                vm.SteamCommand.Execute(null);
+                break;
+            case GuideAction.Shortcuts:
+                ShowSettings(shortcuts: true);
+                break;
+        }
+    }
+
     private void CoordinatesButton_Checked(object sender, RoutedEventArgs e)
     {
         Dispatcher.BeginInvoke(() =>

@@ -1,0 +1,99 @@
+<Window x:Class="BackgroundAutomationStudio.Views.QuickGuideWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:practice="clr-namespace:BackgroundAutomationStudio.Practice"
+        Title="{DynamicResource GuideTitle}" Icon="/BackgroundAutomationStudio;component/Assets/app-icon.ico"
+        Background="{StaticResource AppBackground}" Foreground="{StaticResource TextPrimary}" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13"
+        Width="672" Height="608" MinWidth="500" MinHeight="408" UseLayoutRounding="True">
+    <Window.Resources>
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/>
+        <Style TargetType="ScrollViewer">
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="Margin" Value="0,14,0,0"/>
+            <Setter Property="Padding" Value="1,0,10,0"/>
+            <Setter Property="TextElement.FontWeight" Value="Normal"/>
+        </Style>
+        <Style x:Key="Heading" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="AutomationProperties.HeadingLevel" Value="Level2"/>
+        </Style>
+        <Style x:Key="Body" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="#C2CCDC"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="LineHeight" Value="19"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+        </Style>
+        <DataTemplate x:Key="Instruction">
+            <Grid Margin="0,0,0,15">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Border Width="29" Height="29" CornerRadius="15" Background="#243951" HorizontalAlignment="Left" VerticalAlignment="Top">
+                    <TextBlock Text="{Binding Number}" FontWeight="SemiBold" FontSize="14" Foreground="#BDDBFF"
+                               VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                </Border>
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}"/>
+                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Body}" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="KeyRow">
+            <Grid Margin="0,3">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+                <Border HorizontalAlignment="Left" VerticalAlignment="Center" CornerRadius="5" Padding="8,4" Background="#232E3E">
+                    <TextBlock Text="{Binding Keys}" FontFamily="Consolas" FontSize="13" Foreground="#C9DDFF" TextWrapping="Wrap"/>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
+                    <TextBlock Text="{Binding Description}" Style="{StaticResource Body}"/>
+                    <TextBlock Text="{DynamicResource HotkeyUnavailable}" Foreground="#FFB8BE" TextWrapping="Wrap"
+                               Visibility="{Binding Warning}" FontWeight="SemiBold"/>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+    </Window.Resources>
+    <Grid Margin="22,18,22,16">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TextBlock Text="{DynamicResource GuideTitle}" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,10"
+                   AutomationProperties.HeadingLevel="Level1"/>
+        <TabControl Grid.Row="1" x:Name="Topics" AutomationProperties.Name="{DynamicResource GuideTitle}">
+            <TabItem x:Name="PracticeTab" Header="{DynamicResource GuidePracticeTitle}">
+                <ScrollViewer AutomationProperties.Name="{DynamicResource GuidePracticeTitle}">
+                    <StackPanel>
+                        <Viewbox MaxHeight="136" Margin="0,0,0,16" Stretch="Uniform" IsHitTestVisible="False">
+                            <Canvas Width="680" Height="286" ClipToBounds="True">
+                                <practice:PracticeBoard Canvas.Left="-20" Canvas.Top="-69" Width="720" Height="448" Focusable="False"/>
+                            </Canvas>
+                        </Viewbox>
+                        <ItemsControl x:Name="PracticeSteps" ItemTemplate="{StaticResource Instruction}"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem x:Name="SteamTab" Header="Steam">
+                <ScrollViewer AutomationProperties.Name="Steam">
+                    <StackPanel>
+                        <ItemsControl x:Name="SteamSteps" ItemTemplate="{StaticResource Instruction}"/>
+                        <Border Background="#212934" Padding="13,10" CornerRadius="7">
+                            <TextBlock x:Name="ModeNote" Style="{StaticResource Body}" Foreground="#D3E4FF"/>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem x:Name="ShortcutTab" Header="{DynamicResource Shortcuts}">
+                <ScrollViewer AutomationProperties.Name="{DynamicResource Shortcuts}">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource GuideKeysGlobal}" Style="{StaticResource Heading}" Margin="0,0,0,5"/>
+                        <ItemsControl x:Name="GlobalKeys" ItemTemplate="{StaticResource KeyRow}"/>
+                        <TextBlock x:Name="ShortcutHint" Style="{StaticResource Body}" Margin="0,6,0,0"/>
+                        <TextBlock Text="{DynamicResource GuideKeysEditing}" Style="{StaticResource Heading}" Margin="0,15,0,5"/>
+                        <ItemsControl x:Name="EditorKeys" ItemTemplate="{StaticResource KeyRow}"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+        <DockPanel Grid.Row="2" LastChildFill="False" Margin="0,14,0,0">
+            <Button DockPanel.Dock="Right" x:Name="CloseGuide" Content="{DynamicResource CloseWindow}" IsCancel="True" MinWidth="88"/>
+            <Button x:Name="ContinueButton" Click="Continue_Click" Style="{StaticResource PrimaryButton}" Margin="0,0,10,0"/>
+        </DockPanel>
+    </Grid>
+</Window>

@@ -59,6 +59,28 @@
                 </Viewbox><TextBlock Text="Background Automation Studio" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/></StackPanel>
                 <TextBlock Grid.Column="1" Text="{DynamicResource VersionLabel}" Foreground="#8792A3" FontSize="11" VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="GuideButton" Width="112" Click="GuideButton_Click"
+                            ToolTip="{DynamicResource GuideTip}" AutomationProperties.Name="{DynamicResource GuideTitle}"
+                            AutomationProperties.AcceleratorKey="F1">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource TitleBarButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsIdle}" Value="False"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding IsFunctionPanelOpen}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding ElementName=ActionPickerLayer, Path=Visibility}" Value="Visible"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                                    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".52"/></Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Background" Value="#263F69"/></Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M11,1 A10,10 0 1,1 10.99,1 M7.5,8 C7.5,3 16,4 14,9 C13.5,10.5 11,10.5 11,13 M11,16 L11,17"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.7" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource GuideMenu}" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </StackPanel>
+                    </Button>
                     <Button x:Name="PinButton" Style="{StaticResource TitleBarButton}" Click="PinButton_Click" ToolTip="{DynamicResource PinWindow}" AutomationProperties.Name="{DynamicResource PinWindow}" Tag="False"><Path Data="M9,3 L15,3 L14,8 L18,12 L18,14 L13,14 L13,20 L12,22 L11,20 L11,14 L6,14 L6,12 L10,8 Z" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="14" Height="16" Stretch="Uniform"/></Button>
                     <Button Style="{StaticResource TitleBarButton}" Click="MinimizeButton_Click" ToolTip="{DynamicResource MinimizeWindow}" AutomationProperties.Name="{DynamicResource MinimizeWindow}"><Path Data="M3,9 L13,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" Width="10" Height="10" Stretch="Uniform"/></Button>
                     <Button x:Name="MaximizeButton" Style="{StaticResource TitleBarButton}" Click="MaximizeButton_Click" ToolTip="{DynamicResource MaximizeWindow}" AutomationProperties.Name="{DynamicResource MaximizeWindow}"><Path x:Name="MaximizeGlyph" Data="M2,2 L12,2 L12,12 L2,12 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" Fill="Transparent" Width="10" Height="10" Stretch="Uniform"/></Button>

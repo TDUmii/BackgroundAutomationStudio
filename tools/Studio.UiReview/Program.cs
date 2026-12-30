@@ -167,6 +167,8 @@ internal static class Program
                         if (vm.ActiveMode != mode || !vm.ScaleToClient || !vm.IsIdle || shell.CoordinatesBody.Visibility != Visibility.Collapsed)
                             throw new InvalidOperationException("Inspecting settings must not change them.");
                     }
+                    if (shell.GuideButton.IsEnabled == state.StartsWith("choose", StringComparison.Ordinal) && state != "functions")
+                        throw new InvalidOperationException("Guide access must respect the open picker.");
                     VerifySetup(shell, vm, state, language);
                     if (state == "loaded") VerifyStepShortcuts(shell, vm, language);
                     if (state is "connected" or "linked")
@@ -224,6 +226,7 @@ internal static class Program
                 ReviewSteam(windows, language, root, log);
                 Render(new RecordChoiceWindow(), root, $"{language}-record", 474, 210, log);
                 ReviewSettings(settings.Current, language, root, log);
+                ReviewGuide(language, root, log);
             }
             File.WriteAllLines(Path.Combine(root, "layout.log"), log);
             foreach (var item in log) Console.WriteLine(item);
@@ -279,6 +282,42 @@ internal static class Program
         if (steam.Open.IsEnabled || steam.Link.IsEnabled || steam.ShowAll.Visibility != Visibility.Collapsed ||
             steam.EmptyState.Visibility != Visibility.Visible)
             throw new InvalidOperationException("Empty library suggests clearing a nonexistent filter.");
+    }
+
+    private static void ReviewGuide(string language, string root, List<string> log)
+    {
+        var settings = new AppSettings { Language = language, RunHotkey = "CTRL+ALT+F7" };
+        var normal = new GuideAvailability(false, true, true, true, false, true);
+        var guide = new QuickGuideWindow(settings, normal);
+        Render(guide, root, $"{language}-guide", 656, 569, log);
+        if (!guide.PracticeTab.IsSelected || guide.ContinueButton.Content as string != LocalizationService.Get("OpenPracticeRoom") ||
+            guide.PracticeSteps.Items.Count != 3)
+            throw new InvalidOperationException("Unexpected first run guide.");
+        guide.SteamTab.IsSelected = true;
+        Render(guide, root, $"{language}-guide-steam", 656, 569, log);
+        if (guide.ContinueButton.Content as string != LocalizationService.Get("GuidePickSteam") || guide.SteamSteps.Items.Count != 3)
+            throw new InvalidOperationException("Missing Steam picker shortcut.");
+        guide.ShortcutTab.IsSelected = true;
+        Render(guide, root, $"{language}-guide-keys", 656, 569, log);
+        if (guide.GlobalKeys.Items.Count != 3 ||
+            guide.GlobalKeys.Items[0] is not QuickGuideWindow.Shortcut { Keys: "CTRL+ALT+F7", Warning: Visibility.Collapsed } ||
+            guide.GlobalKeys.Items[1] is not QuickGuideWindow.Shortcut { Warning: Visibility.Visible } ||
+            guide.ContinueButton.Content as string != LocalizationService.Get("GuideChangeShortcuts") || guide.Requested != GuideAction.None)
+            throw new InvalidOperationException("The guide did not reflect the active shortcut configuration.");
+        var locked = new QuickGuideWindow(settings, normal with { CanChooseSteam = false });
+        locked.SteamTab.IsSelected = true;
+        Render(locked, root, $"{language}-guide-locked", 484, 369, log);
+        if (locked.ContinueButton.Visibility != Visibility.Collapsed || locked.Requested != GuideAction.None)
+            throw new InvalidOperationException("A pinned workflow must not offer to switch games.");
+        var preview = new QuickGuideWindow(settings, normal with { IsPreview = true });
+        if (preview.ContinueButton.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("A preview cannot launch the practice room.");
+        preview.SteamTab.IsSelected = true;
+        if (preview.ContinueButton.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("A preview cannot connect to Steam.");
+        preview.ShortcutTab.IsSelected = true;
+        if (preview.GlobalKeys.Items.Count != 0 || preview.ShortcutHint.Text != LocalizationService.Get("PreviewModeHelp"))
+            throw new InvalidOperationException("Preview displayed inactive global shortcuts.");
     }
 
     private static void ReviewSettings(AppSettings settings, string language, string root, List<string> log)

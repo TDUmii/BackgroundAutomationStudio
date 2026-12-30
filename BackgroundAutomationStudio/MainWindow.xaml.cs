@@ -665,6 +665,12 @@ public partial class MainWindow : Window
             }
             return;
         }
+        if (e.Key == Key.F1 && Keyboard.Modifiers == ModifierKeys.None && GuideButton.IsEnabled)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) ShowGuide();
+            return;
+        }
         if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control &&
             vm.CanEditWorkflow && !vm.IsFunctionPanelOpen)
         {
