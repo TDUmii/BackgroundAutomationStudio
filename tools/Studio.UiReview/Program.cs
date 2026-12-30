@@ -2,6 +2,10 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -142,6 +146,7 @@ internal static class Program
                     if (state == "palette") shell.BlocksButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Render(shell, root, $"{language}-{state}", width, height, log);
                     VerifySetup(shell, vm, state, language);
+                    if (state == "loaded") VerifyStepShortcuts(shell, vm, language);
                     if (state is "connected" or "linked")
                     {
                         var expected = state == "linked" ? vm.ConnectSteamCommand : vm.StartRecordCommand;
@@ -289,6 +294,44 @@ internal static class Program
         if (options.GamePressDurationBox.Text != "45" || options.GamePressDurationError.Visibility != Visibility.Collapsed ||
             original != (settings.RunHotkey, settings.PauseHotkey, settings.RecordHotkey, settings.GamePressDurationMilliseconds, settings.PlaybackMode))
             throw new InvalidOperationException("Restoring a draft touched persisted settings or did not clear its error.");
+    }
+
+    private static void VerifyStepShortcuts(MainWindow shell, MainViewModel vm, string language)
+    {
+        static CheckBox? Toggle(DependencyObject element)
+        {
+            if (element is CheckBox box) return box;
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+                if (Toggle(VisualTreeHelper.GetChild(element, i)) is { } found) return found;
+            return null;
+        }
+
+        var first = vm.Actions[0];
+        var second = vm.Actions[1];
+        var item = (ListBoxItem)shell.WorkflowList.ItemContainerGenerator.ContainerFromIndex(0);
+        var skipped = (ListBoxItem)shell.WorkflowList.ItemContainerGenerator.ContainerFromIndex(5);
+        var toggle = Toggle(item) ?? throw new InvalidOperationException("Missing workflow checkbox.");
+        if (!AutomationProperties.GetName(item).StartsWith(language == "vi" ? "Bước 1," : "Step 1,") ||
+            !AutomationProperties.GetName(toggle).StartsWith(language == "vi" ? "Bật bước 1," : "Enable step 1,") ||
+            !AutomationProperties.GetName(skipped).EndsWith(language == "vi" ? ", bỏ qua" : ", skipped"))
+            throw new InvalidOperationException("Workflow rows must identify their position and skipped state.");
+
+        vm.SelectedAction = second;
+        if (shell.HandleWorkflowShortcut(Key.Space, ModifierKeys.None, toggle, false) ||
+            vm.SelectedAction != first || !second.Enabled || !first.Enabled)
+            throw new InvalidOperationException("Space on a checkbox must be handled by that checkbox.");
+        ((IToggleProvider)new CheckBoxAutomationPeer(toggle)).Toggle();
+        if (first.Enabled || !second.Enabled) throw new InvalidOperationException("Toggled the wrong row.");
+        if (!shell.HandleWorkflowShortcut(Key.Space, ModifierKeys.None, item, false) || !first.Enabled ||
+            !shell.HandleWorkflowShortcut(Key.Space, ModifierKeys.None, item, true) || !first.Enabled)
+            throw new InvalidOperationException("A held Space must toggle a workflow row only once.");
+        if (!shell.HandleWorkflowShortcut(Key.Down, ModifierKeys.Alt, item, false) || vm.Actions[1] != first ||
+            vm.SelectedAction != first || !shell.HandleWorkflowShortcut(Key.Up, ModifierKeys.Alt, null, false) ||
+            vm.Actions[0] != first || vm.Actions[1] != second)
+            throw new InvalidOperationException("Reordering lost the keyboard selection.");
+        if (!shell.HandleWorkflowShortcut(Key.Delete, ModifierKeys.None, null, true) ||
+            shell.HandleWorkflowShortcut(Key.Down, ModifierKeys.None, null, false) || vm.Actions.Count != 7)
+            throw new InvalidOperationException("Repeating Delete or plain arrow navigation modified the workflow.");
     }
 
     private static void VerifySetup(MainWindow shell, MainViewModel vm, string state, string language)

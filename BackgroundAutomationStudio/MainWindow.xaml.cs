@@ -714,7 +714,34 @@ public partial class MainWindow : Window
             return;
         }
         if (!WorkflowList.IsKeyboardFocusWithin) return;
-        ICommand? command = e.Key switch
+        // WPF reports most Alt combinations as Key.System.
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (HandleWorkflowShortcut(key, modifiers, e.OriginalSource as DependencyObject, e.IsRepeat))
+            e.Handled = true;
+    }
+
+    private void WorkflowList_PreviewGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (e.NewFocus is CheckBox box)
+            SelectToggleRow(box);
+    }
+
+    private void SelectToggleRow(CheckBox box)
+    {
+        if (ItemsControl.ContainerFromElement(WorkflowList, box) is ListBoxItem item && !item.IsSelected)
+            item.IsSelected = true;
+    }
+
+    internal bool HandleWorkflowShortcut(Key key, ModifierKeys modifiers, DependencyObject? source, bool isRepeat)
+    {
+        if (DataContext is not MainViewModel vm || !vm.CanEditWorkflow) return false;
+        if (FindAncestor<CheckBox>(source) is { } box)
+        {
+            SelectToggleRow(box);
+            // CheckBox owns both the key-down and key-up of Space. Let it toggle its own binding once.
+            if (key == Key.Space && modifiers == ModifierKeys.None) return false;
+        }
+        ICommand? command = key switch
         {
             Key.C when modifiers == ModifierKeys.Control => vm.CopyCommand,
             Key.X when modifiers == ModifierKeys.Control => vm.CutCommand,
@@ -727,9 +754,26 @@ public partial class MainWindow : Window
             Key.Down when modifiers == ModifierKeys.Alt => vm.MoveDownCommand,
             _ => null
         };
-        if (command?.CanExecute(null) != true) return;
-        command.Execute(null); e.Handled = true;
+        if (command?.CanExecute(null) != true) return false;
+        if (isRepeat && key is Key.Delete or Key.Space or Key.X or Key.D or Key.V or Key.Enter) return true;
+        command.Execute(null);
+        if (key is Key.Delete or Key.X or Key.D or Key.V or Key.Up or Key.Down)
+            FocusWorkflowSelection();
+        return true;
     }
+
+    private void FocusWorkflowSelection()
+    {
+        if (!IsActive || !VisualTab.IsSelected) return;
+        if (WorkflowList.SelectedItem is { } selected)
+        {
+            WorkflowList.ScrollIntoView(selected);
+            WorkflowList.UpdateLayout();
+            if (WorkflowList.ItemContainerGenerator.ContainerFromItem(selected) is ListBoxItem row && row.Focus()) return;
+        }
+        AddActionButton.Focus();
+    }
+
     private void FunctionPanel_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (e.NewValue is true)

@@ -421,7 +421,7 @@
                             </Button>
                         </Grid>
                     </StackPanel>
-                    <ListBox Grid.Row="1" x:Name="WorkflowList" AutomationProperties.Name="{DynamicResource Workflow}" ItemsSource="{Binding Actions}" SelectedItem="{Binding SelectedAction}" Background="Transparent" BorderThickness="0" AllowDrop="True" AlternationCount="250000" VirtualizingPanel.VirtualizationMode="Recycling" PreviewMouseRightButtonDown="WorkflowList_PreviewMouseRightButtonDown" PreviewMouseLeftButtonDown="WorkflowList_PreviewMouseLeftButtonDown" PreviewMouseMove="WorkflowList_MouseMove" PreviewDragEnter="WorkflowList_DragOver" PreviewDragOver="WorkflowList_DragOver" PreviewDrop="WorkflowList_Drop" MouseDoubleClick="WorkflowList_MouseDoubleClick">
+                    <ListBox Grid.Row="1" x:Name="WorkflowList" PreviewGotKeyboardFocus="WorkflowList_PreviewGotKeyboardFocus" AutomationProperties.Name="{DynamicResource Workflow}" ItemsSource="{Binding Actions}" SelectedItem="{Binding SelectedAction}" Background="Transparent" BorderThickness="0" AllowDrop="True" AlternationCount="250000" VirtualizingPanel.VirtualizationMode="Recycling" PreviewMouseRightButtonDown="WorkflowList_PreviewMouseRightButtonDown" PreviewMouseLeftButtonDown="WorkflowList_PreviewMouseLeftButtonDown" PreviewMouseMove="WorkflowList_MouseMove" PreviewDragEnter="WorkflowList_DragOver" PreviewDragOver="WorkflowList_DragOver" PreviewDrop="WorkflowList_Drop" MouseDoubleClick="WorkflowList_MouseDoubleClick">
                         <ListBox.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/></ListBox.Resources>
                         <ListBox.Template>
                             <ControlTemplate TargetType="ListBox">
@@ -433,7 +433,30 @@
                                 </Border>
                             </ControlTemplate>
                         </ListBox.Template>
-                        <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border Background="Transparent" Padding="0,0,0,7"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="BorderThickness" Value="0"/>
+                                <Setter Property="AutomationProperties.Name">
+                                    <Setter.Value>
+                                        <MultiBinding Converter="{StaticResource ActionPresentation}" ConverterParameter="Step">
+                                            <Binding/><Binding Path="DataContext.EditorLanguage" RelativeSource="{RelativeSource AncestorType=Window}"/>
+                                            <Binding RelativeSource="{RelativeSource Self}" Path="(ItemsControl.AlternationIndex)"/>
+                                            <Binding Path="Enabled"/><Binding Path="IsCurrent"/><Binding Path="Summary"/>
+                                        </MultiBinding>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border Background="Transparent" Padding="0,0,0,7"><ContentPresenter/></Border>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <Border x:Name="Row" Background="#1D2128" BorderBrush="{StaticResource BorderBrush}"
@@ -447,12 +470,19 @@
                                         <Path Grid.RowSpan="2" Data="M0,0 L8,5 L0,10 Z" Fill="#B6D0FF" Width="8" Height="10"
                                               Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Center"
                                               Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVisibility}}"/>
-                                        <TextBlock Grid.Column="1" Grid.RowSpan="2" FontSize="11" FontFamily="Consolas"
+                                        <TextBlock Grid.Column="1" Grid.RowSpan="2" FontSize="12" FontFamily="Consolas"
                                                    Text="{Binding RelativeSource={RelativeSource AncestorType=ListBoxItem}, Path=(ItemsControl.AlternationIndex), Converter={StaticResource OneBasedIndex}}"
                                                    Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
                                         <CheckBox Grid.Column="2" Grid.RowSpan="2" IsChecked="{Binding Enabled}"
-                                                  AutomationProperties.Name="{DynamicResource ActionEnabled}"
-                                                  IsEnabled="{Binding DataContext.CanEditWorkflow, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                                  IsEnabled="{Binding DataContext.CanEditWorkflow, RelativeSource={RelativeSource AncestorType=Window}}">
+                                            <AutomationProperties.Name>
+                                                <MultiBinding Converter="{StaticResource ActionPresentation}" ConverterParameter="Enable">
+                                                    <Binding/><Binding Path="DataContext.EditorLanguage" RelativeSource="{RelativeSource AncestorType=Window}"/>
+                                                    <Binding RelativeSource="{RelativeSource AncestorType=ListBoxItem}" Path="(ItemsControl.AlternationIndex)"/>
+                                                    <Binding Path="Summary"/>
+                                                </MultiBinding>
+                                            </AutomationProperties.Name>
+                                        </CheckBox>
                                         <Grid x:Name="Kind" Grid.Column="3" Margin="0,0,6,0" VerticalAlignment="Center">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                             <Image Width="17" Height="17" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False">
@@ -473,7 +503,7 @@
                                             </TextBlock>
                                         </Grid>
                                         <StackPanel x:Name="Details" Grid.Column="4" VerticalAlignment="Center">
-                                            <TextBlock TextWrapping="NoWrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                            <TextBlock TextWrapping="Wrap" LineHeight="18" MaxHeight="38" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                                        Foreground="#C0C9D8" TextTrimming="CharacterEllipsis">
                                                 <TextBlock.Text>
                                                     <MultiBinding Converter="{StaticResource ActionPresentation}" ConverterParameter="Description">
@@ -483,8 +513,12 @@
                                                 </TextBlock.Text>
                                             </TextBlock>
                                             <TextBlock x:Name="NoteText" Text="{Binding Note}" FontWeight="Normal" TextWrapping="NoWrap" ToolTip="{Binding Note}"
-                                                       Foreground="#A7B2C4" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                                       Foreground="#B0BACC" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
+                                        <Border x:Name="SkippedBadge" Grid.Column="5" Background="#2C3441" CornerRadius="4"
+                                                Visibility="Collapsed" VerticalAlignment="Center" Padding="7,2" Margin="8,0,0,0">
+                                            <TextBlock Text="{DynamicResource StepSkipped}" FontSize="12" Foreground="#D1DBEB" FontWeight="SemiBold"/>
+                                        </Border>
                                         <TextBlock x:Name="CurrentBadge" Grid.Column="5" Text="{DynamicResource Current}" Foreground="#BBD4FF"
                                                    FontSize="10" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0"
                                                    Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVisibility}}"/>
@@ -502,7 +536,8 @@
                                         <Setter TargetName="Details" Property="Margin" Value="0,4,0,0"/>
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Enabled}" Value="False">
-                                        <Setter TargetName="Row" Property="Opacity" Value="0.55"/>
+                                        <Setter TargetName="Row" Property="Background" Value="#181C23"/>
+                                        <Setter TargetName="SkippedBadge" Property="Visibility" Value="Visible"/>
                                     </DataTrigger>
                                     <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
                                         <Setter TargetName="Row" Property="Background" Value="#252B35"/>
@@ -518,6 +553,7 @@
                                         <Setter TargetName="Row" Property="Padding" Value="9,8"/>
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                        <Setter TargetName="SkippedBadge" Property="Visibility" Value="Collapsed"/>
                                         <Setter TargetName="Row" Property="Background" Value="#1D355D"/>
                                         <Setter TargetName="Row" Property="BorderBrush" Value="#5A8FE4"/>
                                     </DataTrigger>

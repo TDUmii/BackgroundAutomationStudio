@@ -63,6 +63,7 @@ public static class LocalizationService
         ["SteamSearchKeys"] = ("Enter links the selected game. Ctrl+F returns to search.",
             "Nhấn Enter để chọn game. Ctrl+F để quay lại ô tìm kiếm."),
         ["SteamSelected"] = ("Selected game", "Game đang chọn"),
+        ["StepSkipped"] = ("Skipped", "Bỏ qua"),
         ["ActionGroupAll"] = ("All", "Tất cả"),
         ["ActionGroupPointer"] = ("Mouse", "Chuột"),
         ["ActionGroupKeyboard"] = ("Keyboard", "Bàn phím"),

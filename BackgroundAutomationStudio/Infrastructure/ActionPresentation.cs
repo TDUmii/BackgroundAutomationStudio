@@ -11,9 +11,18 @@ public sealed class ActionPresentation : IMultiValueConverter
     {
         if (values.Length == 0 || values[0] is not AutomationAction action) return string.Empty;
         var vi = values.ElementAtOrDefault(1) as string == "vi";
-        if (parameter as string != "Name") return Describe(action, vi);
-        if (action is DragAction { IsStationary: true }) return vi ? "Giữ chuột trái" : "Hold left button";
-        return ActionTypeLocalizationConverter.Translate(action.ActionType);
+        if (parameter is not ("Name" or "Step" or "Enable")) return Describe(action, vi);
+        var name = action is DragAction { IsStationary: true }
+            ? vi ? "Giữ chuột trái" : "Hold left button"
+            : ActionTypeLocalizationConverter.Translate(action.ActionType);
+        if (parameter is "Name" || values.ElementAtOrDefault(2) is not int index || index < 0) return name;
+
+        // Identify repeated rows without announcing typed content, paths or private notes at list level.
+        if (parameter is "Enable")
+            return vi ? $"Bật bước {index + 1}, {name}" : $"Enable step {index + 1}, {name}";
+        var step = vi ? $"Bước {index + 1}, {name}" : $"Step {index + 1}, {name}";
+        if (action.IsCurrent) return step + (vi ? ", đang chạy" : ", running");
+        return action.Enabled ? step : step + (vi ? ", bỏ qua" : ", skipped");
     }
 
     public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
