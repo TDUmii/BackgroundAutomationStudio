@@ -21,6 +21,8 @@ The offline Find checks validate flag combinations, command permissions, one-bas
 
 Use `--chooser` with `--live` to check the language switch and action catalog in a temporary preview. This opt-in permits opening and dismissing the list, editing its search field and clearing its filters. It checks an unaccented Vietnamese query, a script keyword, no-match recovery, the original step count, script and clean undo history. It never invokes a search result. Language changes in preview do not persist to the user's settings.
 
+The Studio 3.1 chooser check also requests a small 816 × 476 window, scaled for the preview's DPI and capped at its original size. It checks 16 controls for overlap and clipping. It reads the position and action type exposed for each wait row and its checkbox, switches languages and checks those accessible names again. It confirms that the help and mode shortcuts are disabled while the chooser is open. The check does not open the guide or change the input mode.
+
 ## Inspect a release without starting it
 
 Copy the 64-digit SHA-256 **of the extracted executable** from a trusted build record. A ZIP digest covers a different file. Use an absolute path on a fixed local drive without directory links.

@@ -84,7 +84,15 @@ internal sealed partial class Scenario(Process child, string project, string lan
         }
         else Console.WriteLine($"NOTE {language} already at compact size, no smaller viewport tested");
 
-        if (chooser) CheckChooser(ui);
+        if (chooser)
+        {
+            var small = (Width: Math.Min(original.Width, (int)Math.Round(816 * scale)),
+                Height: Math.Min(original.Height, (int)Math.Round(476 * scale)));
+            if (small != original) ui.Resize(small.Width, small.Height);
+            Layout("small");
+            if (small != original) ui.Resize(original.Width, original.Height);
+            CheckChooser(ui);
+        }
 
         ui.Invoke("BlocksButton");
         ui.ExpectName("BlocksButton", L("Hide blocks", "Ẩn bảng khối"));
@@ -176,6 +184,7 @@ internal sealed partial class Scenario(Process child, string project, string lan
         {
             string[] names = ["SteamButton", "SelectWindowButton", "RunButton", "RecordButton", "CheckButton",
                 "AddActionButton", "UndoButton", "RedoButton", "VisualTab", "ScriptTab", "LogTab", "CloseButton"];
+            if (chooser) names = [.. names, "GuideButton", "ModeJumpButton", "LanguageButton", "SettingsButton"];
             var window = ui.WindowBounds;
             var boxes = names.ToDictionary(id => id, ui.ControlBounds);
             Expectations.CheckLayout(window, scale, boxes);

@@ -193,6 +193,28 @@ internal sealed partial class PreviewUi
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))).Count == count);
     }
 
+    internal void ExpectWaitLabels(bool vietnamese)
+    {
+        GuardDocument();
+        Until("both numbered wait rows and their accessible checkboxes", () =>
+        {
+            if (Find("WorkflowList") is not { } list) return false;
+            var rows = list.FindAll(TreeScope.Children, new AndCondition(_owned,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)));
+            if (rows.Count != 2) return false;
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var label = vietnamese ? $"Bước {i + 1}, Chờ" : $"Step {i + 1}, Wait";
+                var toggle = vietnamese ? $"Bật bước {i + 1}, Chờ" : $"Enable step {i + 1}, Wait";
+                if (rows[i].Current.Name != label) return false;
+                var check = rows[i].FindFirst(TreeScope.Descendants, new AndCondition(_owned,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox)));
+                if (check?.Current.Name != toggle) return false;
+            }
+            return true;
+        });
+    }
+
     internal string? Name(string id) => Find(id)?.Current.Name;
 
     private T GetCommand<T>(Operation operation, string id, ControlType type, AutomationPattern pattern) where T : class
