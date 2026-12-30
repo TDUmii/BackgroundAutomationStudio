@@ -374,6 +374,58 @@
                     <Border Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
                         <ContentControl Content="{Binding}" HorizontalContentAlignment="Stretch"/>
                     </Border>
+                    <StackPanel x:Name="PointerOptions" Margin="2,18,2,0" Visibility="Collapsed" DataContext="{x:Null}">
+                        <DockPanel>
+                            <TextBlock Text="{DynamicResource PointerKeys}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock Text="{DynamicResource PointerKeysHelp}" Style="{StaticResource HelpText}" Margin="0,4,0,8"/>
+                        <TextBox x:Name="PointerKeysBox" Text="{Binding Keys, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="{DynamicResource PointerKeys}" CharacterCasing="Upper" FontFamily="Consolas"/>
+                        <CheckBox Content="{DynamicResource ContinueHeldKeys}" IsChecked="{Binding ContinueKeys}" Margin="0,10,0,0"
+                                  IsEnabled="{Binding CanContinue}" ToolTip="{DynamicResource ContinueHeldKeysHelp}"/>
+                        <StackPanel x:Name="DragChangesPanel" Margin="0,15,0,0" Visibility="Collapsed">
+                            <DockPanel>
+                                <Button x:Name="AddChangeButton" DockPanel.Dock="Right" Content="{DynamicResource AddDragChange}"
+                                        Click="AddDragChange_Click" Padding="11,6"/>
+                                <TextBlock Text="{DynamicResource DragChanges}" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold"/>
+                            </DockPanel>
+                            <TextBlock Text="{DynamicResource DragChangesHelp}" Style="{StaticResource HelpText}" Margin="0,5,0,4"/>
+                            <ListBox x:Name="DragChangesList" ItemsSource="{Binding Changes}" Margin="0,4,0,0" Background="Transparent"
+                                     BorderThickness="0" MaxHeight="164" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto" VirtualizingPanel.VirtualizationMode="Recycling"
+                                     AutomationProperties.Name="{DynamicResource DragChanges}">
+                                <ListBox.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/></ListBox.Resources>
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Template"><Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem"><ContentPresenter Margin="0,2"/></ControlTemplate>
+                                        </Setter.Value></Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96"/><ColumnDefinition Width="33"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Text="{Binding Time, UpdateSourceTrigger=PropertyChanged}" FontFamily="Consolas"
+                                                     AutomationProperties.Name="{DynamicResource ChangeTime}"/>
+                                            <TextBlock Grid.Column="1" Text="ms" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Foreground="{StaticResource TextSecondary}"/>
+                                            <TextBox Grid.Column="2" Text="{Binding Keys, UpdateSourceTrigger=PropertyChanged}" CharacterCasing="Upper"
+                                                     FontFamily="Consolas" AutomationProperties.Name="{DynamicResource ChangeKeys}"/>
+                                            <Button Grid.Column="3" Click="RemoveDragChange_Click" Margin="8,0,0,0" Padding="10,5"
+                                                    ToolTip="{DynamicResource RemoveDragChange}" AutomationProperties.Name="{DynamicResource RemoveDragChange}">
+                                                <Path Stroke="#DCACB4" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Data="M1,1 L11,11 M1,11 L11,1"/>
+                                            </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </StackPanel>
+                    </StackPanel>
                     <Grid Margin="0,16,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
                 <StackPanel>

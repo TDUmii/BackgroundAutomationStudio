@@ -55,6 +55,7 @@ internal sealed partial class LiveChecks(CancellationTokenSource stop)
             _targetActivations = _target.Activations;
             await CheckAsync("background-input", BackgroundAsync);
             await CheckAsync("background-continuity", () => LinkedHoldsAsync(PlaybackModes.GameBackground));
+            await CheckAsync("background-modified-drag", BackgroundGestureAsync);
             await CheckAsync("pause-background-click", () => PausePointerAsync(drag: false));
             await CheckAsync("pause-background-drag", () => PausePointerAsync(drag: true));
             await CheckAsync("background-bounds", () => BoundsAsync(PlaybackModes.GameBackground));

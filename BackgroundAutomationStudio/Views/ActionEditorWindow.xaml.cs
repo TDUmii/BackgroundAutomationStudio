@@ -9,6 +9,7 @@ using System.Windows.Media.Imaging;
 using BackgroundAutomationStudio.Models;
 using BackgroundAutomationStudio.Native;
 using BackgroundAutomationStudio.Services;
+using BackgroundAutomationStudio.ViewModels;
 using Microsoft.Win32;
 using static BackgroundAutomationStudio.Services.VisionImage;
 
@@ -20,6 +21,7 @@ public partial class ActionEditorWindow : Window
     private readonly IWindowManager _windowManager;
     private readonly CancellationTokenSource _lifetime = new();
     private bool _closed;
+    private readonly PointerGestureDraft? _gesture;
     public AutomationAction Action { get; }
 
     public ActionEditorWindow(AutomationAction action, WindowTarget? target, WindowPickerService picker, IWindowManager windowManager)
@@ -54,11 +56,61 @@ public partial class ActionEditorWindow : Window
         var preferredHeight = action switch
         {
             ImageScanAction or ColorScanAction => 832,
-            Models.DragAction or ScrollAction or KeyHoldAction => 662,
+            Models.DragAction => 844,
+            GamePointerAction => 738,
+            KeyHoldAction => 662,
             _ => 560
         };
         Height = Math.Min(preferredHeight, SystemParameters.WorkArea.Height - 24);
+        if (action is GamePointerAction pointer)
+        {
+            _gesture = new PointerGestureDraft(pointer);
+            PointerOptions.DataContext = _gesture;
+            PointerOptions.Visibility = Visibility.Visible;
+            if (_gesture.SupportsChanges) DragChangesPanel.Visibility = Visibility.Visible;
+        }
         DataContext = Action;
+    }
+
+    private void AddDragChange_Click(object sender, RoutedEventArgs e)
+    {
+        if (_gesture == null || Action is not Models.DragAction drag) return;
+        ClearError();
+        var input = FindVisualChildren<TextBox>(EditorBody).FirstOrDefault(field =>
+            field.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path?.Path == "Milliseconds");
+        var duration = input == null ? drag.Milliseconds : int.TryParse(input.Text, out var number) ? number : 0;
+        if (duration <= 1)
+        {
+            ShowError(L("Use a drag longer than 1 ms before adding key changes.",
+                "Đặt thời lượng kéo lớn hơn 1 ms trước khi thêm mốc đổi phím."));
+            input?.BringIntoView();
+            input?.Focus();
+            return;
+        }
+        try { FocusChange(_gesture.Add(duration), keys: true); }
+        catch (InvalidOperationException error) { ShowError(error.Message); }
+    }
+
+    private void RemoveDragChange_Click(object sender, RoutedEventArgs e)
+    {
+        if (_gesture == null || sender is not Button { DataContext: PointerGestureDraft.Change change }) return;
+        ClearError();
+        _gesture.Changes.Remove(change);
+        AddChangeButton.Focus();
+    }
+
+    private void FocusChange(PointerGestureDraft.Change change, bool keys)
+    {
+        DragChangesList.ScrollIntoView(change);
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_closed || DragChangesList.ItemContainerGenerator.ContainerFromItem(change) is not ListBoxItem item) return;
+            var fields = FindVisualChildren<TextBox>(item);
+            var box = keys ? fields.LastOrDefault() : fields.FirstOrDefault();
+            box?.BringIntoView();
+            box?.Focus();
+            box?.SelectAll();
+        }, System.Windows.Threading.DispatcherPriority.Input);
     }
 
     private async void Save_Click(object sender, RoutedEventArgs e)
@@ -111,6 +163,12 @@ public partial class ActionEditorWindow : Window
         CommitRgbChannels();
         foreach (var combo in FindVisualChildren<ComboBox>(EditorBody))
             combo.GetBindingExpression(ComboBox.TextProperty)?.UpdateSource();
+        if (Action is GamePointerAction pointer && _gesture != null && !_gesture.Apply(pointer, out var error, out var row))
+        {
+            if (row >= 0) FocusChange(_gesture.Changes[row], keys: false);
+            else { PointerKeysBox.BringIntoView(); PointerKeysBox.Focus(); PointerKeysBox.SelectAll(); }
+            return ShowError(error);
+        }
         if (Action is ImageScanAction { HasTemplate: false })
             return ShowError(L("Crop an image from the target window or choose a PNG file.",
                 "Hãy cắt ảnh từ cửa sổ đích hoặc chọn một tệp PNG."));

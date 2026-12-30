@@ -20,6 +20,7 @@ internal sealed class RecorderKeyboard
     private bool _partOfChord;
     private bool _emittedSegment;
     private ushort[]? _previousHold;
+    private bool _previousWasPointer;
     private int[]? _largestChord;
 
     public RecorderKeyboard(bool game, AppSettings settings, Action<AutomationAction, long, long> commit)
@@ -32,6 +33,8 @@ internal sealed class RecorderKeyboard
     }
 
     public void IgnoreHeldKey(int key) => _ignoredUntilUp.Add(key);
+
+    internal bool IsRepeat(int key) => _game && (_active.Contains(key) || _modifiers.ContainsKey(key) || _ignoredUntilUp.Contains(key));
 
     public void Handle(int key, bool down, long now, Func<bool, string>? translate)
     {
@@ -175,9 +178,12 @@ internal sealed class RecorderKeyboard
             action = new KeyHoldAction
             {
                 KeyName = chord, Milliseconds = (int)Math.Clamp(length, 1, int.MaxValue),
-                ContinueKeys = _previousHold != null && GameHoldSequence.SharesChangedKeys(_previousHold, keys)
+                ContinueKeys = _previousHold != null && (_previousWasPointer
+                    ? PointerKeyRules.Share(_previousHold, keys)
+                    : GameHoldSequence.SharesChangedKeys(_previousHold, keys))
             };
             _previousHold = keys;
+            _previousWasPointer = false;
         }
         else action = new KeyPressAction { KeyName = chord };
         _commit(action, _segmentStart, now);
@@ -191,25 +197,25 @@ internal sealed class RecorderKeyboard
     {
         _partOfChord = _emittedSegment = false;
         _previousHold = null;
+        _previousWasPointer = false;
         _largestChord = null;
     }
 
-    /// <summary>Split a long movement at a pointer event instead of recording the entire hold twice.</summary>
-    public void BeforePointer(long now)
+    /// <summary>Close only the interval before the pointer edge, then preserve the actual chord across it.</summary>
+    public (string? Keys, bool Continue) BeforePointer(long now, bool insideDoubleClick = false)
     {
         FlushText();
-        if (_active.Count == 0) return;
-        EndSegment(now, true);
-        _previousHold = null;
+        if (!_game) return default;
+        IncludePendingModifiers();
+        if (_active.Count == 0) return default;
+        if (!insideDoubleClick) EndSegment(now, true);
+        var physical = _active.Select(key => KeyNames.PhysicalKey((ushort)key)).ToArray();
+        var carry = _previousHold != null && PointerKeyRules.Share(_previousHold, physical);
+        _previousHold = physical;
+        _previousWasPointer = true;
         _segmentStart = now;
-        _partOfChord = true;
-    }
-
-    // The workflow is sequential. A drag already occupies this interval in the timeline.
-    public void AfterPointer(long now)
-    {
-        _previousHold = null;
-        if (_active.Count > 0) _segmentStart = now;
+        _partOfChord = _emittedSegment = true;
+        return (NameOf(_active), carry);
     }
 
     public void Finish(long now, bool lostFocus)

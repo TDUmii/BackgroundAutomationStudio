@@ -13,7 +13,7 @@ internal static class Program
         Default and --headless check the verifier only. No windows, captures or input.
         --live creates two test windows and exercises the real Studio runner and capture path.
         --live --recorder runs only the recorder checks. It installs temporary recording hooks,
-        sends test keystrokes and performs a real mouse drag inside the private test window.
+        sends test keystrokes and performs two mouse drags inside the private test window.
         Leave the desktop idle. Escape, Ctrl+Shift+F7 or Ctrl+C stops the live check.
         This tool accepts no window handle, project, script or external target.
         """;
@@ -38,7 +38,7 @@ internal static class Program
 
         var recorder = args is ["--live", "--recorder"];
         Console.WriteLine("LIVE CHECKS on two private windows. Stop with Escape, Ctrl+Shift+F7 or Ctrl+C.");
-        if (recorder) Console.WriteLine("RECORDER real hooks, temporary test hotkeys and one mouse drag. Keep the desktop idle.");
+        if (recorder) Console.WriteLine("RECORDER real hooks, temporary test hotkeys and two mouse drags. Keep the desktop idle.");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         Console.CancelKeyPress += (_, args) => { args.Cancel = true; stop.Cancel(); };
         var dispatcher = Dispatcher.CurrentDispatcher;

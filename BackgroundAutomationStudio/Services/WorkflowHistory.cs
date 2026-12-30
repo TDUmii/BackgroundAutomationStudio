@@ -189,6 +189,8 @@ public sealed class WorkflowHistory
             CallFunctionAction call => 2L * call.FunctionName.Length,
             KeyPressAction key => 2L * key.KeyName.Length,
             KeyHoldAction hold => 2L * hold.KeyName.Length,
+            GamePointerAction pointer => 2L * (pointer.HeldKeys?.Length ?? 0) +
+                (pointer is DragAction { KeyChanges: { } changes } ? changes.Sum(c => 40L + 2L * (c.Keys?.Length ?? 0)) : 0L),
             ColorScanAction color => 2L * color.ColorHex.Length,
             _ => 0L
         });
@@ -198,12 +200,14 @@ public sealed class WorkflowHistory
     {
         if (left.Id != right.Id || left.GetType() != right.GetType() || left.Enabled != right.Enabled ||
             left.DelayBefore != right.DelayBefore || left.Note != right.Note) return false;
+        if (left is GamePointerAction pointer && right is GamePointerAction other &&
+            (pointer.HeldKeys != other.HeldKeys || pointer.ContinueKeys != other.ContinueKeys)) return false;
         return (left, right) switch
         {
             (ScrollAction a, ScrollAction b) => a.ClientX == b.ClientX && a.ClientY == b.ClientY && a.Delta == b.Delta,
             (PointerAction a, PointerAction b) => a.ClientX == b.ClientX && a.ClientY == b.ClientY,
             (DragAction a, DragAction b) => a.StartX == b.StartX && a.StartY == b.StartY && a.EndX == b.EndX &&
-                a.EndY == b.EndY && a.Milliseconds == b.Milliseconds,
+                a.EndY == b.EndY && a.Milliseconds == b.Milliseconds && (a.KeyChanges ?? []).SequenceEqual(b.KeyChanges ?? []),
             (WaitAction a, WaitAction b) => a.Milliseconds == b.Milliseconds,
             (KeyPressAction a, KeyPressAction b) => a.KeyName == b.KeyName,
             (KeyHoldAction a, KeyHoldAction b) => a.KeyName == b.KeyName && a.Milliseconds == b.Milliseconds && a.ContinueKeys == b.ContinueKeys,

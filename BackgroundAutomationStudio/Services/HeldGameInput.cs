@@ -104,6 +104,7 @@ internal sealed class InputSequence(Func<bool> ready, Func<CancellationToken, Ta
 /// </summary>
 internal sealed class HeldGameInput : IDisposable
 {
+    private const ushort PointerButton = ushort.MaxValue;
     // A linked HOLD may release an earlier key while retaining a later one, e.g. W+D -> D.
     // The remaining entries stay in press order so Stop can still unwind them in reverse.
     private readonly List<(Action Up, string? Name, ushort Key)> _releases = [];
@@ -127,6 +128,47 @@ internal sealed class HeldGameInput : IDisposable
     public int PauseEpoch { get; }
     internal bool Started { get; private set; }
     internal bool Paused => _pause != null && (!_pause.IsSet || _pause.Epoch != PauseEpoch);
+
+    internal void RequireReady()
+    {
+        _token.ThrowIfCancellationRequested();
+        if (Paused || _ready?.Invoke() == false) throw new GameInputInterruptedException(Paused);
+    }
+
+    internal void Send(Action send)
+    {
+        lock (_releases)
+        {
+            RequireReady();
+            _dispatching = true;
+            try { send(); Started = true; }
+            finally
+            {
+                _dispatching = false;
+                if (_token.IsCancellationRequested || Paused) Release();
+            }
+            RequireReady();
+        }
+    }
+
+    internal void PressButton(Action down, Action up, bool right)
+    {
+        if (OwnsKey(PointerButton)) throw new InvalidOperationException("A pointer button is already held.");
+        Press(down, up, right ? "RMB" : "LMB", PointerButton);
+    }
+
+    internal void ReleaseButton()
+    {
+        Send(() =>
+        {
+            var index = _releases.FindLastIndex(entry => entry.Key == PointerButton);
+            if (index < 0) throw new GameInputInterruptedException(Paused);
+            ReleaseAt(index);
+            if (_releaseErrors != null)
+                throw new InvalidOperationException(LocalizationService.Language == "vi"
+                    ? "Đã ngừng thao tác chuột." : "Pointer playback stopped.");
+        });
+    }
 
     public void Press(Action down, Action up, string? name = null, ushort key = 0)
     {
@@ -186,7 +228,7 @@ internal sealed class HeldGameInput : IDisposable
         {
             for (var i = _releases.Count - 1; i >= 0; i--)
             {
-                if (next.AsSpan().Contains(_releases[i].Key)) continue;
+                if (_releases[i].Key == PointerButton || next.AsSpan().Contains(_releases[i].Key)) continue;
                 _token.ThrowIfCancellationRequested();
                 if (Paused || _ready?.Invoke() == false) throw new GameInputInterruptedException(Paused);
                 _dispatching = true;
@@ -228,6 +270,10 @@ internal sealed class HeldGameInput : IDisposable
         {
             if (_dispatching || _releases.Count == 0) return;
             _releasedAt = Stopwatch.GetTimestamp();
+            // During a drag the user may add another modifier after pressing the button.
+            // Finish the drag with its current modifiers before releasing any of the keys.
+            var button = _releases.FindLastIndex(entry => entry.Key == PointerButton);
+            if (button >= 0) ReleaseAt(button);
             while (_releases.Count > 0) ReleaseAt(_releases.Count - 1);
         }
     }

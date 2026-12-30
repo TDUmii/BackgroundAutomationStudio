@@ -12,6 +12,7 @@ public sealed class ScriptParser
     {
         var vi = string.Equals(language, "vi", StringComparison.OrdinalIgnoreCase);
         var result = new ScriptParseResult();
+        var pointerKeys = new PointerKeyDirectives(result, vi);
         var pendingNote = string.Empty;
         var pendingDelay = 0;
         var delayLine = 0;
@@ -43,6 +44,7 @@ public sealed class ScriptParser
                 continue;
             }
 
+            if (raw[0] == '#' && pointerKeys.Read(raw, line, first)) continue;
             const string marker = "# CONTINUE_KEYS";
             if (raw.StartsWith(marker, StringComparison.OrdinalIgnoreCase) &&
                 (raw.Length == marker.Length || char.IsWhiteSpace(raw[marker.Length])))
@@ -65,6 +67,7 @@ public sealed class ScriptParser
 
             var statement = new Statement(raw, first, line, vi, result, fields);
             var action = statement.Read();
+            pointerKeys.Apply(action, invalidStatement: action == null);
             if (action is not null)
             {
                 action.Enabled = !disabled;
@@ -73,6 +76,7 @@ public sealed class ScriptParser
                 if (continueLine != 0)
                 {
                     if (action is KeyHoldAction hold) hold.ContinueKeys = true;
+                    else if (action is GamePointerAction { HeldKeys: not null } pointer) pointer.ContinueKeys = true;
                     else result.Errors.Add(ScriptDiagnosticText.Create(continueLine, continueColumn, ScriptIssue.ContinueRequiresHold, vi));
                 }
                 result.Actions.Add(action);
@@ -82,6 +86,7 @@ public sealed class ScriptParser
             continueLine = 0;
         }
         if (delayLine != 0) result.Errors.Add(ScriptDiagnosticText.Create(delayLine, delayColumn, ScriptIssue.MissingStep, vi));
+        pointerKeys.Apply(null);
         if (continueLine != 0) result.Errors.Add(ScriptDiagnosticText.Create(continueLine, continueColumn, ScriptIssue.ContinueRequiresHold, vi));
         return result;
     }
@@ -94,6 +99,7 @@ public sealed class ScriptParser
             // The delay belongs to this action, including when that action is disabled.
             if (action.DelayBefore > 0) lines.Add($"# DELAY {action.DelayBefore}");
             if (action is KeyHoldAction { ContinueKeys: true }) lines.Add("# CONTINUE_KEYS");
+            if (action is GamePointerAction pointer) PointerKeyDirectives.Write(pointer, lines);
             if (!string.IsNullOrWhiteSpace(action.Note)) lines.Add($"# NOTE {action.Note.Replace('\r', ' ').Replace('\n', ' ')}");
             var line = action switch
             {

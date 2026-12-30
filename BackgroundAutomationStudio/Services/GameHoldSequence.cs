@@ -33,7 +33,10 @@ internal sealed class PlaybackSteps : List<AutomationAction>
 /// </summary>
 internal static class GameHoldSequence
 {
-    internal readonly record struct Segment(KeyHoldAction Row, ushort[] Keys);
+    internal readonly record struct Segment(AutomationAction Row, ushort[] Keys, ushort[] EndKeys)
+    {
+        internal TimeSpan Duration => Row is KeyHoldAction hold ? TimeSpan.FromMilliseconds(hold.Milliseconds) : TimeSpan.Zero;
+    }
     internal delegate (Action Down, Action Up) BindKey(HeldGameInput held, ushort key);
 
     // Check each physical side separately. A synthetic LSHIFT must not hide a user's RSHIFT.
@@ -49,18 +52,33 @@ internal static class GameHoldSequence
 
     internal static IReadOnlyList<Segment>? Read(PlaybackSteps steps, int start, CancellationToken token)
     {
-        static Segment Resolve(KeyHoldAction row) => new(row,
-            GameInputDispatcher.ResolveChord(row.KeyName).Select(KeyNames.PhysicalKey).ToArray());
+        static Segment Resolve(AutomationAction row, CancellationToken ct)
+        {
+            if (row is GamePointerAction pointer) PointerKeyRules.Validate(pointer, ct);
+            var keys = row is KeyHoldAction hold
+                ? GameInputDispatcher.ResolveChord(hold.KeyName).Select(KeyNames.PhysicalKey).ToArray()
+                : PointerKeyRules.Resolve(((GamePointerAction)row).HeldKeys);
+            var end = row is DragAction { KeyChanges: { Count: > 0 } changes } ? PointerKeyRules.Resolve(changes[^1].Keys) : keys;
+            return new Segment(row, keys, end);
+        }
 
-        if (steps[start] is not KeyHoldAction { Enabled: true } first) return null;
-        List<Segment>? segments = null;
-        for (var i = start + 1; i < steps.Count && steps.CanFollow(i) &&
-            steps[i] is KeyHoldAction { Enabled: true, ContinueKeys: true, DelayBefore: 0 } next; i++)
+        var first = steps[start];
+        if (!first.Enabled || first is not (KeyHoldAction or GamePointerAction { HasKeyGesture: true })) return null;
+        // A standalone modified click/drag still needs one shared input owner, even if
+        // there are no keyboard-only rows on either side.
+        List<Segment>? segments = first is GamePointerAction ? new List<Segment> { Resolve(first, token) } : null;
+        for (var i = start + 1; i < steps.Count && steps.CanFollow(i); i++)
         {
             token.ThrowIfCancellationRequested();
-            var previous = segments == null ? Resolve(first) : segments[^1];
-            var current = Resolve(next);
-            if (!SharesChangedKeys(previous.Keys, current.Keys)) break;
+            var next = steps[i];
+            if (!next.Enabled || next.DelayBefore != 0 ||
+                next is not (KeyHoldAction { ContinueKeys: true } or GamePointerAction { ContinueKeys: true, HeldKeys: not null })) break;
+            var previous = segments == null ? Resolve(first, token) : segments[^1];
+            var current = Resolve(next, token);
+            var compatible = previous.Row is KeyHoldAction && next is KeyHoldAction
+                ? SharesChangedKeys(previous.EndKeys, current.Keys)
+                : PointerKeyRules.Share(previous.EndKeys, current.Keys);
+            if (!compatible) break;
             (segments ??= [previous]).Add(current);
         }
         return segments;
@@ -97,12 +115,13 @@ internal static class GameHoldSequence
     }
 
     internal static async Task PlayAsync(IReadOnlyList<Segment> parts, InputPause pause,
-        Func<bool> ready, Func<CancellationToken, Task> waitUntilReady, Action<KeyHoldAction> reportNext,
-        BindKey bind, CancellationToken token, Func<ushort, bool>? isDown = null, Action? verifyRecipient = null)
+        Func<bool> ready, Func<CancellationToken, Task> waitUntilReady, Action<AutomationAction> reportNext,
+        BindKey bind, CancellationToken token, Func<ushort, bool>? isDown = null, Action? verifyRecipient = null,
+        GamePointerGesture.Bind? bindPointer = null)
     {
         var index = 0;
         var reported = 0;
-        var remaining = TimeSpan.FromMilliseconds(parts[0].Row.Milliseconds);
+        var remaining = parts[0].Duration;
         while (index < parts.Count)
         {
             // Initial entry or an explicit Resume. Let the Run/Resume shortcut come up.
@@ -138,11 +157,22 @@ internal static class GameHoldSequence
                     }
                     if (!ready()) throw new GameInputInterruptedException(held.Paused);
                     verifyRecipient?.Invoke();
+                    var pointer = parts[index].Row is GamePointerAction row
+                        ? bindPointer?.Invoke(row, held) ?? throw new InvalidOperationException("Missing game pointer delivery.")
+                        : null;
                     Transition(held, parts[index].Keys, bind, isDown, token);
-                    remaining = await HoldAsync(held, remaining, index + 1 == parts.Count, ready, token);
+                    if (pointer != null)
+                    {
+                        await pointer.PlayAsync(held, keys =>
+                        {
+                            verifyRecipient?.Invoke();
+                            Transition(held, keys, bind, isDown, token);
+                        }, token, final: index + 1 == parts.Count);
+                    }
+                    else remaining = await HoldAsync(held, remaining, index + 1 == parts.Count, ready, token);
                     if (remaining > TimeSpan.Zero) break;
                     if (++index == parts.Count) break;
-                    remaining = TimeSpan.FromMilliseconds(parts[index].Row.Milliseconds);
+                    remaining = parts[index].Duration;
                 }
             }
             catch (GameInputInterruptedException) when (!held.Started && held.Paused)

@@ -350,7 +350,7 @@ public sealed class GameRecorderTests
         timeline.Mouse(NativeMethods.WmMouseMove, new POINT(70, 80), 100, 100, 0, 150);
         timeline.Mouse(NativeMethods.WmMouseMove, new POINT(71, 81), 100, 100, 0, 155);
         timeline.Key('W', false, 250);
-        Assert.Equal("HOLD W 100\nMOVE 70 80\nHOLD W 100", Script(timeline, 280));
+        Assert.Equal("HOLD W 100\n# WITH_KEYS W\n# CONTINUE_KEYS\nMOVE 70 80\n# CONTINUE_KEYS\nHOLD W 100", Script(timeline, 280));
     }
 
     [Fact]
@@ -426,7 +426,7 @@ public sealed class GameRecorderTests
         timeline.Mouse(NativeMethods.WmLButtonDown, new POINT(5, 10), 100, 100, 0, 100);
         timeline.Mouse(NativeMethods.WmLButtonUp, new POINT(95, 90), 100, 100, 0, 360);
         timeline.Key('W', false, 560);
-        Assert.Equal("HOLD W 100\nDRAG 5 10 95 90 260\nHOLD W 200", Script(timeline, 600));
+        Assert.Equal("HOLD W 100\n# WITH_KEYS W\n# CONTINUE_KEYS\nDRAG 5 10 95 90 260\n# CONTINUE_KEYS\nHOLD W 200", Script(timeline, 600));
     }
 
     [Theory]

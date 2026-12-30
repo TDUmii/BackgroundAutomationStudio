@@ -180,7 +180,7 @@ public sealed class GameHoldContinuityTests
     {
         var sequence = Parse(Hold("W+D"), Hold("D"), Hold("D+SPACE"));
         var keyboard = new Keyboard();
-        var current = new List<KeyHoldAction>();
+        var current = new List<AutomationAction>();
         for (var run = 0; run < 2; run++)
         {
             current.Add(sequence[0].Row);
@@ -215,7 +215,7 @@ public sealed class GameHoldContinuityTests
                 pause.Resume();
             }
             return Ready(token);
-        }, row => order.Add(row.KeyName), keyboard.Bind, default, keyboard.Down).WaitAsync(TimeSpan.FromSeconds(3));
+        }, row => order.Add(Assert.IsType<KeyHoldAction>(row).KeyName), keyboard.Bind, default, keyboard.Down).WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(new[] { "W", "W+D", "W" }, order);
         Assert.Equal(new[] { "+W", "+D", "-D", "-W", "+W", "+D", "-D", "-W" }, keyboard.Events);
     }
@@ -229,7 +229,7 @@ public sealed class GameHoldContinuityTests
         var sequence = Parse(Hold("W"), Hold("W+D"), Hold("D"));
         await GameHoldSequence.PlayAsync(sequence, pause, () => pause.IsSet, Ready, row =>
         {
-            order.Add(row.KeyName);
+            order.Add(Assert.IsType<KeyHoldAction>(row).KeyName);
             if (order.Count != 1) return;
             pause.Pause();
             Assert.Empty(keyboard.Owned);
@@ -379,7 +379,7 @@ public sealed class GameHoldContinuityTests
         var secondDown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         keyboard.After = edge => { if (edge == "+D") secondDown.TrySetResult(); };
         var run = GameHoldSequence.PlayAsync(Parse(Hold("W"), Hold("W+D", true, 60000), Hold("W")), new InputPause(),
-            () => !off.Task.IsCompleted, Ready, row => observed.Add(row.KeyName), keyboard.Bind, default);
+            () => !off.Task.IsCompleted, Ready, row => observed.Add(Assert.IsType<KeyHoldAction>(row).KeyName), keyboard.Bind, default);
         await secondDown.Task.WaitAsync(TimeSpan.FromSeconds(2));
         off.TrySetResult();
         var error = await Assert.ThrowsAsync<GameInputInterruptedException>(() => run.WaitAsync(TimeSpan.FromSeconds(2)));
@@ -389,7 +389,7 @@ public sealed class GameHoldContinuityTests
     }
 
     [Fact]
-    public void RecorderNeverCarriesAcrossFocusChangeOrPointerBoundary()
+    public void RecorderResetsAtFocusChangeButPreservesExplicitPointerState()
     {
         var timeline = new RecorderTimeline(PlaybackModes.GameForeground, false, null, new AppSettings(), new RecorderMetrics(400, 3, 3, 3, 3));
         timeline.Focus(true, 0);
@@ -405,7 +405,8 @@ public sealed class GameHoldContinuityTests
         timeline.Finish(600);
         var rows = timeline.TakeSteps();
         Assert.Equal(new[] { "W", "W+D", "W", "W+A", "W+A", "W" }, rows.OfType<KeyHoldAction>().Select(x => x.KeyName));
-        Assert.Equal(new[] { false, true, false, true, false, true }, rows.OfType<KeyHoldAction>().Select(x => x.ContinueKeys));
+        Assert.Equal(new[] { false, true, false, true, true, true }, rows.OfType<KeyHoldAction>().Select(x => x.ContinueKeys));
+        Assert.True(Assert.Single(rows.OfType<RightClickAction>()).ContinueKeys);
     }
 
     [Fact]

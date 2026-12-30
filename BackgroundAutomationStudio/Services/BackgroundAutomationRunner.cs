@@ -34,6 +34,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (IsRunning) throw AlreadyRunning();
         var enabled = PlaybackSteps.Enabled(actions, cancellationToken);
+        var playbackMode = PlaybackModes.Normalize(_playbackModeProvider());
         if (enabled.Count == 0) throw new InvalidOperationException(L("Enable at least one workflow action before running.", "Hãy bật ít nhất một thao tác trước khi chạy."));
         // Reject a malformed saved chord before activation, even if it appears late in a workflow.
         foreach (var action in enabled)
@@ -41,6 +42,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             if (action is KeyPressAction key) GameInputDispatcher.ResolveChord(key.KeyName);
             if (action is KeyHoldAction hold) GameInputDispatcher.ResolveChord(hold.KeyName);
+            if (action is GamePointerAction gesture) PointerKeyRules.Validate(gesture, cancellationToken, playbackMode);
             if (action is ImageScanAction image) ValidateImageAction(image);
             if (action is ColorScanAction color) ValidateColorAction(color);
         }
@@ -53,7 +55,6 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                 "Cửa sổ game Steam đã thay đổi. Hãy kết nối lại trước khi chạy."));
         var repeatMode = RepeatModes.Normalize(options.Mode);
         var repeatCount = Math.Clamp(options.RepeatCount, 1, 1_000_000);
-        var playbackMode = PlaybackModes.Normalize(_playbackModeProvider());
         var engineLabel = $"{LocalizationService.Get("EngineActive")} {PlaybackModes.GetIndex(playbackMode)} · {LocalizationService.Get(PlaybackModes.GetResourceKey(playbackMode))}";
         var gameForeground = playbackMode == PlaybackModes.GameForeground;
         var gameBackground = playbackMode == PlaybackModes.GameBackground;
@@ -101,8 +102,8 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                     await WaitUntilReady(token);
                     var size = ClientGeometry.ReadSize(hwnd);
                     if (enabled.Count > 1000 || enabled.Any(step => step is ImageScanAction))
-                        await Task.Run(() => WorkflowPreflight.Validate(enabled, target, size, token), token);
-                    else WorkflowPreflight.Validate(enabled, target, size, token);
+                        await Task.Run(() => WorkflowPreflight.Validate(enabled, target, size, token, playbackMode), token);
+                    else WorkflowPreflight.Validate(enabled, target, size, token, playbackMode);
                     window.EnsureAvailable();
                     if (ClientGeometry.ReadSize(hwnd) != size)
                         throw new InvalidOperationException(L("The game resized during validation. Wait for it to settle and try again.",
@@ -159,19 +160,19 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                         }
                         await ensureReady(token);
                         GamePointer.ValidateAction(hwnd, action);
-                        if ((gameForeground || gameBackground) && action is KeyHoldAction &&
+                        if ((gameForeground || gameBackground) && action is (KeyHoldAction or GamePointerAction { HasKeyGesture: true }) &&
                             GameHoldSequence.Read(enabled, step, token) is { } segments)
                         {
                             if (gameForeground)
-                                await GameInputDispatcher.PlayLinkedHoldsAsync(hwnd, segments, _pauseGate, IsReady, WaitUntilReady, ReportStep, token);
+                                await GameInputDispatcher.PlayLinkedHoldsAsync(hwnd, segments, _pauseGate, IsReady, WaitUntilReady, ReportStep, token, gamePressDuration, target);
                             else
-                                await PostLinkedHoldsAsync(window, segments, IsReady, WaitUntilReady, ReportStep, token);
+                                await PostLinkedHoldsAsync(window, segments, IsReady, WaitUntilReady, ReportStep, token, gamePressDuration, target);
                             token.ThrowIfCancellationRequested();
                             step += segments.Count - 1;
                             action = segments[^1].Row;
                             StatusChanged?.Invoke(this, gameForeground
-                                ? L("Sent the connected key holds", "Đã gửi chuỗi giữ phím liên tục")
-                                : L("Queued the connected key holds. Game processing cannot be verified.", "Đã gửi chuỗi giữ phím trong nền. Không thể xác minh game đã xử lý."));
+                                ? L("Sent the game input sequence", "Đã gửi chuỗi thao tác game")
+                                : L("Queued the game input sequence. Game processing cannot be verified.", "Đã gửi chuỗi thao tác game trong nền. Không thể xác minh game đã xử lý."));
                         }
                         else if (gameForeground)
                         {
@@ -792,7 +793,8 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
     }
 
     private Task PostLinkedHoldsAsync(PlaybackWindow window, IReadOnlyList<GameHoldSequence.Segment> segments,
-        Func<bool> ready, Func<CancellationToken, Task> waitUntilReady, Action<KeyHoldAction> reportNext, CancellationToken token)
+        Func<bool> ready, Func<CancellationToken, Task> waitUntilReady, Action<AutomationAction> reportNext, CancellationToken token,
+        int pressDuration, WindowTarget reference)
     {
         var recipient = GetKeyboardRecipient(window.Handle);
         void VerifyRecipient()
@@ -816,7 +818,63 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             });
         }
         return GameHoldSequence.PlayAsync(segments, _pauseGate, ready, waitUntilReady, reportNext, Bind, token,
-            verifyRecipient: VerifyRecipient);
+            verifyRecipient: VerifyRecipient, bindPointer: (row, held) => BindPostedPointer(window, reference, row, held, pressDuration));
+    }
+
+    private static GamePointerGesture BindPostedPointer(PlaybackWindow window, WindowTarget reference, GamePointerAction row,
+        HeldGameInput held, int pressDuration)
+    {
+        var root = window.Handle;
+        var size = ClientGeometry.ReadSize(root);
+        var action = (GamePointerAction)ClientGeometry.Adapt(row, reference, size.Width, size.Height);
+        GamePointer.ValidateAction(root, action);
+        var (x, y) = GamePointerGesture.Start(action);
+        var resolved = BackgroundMessageTargetResolver.Resolve(root, x, y);
+        var recipient = resolved.Hwnd;
+        var position = PackPoint(resolved.ClientPoint.X, resolved.ClientPoint.Y);
+        void Check()
+        {
+            window.EnsureRecipient(recipient);
+            if (ClientGeometry.ReadSize(root) != size)
+                throw new InvalidOperationException(L("The game resized during the gesture.", "Game đã đổi kích thước giữa thao tác."));
+        }
+        IntPtr Flags(uint extra = 0) => new((int)extra | GamePointerGesture.ModifierFlags(held));
+        void Move(int px, int py, bool dragging)
+        {
+            Check();
+            GamePointer.ValidateClientPoint(root, px, py);
+            var point = BackgroundMessageTargetResolver.TranslateRootPoint(root, recipient, px, py);
+            var next = PackPoint(point.X, point.Y);
+            held.RequireReady();
+            Post(recipient, NativeMethods.WmMouseMove, Flags(dragging ? NativeMethods.MkLButton : 0), next);
+            position = next;
+        }
+        void Verify(int px, int py)
+        {
+            Check();
+            var current = BackgroundMessageTargetResolver.Resolve(root, px, py);
+            if (current.Hwnd != recipient || PackPoint(current.ClientPoint.X, current.ClientPoint.Y) != position)
+                throw new InvalidOperationException(L("The target under the pointer changed.", "Điều khiển tại điểm nhấp đã thay đổi."));
+        }
+        void Down(bool right, bool second)
+        {
+            var message = right ? NativeMethods.WmRButtonDown : second ? NativeMethods.WmLButtonDblClk : NativeMethods.WmLButtonDown;
+            Post(recipient, message, Flags(right ? NativeMethods.MkRButton : NativeMethods.MkLButton), position);
+        }
+        void Up(bool right)
+        {
+            // Cleanup remains pinned to the recipient of down even on blur or resize.
+            window.EnsureRecipient(recipient);
+            Post(recipient, right ? NativeMethods.WmRButtonUp : NativeMethods.WmLButtonUp, Flags(), position);
+        }
+        void Wheel(int delta)
+        {
+            var screen = new POINT(x, y);
+            if (!NativeMethods.ClientToScreen(root, ref screen)) throw new InvalidOperationException("Cannot resolve wheel point.");
+            held.RequireReady();
+            Post(recipient, NativeMethods.WmMouseWheel, Flags(unchecked((uint)(ushort)(short)delta << 16)), PackPoint(screen.X, screen.Y));
+        }
+        return new GamePointerGesture(action, Move, Verify, Down, Up, Wheel, pressDuration, (int)NativeMethods.GetDoubleClickTime());
     }
 
     private Task PostChordAsync(PlaybackWindow window, string name, int duration, bool resume,

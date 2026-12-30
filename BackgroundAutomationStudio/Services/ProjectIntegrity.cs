@@ -125,6 +125,18 @@ internal static class ProjectIntegrity
                 token.ThrowIfCancellationRequested();
                 if (action == null) throw Invalid("The project contains an empty step.", "Dự án có bước bị trống.");
                 payload += action.Note.Length;
+                if (action is GamePointerAction pointer)
+                {
+                    try { PointerKeyRules.Validate(pointer, token); }
+                    catch (InvalidOperationException error) { throw new InvalidDataException(error.Message, error); }
+                    payload += pointer.HeldKeys?.Length ?? 0;
+                    if (pointer is DragAction { KeyChanges: { } changes })
+                    {
+                        if (changes.Count >= MaximumActions - total) throw TooManySteps();
+                        total += changes.Count + 1; // Also account for the containing JSON array.
+                        foreach (var change in changes) payload += change.Keys?.Length ?? 0;
+                    }
+                }
                 payload += action switch
                 {
                     ImageScanAction image => ((image.TemplatePng.LongLength + 2) / 3) * 4 + image.TemplateName.Length,

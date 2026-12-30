@@ -164,12 +164,13 @@ public sealed partial class MainViewModel
         }
     }
 
-    private static Task InspectAsync(IReadOnlyList<AutomationAction> steps, WindowTarget? target,
+    private Task InspectAsync(IReadOnlyList<AutomationAction> steps, WindowTarget? target,
         (int Width, int Height)? size, CancellationToken token)
     {
+        var mode = IsPreview ? Project.GameLock?.Mode : ActiveMode;
         if (steps.Count > 1000 || steps.Any(step => step is ImageScanAction))
-            return Task.Run(() => WorkflowPreflight.Validate(steps, target, size, token), token);
-        WorkflowPreflight.Validate(steps, target, size, token);
+            return Task.Run(() => WorkflowPreflight.Validate(steps, target, size, token, mode), token);
+        WorkflowPreflight.Validate(steps, target, size, token, mode);
         return Task.CompletedTask;
     }
 

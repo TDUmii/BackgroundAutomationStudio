@@ -34,7 +34,7 @@ public abstract class AutomationAction : ObservableObject
     [JsonIgnore] public bool IsCurrent { get => _isCurrent; set => SetProperty(ref _isCurrent, value); }
     [JsonIgnore] public abstract string Summary { get; }
     public abstract AutomationAction Clone();
-    protected void CopyCommonTo(AutomationAction target)
+    protected virtual void CopyCommonTo(AutomationAction target)
     {
         target.Enabled = Enabled;
         target.DelayBefore = DelayBefore;
@@ -42,7 +42,34 @@ public abstract class AutomationAction : ObservableObject
     }
 }
 
-public abstract class PointerAction : AutomationAction
+/// <summary>Optional complete keyboard state to hold while delivering a game pointer action.</summary>
+public abstract class GamePointerAction : AutomationAction
+{
+    private string? _heldKeys;
+    private bool _continueKeys;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HeldKeys
+    {
+        get => _heldKeys;
+        set
+        {
+            if (SetProperty(ref _heldKeys, string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant()))
+                OnPropertyChanged(nameof(HasKeyGesture));
+        }
+    }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ContinueKeys { get => _continueKeys; set => SetProperty(ref _continueKeys, value); }
+    [JsonIgnore] public bool HasKeyGesture => HeldKeys != null || this is DragAction { KeyChanges.Count: > 0 };
+    protected override void CopyCommonTo(AutomationAction target)
+    {
+        base.CopyCommonTo(target);
+        var pointer = (GamePointerAction)target;
+        pointer.HeldKeys = HeldKeys;
+        pointer.ContinueKeys = ContinueKeys;
+    }
+}
+
+public abstract class PointerAction : GamePointerAction
 {
     private int _clientX;
     private int _clientY;
@@ -92,7 +119,7 @@ public sealed class KeyHoldAction : AutomationAction
     private string _keyName = "E";
     private int _milliseconds = 1000;
     private bool _continueKeys;
-    /// <summary>Keep shared keys down across compatible, adjacent game HOLD segments only.</summary>
+    /// <summary>Keep shared keys down across compatible, adjacent game input segments.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ContinueKeys { get => _continueKeys; set => SetProperty(ref _continueKeys, value); }
     public string KeyName { get => _keyName; set { if (SetProperty(ref _keyName, value?.ToUpperInvariant() ?? "E")) OnPropertyChanged(nameof(Summary)); } }
@@ -102,13 +129,27 @@ public sealed class KeyHoldAction : AutomationAction
     public override AutomationAction Clone() { var a = new KeyHoldAction { KeyName = KeyName, Milliseconds = Milliseconds, ContinueKeys = ContinueKeys }; CopyCommonTo(a); return a; }
 }
 
-public sealed class DragAction : AutomationAction
+/// <summary>Complete key set at an offset from left-button down. Null releases all held keys.</summary>
+public sealed record DragKeyChange(int AtMilliseconds, string? Keys);
+
+public sealed class DragAction : GamePointerAction
 {
     private int _startX;
     private int _startY;
     private int _endX = 100;
     private int _endY = 100;
     private int _milliseconds = 500;
+    private IReadOnlyList<DragKeyChange>? _keyChanges;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DragKeyChange>? KeyChanges
+    {
+        get => _keyChanges;
+        set
+        {
+            if (SetProperty(ref _keyChanges, value is { Count: > 0 } ? Array.AsReadOnly(value.ToArray()) : null))
+                OnPropertyChanged(nameof(HasKeyGesture));
+        }
+    }
     public int StartX { get => _startX; set { if (SetProperty(ref _startX, value)) OnPropertyChanged(nameof(Summary)); } }
     public int StartY { get => _startY; set { if (SetProperty(ref _startY, value)) OnPropertyChanged(nameof(Summary)); } }
     public int EndX { get => _endX; set { if (SetProperty(ref _endX, value)) OnPropertyChanged(nameof(Summary)); } }
@@ -116,7 +157,7 @@ public sealed class DragAction : AutomationAction
     public int Milliseconds { get => _milliseconds; set { if (SetProperty(ref _milliseconds, Math.Max(1, value))) OnPropertyChanged(nameof(Summary)); } }
     public override string ActionType => "Drag";
     public override string Summary => $"{StartX},{StartY} → {EndX},{EndY}  {Milliseconds:N0} ms";
-    public override AutomationAction Clone() { var a = new DragAction { StartX = StartX, StartY = StartY, EndX = EndX, EndY = EndY, Milliseconds = Milliseconds }; CopyCommonTo(a); return a; }
+    public override AutomationAction Clone() { var a = new DragAction { StartX = StartX, StartY = StartY, EndX = EndX, EndY = EndY, Milliseconds = Milliseconds, KeyChanges = KeyChanges }; CopyCommonTo(a); return a; }
 }
 
 public sealed class ScrollAction : PointerAction

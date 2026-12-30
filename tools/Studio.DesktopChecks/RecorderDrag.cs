@@ -8,7 +8,7 @@ namespace Studio.DesktopChecks;
 
 internal sealed partial class LiveChecks
 {
-    private async Task RecordDragAsync()
+    private async Task RecordDragAsync(bool withKeys)
     {
         _windows.Check();
         Require(_target.Foreground && !Down(1) && !Down(2) && !Down(4), "Release the mouse before the drag check.");
@@ -46,7 +46,9 @@ internal sealed partial class LiveChecks
             settings.RecordPointerPath = false;
             await SendOwnedAsync(_target, new DragAction
             {
-                StartX = startX, StartY = startY, EndX = endX, EndY = endY, Milliseconds = 330
+                StartX = startX, StartY = startY, EndX = endX, EndY = endY, Milliseconds = 330,
+                HeldKeys = withKeys ? "UP" : null,
+                KeyChanges = withKeys ? new DragKeyChange[] { new(90, "UP+RIGHT"), new(225, "UP") } : null
             });
             steps = Finish(recorder);
         }
@@ -65,13 +67,22 @@ internal sealed partial class LiveChecks
                 { Cover: false, Message: NativeMethods.WmLButtonDown, X: startX, Y: startY },
                 { Cover: false, Message: NativeMethods.WmLButtonUp, X: endX, Y: endY }
             ], "The fixture did not receive exactly the expected physical drag.");
-        var gestures = steps.Where(step => step is not WaitAction).ToArray();
+        var gestures = steps.Where(step => step is not WaitAction && (!withKeys || step is not KeyHoldAction)).ToArray();
         Require(gestures is
             [
                 MovePointerAction { ClientX: startX * 2, ClientY: startY * 2 },
                 DragAction { StartX: startX * 2, StartY: startY * 2, EndX: endX * 2, EndY: endY * 2, Milliseconds: >= 200 }
             ], $"Expected one approach and one scaled drag. Observed {gestures.Length} gestures.");
         var drag = (DragAction)gestures[1];
+        if (withKeys)
+        {
+            VerifyMovementDrag();
+            Require(drag is { HeldKeys: "UP", ContinueKeys: true, KeyChanges: [
+                { Keys: "UP+RIGHT", AtMilliseconds: > 0 }, { Keys: "UP", AtMilliseconds: > 0 }] } &&
+                drag.KeyChanges[0].AtMilliseconds < drag.KeyChanges[1].AtMilliseconds &&
+                drag.KeyChanges[1].AtMilliseconds < drag.Milliseconds, "Recorder lost a key transition inside the physical drag.");
+            Console.WriteLine("  Recorded UP / UP+RIGHT / UP without an intermediate mouse-up.");
+        }
         Console.WriteLine($"  Mouse drag (96,110)-(406,208) stored as ({drag.StartX},{drag.StartY})-({drag.EndX},{drag.EndY}) duration_ms={drag.Milliseconds} cursor_restored=true");
     }
 

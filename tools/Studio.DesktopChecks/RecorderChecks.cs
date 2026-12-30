@@ -20,7 +20,8 @@ internal sealed partial class LiveChecks
         await CheckAsync("record-focus-exclusion", RecordFocusAsync);
         await CheckAsync("record-stop-and-rebind", RecordRebindAsync);
         await CheckAsync("record-limit-cancel", RecordLimitAsync);
-        await CheckAsync("record-drag", RecordDragAsync);
+        await CheckAsync("record-drag", () => RecordDragAsync(false));
+        await CheckAsync("record-modified-drag", () => RecordDragAsync(true));
 
         // The final assertion deliberately closes one of the two fixtures. Disarm the
         // two-window watchdog only after all synthetic input is complete and released.

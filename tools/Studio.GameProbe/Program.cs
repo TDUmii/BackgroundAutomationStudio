@@ -141,7 +141,7 @@ internal static class Program
             if (!parsed.IsValid) throw new InvalidDataException(string.Join(Environment.NewLine, parsed.Errors));
             actions = WorkflowFunctionExpander.Plan(parsed.Actions, []).Steps;
         }
-        if (actions != null) WorkflowPreflight.Validate(actions, profile, null, token);
+        if (actions != null) WorkflowPreflight.Validate(actions, profile, null, token, mode);
         if (check)
         {
             Log($"OFFLINE_CHECK_OK AppID={id} steps={actions!.Count} mode={mode} inputs=0");
@@ -196,7 +196,7 @@ internal static class Program
         if (actions != null)
         {
             CheckTarget();
-            WorkflowPreflight.Validate(actions, target, ClientGeometry.ReadSize(hwnd), token);
+            WorkflowPreflight.Validate(actions, target, ClientGeometry.ReadSize(hwnd), token, mode);
             using var runner = new BackgroundAutomationRunner(windows, () => mode!, () => press);
             runner.StatusChanged += (_, text) => Log(text);
             var index = 0;

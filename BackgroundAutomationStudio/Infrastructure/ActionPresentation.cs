@@ -38,6 +38,17 @@ public sealed class ActionPresentation : IMultiValueConverter
             CallFunctionAction { FunctionName.Length: 0 } => L("Choose a function", "Chọn hàm"),
             _ => action.Summary
         };
+        if (action is GamePointerAction { HasKeyGesture: true } pointer)
+        {
+            var keys = pointer.HeldKeys ?? "";
+            if (pointer is DragAction { KeyChanges.Count: > 0 } drag)
+            {
+                var count = drag.KeyChanges.Count;
+                var changes = L($"{count} key {(count == 1 ? "change" : "changes")}", $"{count} mốc đổi phím");
+                keys = keys.Length == 0 ? changes : $"{keys} · {changes}";
+            }
+            body = $"{(pointer.ContinueKeys ? "↳ " : "")}{keys}   ·   {body}";
+        }
         return action.DelayBefore == 0 ? body : $"{L("After", "Sau")} {action.DelayBefore:N0} ms  ·  {body}";
     }
 

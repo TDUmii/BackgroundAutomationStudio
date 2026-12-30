@@ -36,6 +36,14 @@ public static class GameInputDispatcher
         var sequence = new InputSequence(isReady, waitUntilReady, pause);
         var pressDuration = NormalizePressDuration(pressDurationMilliseconds);
         token.ThrowIfCancellationRequested();
+        if (action is GamePointerAction pointer && (pointer.HasKeyGesture || pointer.ContinueKeys))
+        {
+            PointerKeyRules.Validate(pointer, token);
+            var parts = GameHoldSequence.Read([pointer], 0, token)!;
+            await PlayLinkedHoldsAsync(target, parts, pause ?? new InputPause(), isReady, waitUntilReady,
+                _ => { }, token, pressDuration, null);
+            return;
+        }
         await waitUntilReady(token);
         token.ThrowIfCancellationRequested();
         GamePointer.ValidateAction(target, action);
@@ -183,7 +191,7 @@ public static class GameInputDispatcher
 
     internal static Task PlayLinkedHoldsAsync(IntPtr target, IReadOnlyList<GameHoldSequence.Segment> segments,
         InputPause pause, Func<bool> ready, Func<CancellationToken, Task> waitUntilReady,
-        Action<KeyHoldAction> reportNext, CancellationToken token)
+        Action<AutomationAction> reportNext, CancellationToken token, int pressDuration, WindowTarget? reference)
     {
         (Action Down, Action Up) Bind(HeldGameInput _, ushort key)
         {
@@ -194,7 +202,32 @@ public static class GameInputDispatcher
             var up = KeyboardInput(key, scan, true);
             return (() => SendChecked(down), () => SendChecked(up));
         }
-        return GameHoldSequence.PlayAsync(segments, pause, ready, waitUntilReady, reportNext, Bind, token, IsDown);
+        GamePointerGesture BindPointer(GamePointerAction row, HeldGameInput held)
+        {
+            var size = ClientGeometry.ReadSize(target);
+            var action = reference == null ? row : (GamePointerAction)ClientGeometry.Adapt(row, reference, size.Width, size.Height);
+            var (x, y) = GamePointerGesture.Start(action);
+            void Check(bool dragging)
+            {
+                if (size != ClientGeometry.ReadSize(target))
+                    throw new InvalidOperationException(L("The game resized during the gesture.", "Game đã đổi kích thước giữa thao tác."));
+                if (MouseButtons.Any(button => (!dragging || button != 1) && IsDown(button)) || GameHoldSequence.Busy([], held, IsDown))
+                    throw new InvalidOperationException(L("Release physical mouse buttons and modifiers first.", "Hãy nhả nút chuột và phím bổ trợ đang giữ."));
+            }
+            Check(false);
+            GamePointer.ResolveVisiblePoint(target, x, y);
+            if (action is DragAction drag) GamePointer.ResolveVisiblePoint(target, drag.EndX, drag.EndY);
+            return new GamePointerGesture(action,
+                (px, py, dragging) => { Check(dragging); MoveToClientPoint(target, px, py, ready, token); },
+                (px, py) => { Check(false); GamePointer.VerifyCursor(target, px, py); },
+                (right, _) => SendMouseFlags(right ? NativeMethods.MouseeventfRightdown : NativeMethods.MouseeventfLeftdown),
+                right => SendMouseFlags(right ? NativeMethods.MouseeventfRightup : NativeMethods.MouseeventfLeftup),
+                delta => SendChecked(new INPUT { Type = NativeMethods.InputMouse, Data = new INPUTUNION
+                    { Mouse = new MOUSEINPUT { MouseData = unchecked((uint)delta), Flags = NativeMethods.MouseeventfWheel } } }),
+                pressDuration, (int)NativeMethods.GetDoubleClickTime(), GetPointerSettleDuration(pressDuration));
+        }
+        return GameHoldSequence.PlayAsync(segments, pause, ready, waitUntilReady, reportNext, Bind, token, IsDown,
+            bindPointer: BindPointer);
     }
 
     internal static int GetPointerSettleDuration(int pressDurationMilliseconds) =>

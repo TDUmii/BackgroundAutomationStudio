@@ -94,6 +94,16 @@ internal static class Program
                     if (state == "history") shell.LogTab.IsSelected = true;
                     Render(shell, root, $"{language}-{state}", width, height, log);
                 }
+                using var actionPicker = new WindowPickerService(windows);
+                var drag = new BackgroundAutomationStudio.Models.DragAction
+                {
+                    StartX = 84, StartY = 120, EndX = 620, EndY = 380, Milliseconds = 850,
+                    HeldKeys = "W", ContinueKeys = true, KeyChanges = [new(240, "W+D"), new(610, "W")],
+                    Note = language == "vi" ? "Đổi hướng trong lúc kéo" : "Change direction while dragging"
+                };
+                Render(new ActionEditorWindow(drag, null, actionPicker, windows), root, $"{language}-drag", 570, 850, log);
+                Render(new ActionEditorWindow(new ClickAction { ClientX = 120, ClientY = 240, HeldKeys = "SHIFT" },
+                    null, actionPicker, windows), root, $"{language}-modified-click", 540, 714, log);
                 var steam = new SteamLibraryWindow(new SteamGameService(windows), null);
                 steam.ShowTitles([
                     new(12345, "Sandbox - Training arena", @"C:\Synthetic\Arena"),
