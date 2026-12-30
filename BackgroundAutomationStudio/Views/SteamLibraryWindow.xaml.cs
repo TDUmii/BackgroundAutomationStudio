@@ -74,21 +74,41 @@ public partial class SteamLibraryWindow : Window
         var selected = (Titles.SelectedItem as SteamGame)?.AppId ?? _previous?.SteamAppId;
         var matches = _games.Where(game => Matches(game, query)).ToList();
         Titles.ItemsSource = matches;
-        Titles.SelectedItem = matches.FirstOrDefault(item => item.AppId == selected) ?? matches.FirstOrDefault();
+        Titles.SelectedItem = SuggestedTitle(matches, query, selected);
         if (Titles.SelectedItem != null) Titles.ScrollIntoView(Titles.SelectedItem);
         EmptyHint.Text = _games.Count == 0
             ? L("No installed titles found. Open Steam and check your local library, then refresh.",
                 "Chưa tìm thấy ứng dụng đã cài. Hãy mở Steam, kiểm tra thư viện trên máy rồi làm mới.")
             : L("No matching title. Try a name or numeric AppID.", "Không có kết quả. Hãy thử tên game hoặc mã AppID.");
         EmptyHint.Visibility = matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Message(L($"{matches.Count} of {_games.Count} installed titles. Link only saves the selection. Open connects now.",
-            $"{matches.Count}/{_games.Count} ứng dụng đã cài. Chọn game để lưu vào dự án hoặc mở ngay để kết nối."));
+        ShowSelectionHint();
         UpdateButtons();
+    }
+
+    private void ShowSelectionHint()
+    {
+        if (Titles.SelectedItem is SteamGame { InstallationConflict: true } game)
+            Message(game.InstallationHint(LocalizationService.Language == "vi"), true);
+        else
+            Message(L($"{Titles.Items.Count} of {_games.Count} installed titles. Link only saves the selection. Open connects now.",
+                $"{Titles.Items.Count}/{_games.Count} ứng dụng đã cài. Chọn game để lưu vào dự án hoặc mở ngay để kết nối."));
+    }
+
+    internal static SteamGame? SuggestedTitle(IReadOnlyList<SteamGame> matches, string query, uint? selected)
+    {
+        // Enter in the search box links the highlighted item. An exact AppID must
+        // beat another title containing those digits, even if it was selected before.
+        if (uint.TryParse(query, NumberStyles.None, CultureInfo.InvariantCulture, out var id) &&
+            matches.FirstOrDefault(item => item.AppId == id) is { } exact) return exact;
+        return matches.FirstOrDefault(item => item.AppId == selected) ?? matches.FirstOrDefault();
     }
 
     internal static bool Matches(SteamGame game, string query) =>
         query.Length == 0 || game.AppId.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.Ordinal) ||
-        CultureInfo.CurrentCulture.CompareInfo.IndexOf(game.Name, query, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+        CultureInfo.InvariantCulture.CompareInfo.IndexOf(FoldStroke(game.Name), FoldStroke(query),
+            CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+
+    private static string FoldStroke(string text) => text.Replace('Đ', 'D').Replace('đ', 'd');
 
     private void SearchKeyDown(object sender, KeyEventArgs e)
     {
@@ -114,12 +134,16 @@ public partial class SteamLibraryWindow : Window
             LinkSelection();
     }
 
-    private void SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateButtons();
+    private void SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_pending == null && Feedback != null) ShowSelectionHint();
+        UpdateButtons();
+    }
     private void OptionChanged(object sender, RoutedEventArgs e) => UpdateButtons();
 
     private WindowTarget? Profile()
     {
-        if (Titles.SelectedItem is not SteamGame game) return null;
+        if (Titles.SelectedItem is not SteamGame { InstallationConflict: false } game) return null;
         if (!int.TryParse(Warmup.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) || seconds is < 0 or > 600)
         {
             Message(L("Use 0 to 600 whole seconds for the delay after a fresh launch.",
@@ -195,7 +219,7 @@ public partial class SteamLibraryWindow : Window
         if (Open == null || Titles == null) return;
         var idle = _pending == null;
         Search.IsEnabled = Reload.IsEnabled = Titles.IsEnabled = Options.IsEnabled = idle;
-        Link.IsEnabled = Open.IsEnabled = idle && Titles.SelectedItem is SteamGame;
+        Link.IsEnabled = Open.IsEnabled = idle && Titles.SelectedItem is SteamGame { InstallationConflict: false };
         Warmup.IsEnabled = LaunchOnRun.IsChecked == true;
         Cancel.Content = LocalizationService.Get(idle ? "Cancel" : "CancelWait");
     }

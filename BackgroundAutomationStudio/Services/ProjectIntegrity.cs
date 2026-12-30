@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using BackgroundAutomationStudio.Models;
 
 namespace BackgroundAutomationStudio.Services;
@@ -10,6 +12,27 @@ internal static class ProjectIntegrity
     internal const int MaximumFileBytes = 64 * 1024 * 1024;
     internal const int MaximumActions = 200_000;
     private const int MaximumFunctions = 10_000;
+
+    // Opening a project makes its path the destination of the next ordinary Save.
+    // Discarding a newer field here would erase it on save, even inside an action.
+    private static readonly JsonSerializerOptions ReadOptions = new(ProjectService.JsonOptions)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers =
+            {
+                static info =>
+                {
+                    if (info.Type != typeof(WindowTarget)) return;
+                    // Treat these known session-only names like the public [JsonIgnore]
+                    // PID/HWND. No getter or setter is supplied, so file values never bind.
+                    info.Properties.Add(info.CreateJsonPropertyInfo(typeof(uint), nameof(WindowTarget.WindowThreadId)));
+                    info.Properties.Add(info.CreateJsonPropertyInfo(typeof(string), nameof(WindowTarget.ResolutionHint)));
+                }
+            }
+        }
+    };
 
     // Include nested JSON arrays and their objects in the same budget as the reader.
     internal static int EmbeddedStepCount(AutomationAction step) => step is not DragAction drag ? 0 :
@@ -85,11 +108,15 @@ internal static class ProjectIntegrity
                          name.Equals("regionWidth", StringComparison.OrdinalIgnoreCase) || name.Equals("regionHeight", StringComparison.OrdinalIgnoreCase));
                 }
             }
-            if (!names.Contains("version") && !names.Contains("actions") && !names.Contains("functions"))
+            var workflow = names.Contains("actions") || names.Contains("functions");
+            if (!workflow && !(names.Contains("version") && names.Contains("target")))
                 throw Invalid("This file is not a Studio project.", "Tệp này không phải dự án của Studio.");
             token.ThrowIfCancellationRequested();
-            var project = JsonSerializer.Deserialize<AutomationProject>(json, ProjectService.JsonOptions)
+            var project = JsonSerializer.Deserialize<AutomationProject>(json, ReadOptions)
                 ?? throw Invalid("The project file is empty.", "Tệp dự án trống.");
+            if (!workflow && (project.Target is not { } profile || (!profile.IsSteam && !profile.IsPractice &&
+                string.IsNullOrWhiteSpace(profile.ProcessName) && string.IsNullOrWhiteSpace(profile.WindowTitle))))
+                throw Invalid("This file is not a Studio project.", "Tệp này không phải dự án của Studio.");
             project.Actions ??= [];
             project.Functions ??= [];
             foreach (var function in project.Functions)
@@ -101,8 +128,8 @@ internal static class ProjectIntegrity
         }
         catch (Exception error) when (error is JsonException or NotSupportedException or FormatException)
         {
-            throw new InvalidDataException(L("Invalid project JSON or unsupported action. Check the project file.",
-                "Dữ liệu JSON không hợp lệ hoặc có thao tác chưa hỗ trợ. Hãy kiểm tra tệp dự án."), error);
+            throw new InvalidDataException(L("Invalid Studio project or unsupported fields. Check the file or use a newer Studio version.",
+                "Dự án không hợp lệ hoặc chứa trường chưa hỗ trợ. Hãy kiểm tra tệp hoặc dùng phiên bản Studio mới hơn."), error);
         }
     }
 

@@ -10,6 +10,13 @@ public interface ISteamGameService
     Task<SteamAttachResult> LaunchOrAttachAsync(uint appId, TimeSpan timeout, CancellationToken cancellationToken = default);
     bool OwnsWindow(SteamGame game, IntPtr hwnd);
 
+    // The native provider also checks the refreshed install folder before its first
+    // window probe or ShellExecute. The result is independently checked after launch.
+    internal Task<SteamAttachResult?> TryAttachSelectedAsync(SteamGame selected, CancellationToken token) =>
+        TryAttachAsync(selected.AppId, token);
+    internal Task<SteamAttachResult> LaunchOrAttachSelectedAsync(SteamGame selected, TimeSpan timeout, CancellationToken token) =>
+        LaunchOrAttachAsync(selected.AppId, timeout, token);
+
     // Only the post-launch path may reuse the selection just checked against the local catalog.
     // Providers without a native window probe can use their ordinary attach-only operation.
     internal Task<SteamAttachResult?> TryReattachAsync(SteamGame installed, CancellationToken token) =>
@@ -35,6 +42,7 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
 
     internal WindowTarget Bind(WindowTarget saved, SteamAttachResult result)
     {
+        result.Game.RequireUniqueInstallation();
         var target = result.Target;
         var hwnd = new IntPtr(target.LastKnownHwnd);
         var pid = target.ProcessId;
@@ -70,6 +78,7 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
         var game = games.FirstOrDefault(entry => entry.AppId == id)
             ?? throw new InvalidOperationException(L($"Steam app {id} is unavailable. Check its library and select it again.",
                 $"Không tìm thấy ứng dụng Steam {id}. Hãy kiểm tra thư viện rồi chọn lại."));
+        game.RequireUniqueInstallation();
         if (!MatchesName(saved, game))
             throw new InvalidOperationException(L(
                 $"Steam app {id} is now listed as {game.Name}. Select it again before running.",
@@ -80,10 +89,9 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
     private async Task<SteamConnection> ConnectAsync(WindowTarget saved, SteamGame game, bool mayLaunch, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var id = game.AppId;
         var result = mayLaunch && saved.LaunchOnRun
-            ? await steam.LaunchOrAttachAsync(id, TimeSpan.FromSeconds(120), token)
-            : await steam.TryAttachAsync(id, token);
+            ? await steam.LaunchOrAttachSelectedAsync(game, TimeSpan.FromSeconds(120), token)
+            : await steam.TryAttachSelectedAsync(game, token);
         token.ThrowIfCancellationRequested();
         if (result == null) throw new InvalidOperationException(L(
             "Open this game from the Steam library or enable Launch on Run.",
@@ -128,6 +136,10 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
                 pending.ThrowIfCancellationRequested();
                 if (result != null)
                 {
+                    // A launcher may alter Steam's library assignment while it hands
+                    // off to the game. Refresh once on success, never on a missed poll.
+                    var current = await ResolveSelectionAsync(profile, pending).WaitAsync(pending);
+                    RequireSameInstallation(original, current);
                     var ready = VerifiedConnection(profile, original, result, pending);
                     return ready with { LaunchRequested = true };
                 }
@@ -147,7 +159,8 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
     {
         if (profile.SteamAppId != selection.AppId || !MatchesName(profile, selection)) throw Changed();
         token.ThrowIfCancellationRequested();
-        var result = await steam.LaunchOrAttachAsync(selection.AppId, TimeSpan.FromMinutes(2), token);
+        selection.RequireUniqueInstallation();
+        var result = await steam.LaunchOrAttachSelectedAsync(selection, TimeSpan.FromMinutes(2), token);
         return VerifiedConnection(profile, selection, result, token);
     }
 
@@ -160,8 +173,10 @@ internal sealed class SteamTargetSession(ISteamGameService steam)
         return new SteamConnection(target, result.LaunchRequested);
     }
 
-    private static void RequireSameInstallation(SteamGame original, SteamGame current)
+    internal static void RequireSameInstallation(SteamGame original, SteamGame current)
     {
+        original.RequireUniqueInstallation();
+        current.RequireUniqueInstallation();
         if (original.AppId != current.AppId || !string.Equals(original.Name, current.Name, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(Canonical(original.InstallDirectory), Canonical(current.InstallDirectory), StringComparison.OrdinalIgnoreCase))
             throw Changed();

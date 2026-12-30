@@ -5,7 +5,32 @@ using BackgroundAutomationStudio.Models;
 
 namespace BackgroundAutomationStudio.Services.Steam;
 
-public sealed record SteamGame(uint AppId, string Name, string InstallDirectory);
+internal enum SteamInstallIssue { None, Duplicate, IndexedCopyUnavailable, SharedFolder }
+
+public sealed record SteamGame(uint AppId, string Name, string InstallDirectory)
+{
+    internal SteamInstallIssue InstallIssue { get; init; }
+    internal bool InstallationConflict => InstallIssue != SteamInstallIssue.None;
+
+    internal string InstallationHint(bool vi) => InstallIssue switch
+    {
+        SteamInstallIssue.Duplicate => vi
+            ? $"Nhiều thư viện cùng khai báo Steam {AppId}. Hãy kiểm tra trong Steam, hoàn tất di chuyển rồi làm mới."
+            : $"Multiple libraries list Steam {AppId}. Check the Steam libraries, finish any move and refresh.",
+        SteamInstallIssue.IndexedCopyUnavailable => vi
+            ? $"Không đọc được bản cài Steam {AppId} đang dùng. Hãy kiểm tra ổ đĩa, hoàn tất cập nhật rồi làm mới."
+            : $"The active installation of Steam {AppId} is unavailable. Check the drive, finish any update and refresh.",
+        SteamInstallIssue.SharedFolder => vi
+            ? $"Steam {AppId} dùng chung thư mục với ứng dụng khác. Hãy mở game và chọn cửa sổ thủ công trong một dự án mới."
+            : $"Steam {AppId} shares its folder with another app. Open the game and pick its window manually in a new project.",
+        _ => string.Empty
+    };
+
+    internal void RequireUniqueInstallation()
+    {
+        if (InstallationConflict) throw new InvalidOperationException(InstallationHint(LocalizationService.Language == "vi"));
+    }
+}
 
 public sealed record SteamAttachResult(SteamGame Game, WindowTarget Target, bool LaunchRequested);
 
@@ -44,6 +69,9 @@ public sealed class SteamGameService : ISteamGameService
     public Task<SteamAttachResult?> TryAttachAsync(uint appId, CancellationToken cancellationToken = default) =>
         AttachStableAsync(() => FindInstalled(appId, cancellationToken), cancellationToken);
 
+    Task<SteamAttachResult?> ISteamGameService.TryAttachSelectedAsync(SteamGame selected, CancellationToken token) =>
+        AttachStableAsync(() => FindInstalled(selected.AppId, token, selected), token);
+
     Task<SteamAttachResult?> ISteamGameService.TryReattachAsync(SteamGame installed, CancellationToken token) =>
         AttachStableAsync(() => installed, token, handoff: true);
 
@@ -51,6 +79,7 @@ public sealed class SteamGameService : ISteamGameService
         Task.Run(async () =>
         {
             var game = select();
+            game.RequireUniqueInstallation();
             var stable = new StableWindow();
             for (var sample = 0; sample < StableSamples; sample++)
             {
@@ -59,7 +88,13 @@ public sealed class SteamGameService : ISteamGameService
                 cancellationToken.ThrowIfCancellationRequested();
                 // The bounded startup loop will retry a launcher/game overlap.
                 if (probe.Target == null && (!probe.Ambiguous || handoff)) return null;
-                if (stable.Observe(probe)) return new SteamAttachResult(game, probe.Target!, false);
+                if (stable.Observe(probe))
+                {
+                    // A handoff already uses a freshly pinned selection within its short
+                    // grace period. Do not re-read all libraries on every handoff retry.
+                    if (!handoff) game = FindInstalled(game.AppId, cancellationToken, game);
+                    return new SteamAttachResult(game, probe.Target!, false);
+                }
                 if (sample + 1 < StableSamples)
                     await Task.Delay(_pollInterval, cancellationToken).ConfigureAwait(false);
             }
@@ -70,8 +105,14 @@ public sealed class SteamGameService : ISteamGameService
     /// Reuses an existing game, including one that is still starting. Cancellation only
     /// stops the wait. This never closes a window or terminates a game or Steam.
     /// </summary>
-    public async Task<SteamAttachResult> LaunchOrAttachAsync(uint appId, TimeSpan timeout,
-        CancellationToken cancellationToken = default)
+    public Task<SteamAttachResult> LaunchOrAttachAsync(uint appId, TimeSpan timeout, CancellationToken cancellationToken = default) =>
+        LaunchOrAttachAsync(appId, timeout, cancellationToken, null);
+
+    Task<SteamAttachResult> ISteamGameService.LaunchOrAttachSelectedAsync(SteamGame selected, TimeSpan timeout,
+        CancellationToken token) => LaunchOrAttachAsync(selected.AppId, timeout, token, selected);
+
+    private async Task<SteamAttachResult> LaunchOrAttachAsync(uint appId, TimeSpan timeout,
+        CancellationToken cancellationToken, SteamGame? selected)
     {
         if (timeout <= TimeSpan.Zero || timeout.TotalMilliseconds > uint.MaxValue - 1)
             throw new ArgumentOutOfRangeException(nameof(timeout));
@@ -84,7 +125,7 @@ public sealed class SteamGameService : ISteamGameService
             // Registry, file and ShellExecute calls must never block the WPF dispatcher.
             return await Task.Run(async () =>
             {
-                var game = FindInstalled(appId, token);
+                var game = FindInstalled(appId, token, selected);
                 var stable = new StableWindow();
                 var probe = _probe(game);
                 token.ThrowIfCancellationRequested();
@@ -100,7 +141,13 @@ public sealed class SteamGameService : ISteamGameService
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (stable.Observe(probe, handoff: launch)) return new SteamAttachResult(game, probe.Target!, launch);
+                    if (stable.Observe(probe, handoff: launch))
+                    {
+                        // Steam may have moved or updated the installation during startup.
+                        // Check again only once, after the window has settled.
+                        var current = FindInstalled(appId, token, game);
+                        return new SteamAttachResult(current, probe.Target!, launch);
+                    }
                     await Task.Delay(_pollInterval, token).ConfigureAwait(false);
                     probe = _probe(game);
                 }
@@ -112,13 +159,18 @@ public sealed class SteamGameService : ISteamGameService
         }
     }
 
-    private SteamGame FindInstalled(uint appId, CancellationToken token)
+    private SteamGame FindInstalled(uint appId, CancellationToken token, SteamGame? selected = null)
     {
         token.ThrowIfCancellationRequested();
         if (appId == 0) throw new ArgumentOutOfRangeException(nameof(appId));
         var game = _discover(token).FirstOrDefault(entry => entry.AppId == appId);
         token.ThrowIfCancellationRequested();
-        return game ?? throw new InvalidOperationException("This Steam app is not installed in an available local library. Check the installation and refresh the list.");
+        if (game == null) throw new InvalidOperationException(LocalizationService.Language == "vi"
+            ? "Không thấy bản cài trong thư viện Steam trên máy. Hãy kiểm tra cài đặt và làm mới danh sách."
+            : "This Steam app is not installed in an available local library. Check the installation and refresh the list.");
+        game.RequireUniqueInstallation();
+        if (selected != null) SteamTargetSession.RequireSameInstallation(selected, game);
+        return game;
     }
 
     private static void OpenSteam(string url)

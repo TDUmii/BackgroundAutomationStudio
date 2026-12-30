@@ -12,12 +12,13 @@ internal static class SteamLibrary
 
     internal static IReadOnlyList<SteamGame> Discover(IEnumerable<string> roots, CancellationToken token = default)
     {
-        var libraries = new Dictionary<string, SteamKeyValues?>(StringComparer.OrdinalIgnoreCase);
+        var libraries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var claims = new Dictionary<uint, string?>();
         foreach (var root in roots)
         {
             token.ThrowIfCancellationRequested();
             if (LocalDirectory(root) is not { } steam) continue;
-            libraries.TryAdd(steam, null);
+            libraries.Add(steam);
             var folders = SteamKeyValues.Read(Path.Combine(steam, "steamapps", "libraryfolders.vdf"))?.Section("libraryfolders")
                 ?? SteamKeyValues.Read(Path.Combine(steam, "config", "libraryfolders.vdf"))?.Section("libraryfolders");
             if (folders == null) continue;
@@ -27,13 +28,26 @@ internal static class SteamLibrary
                 if (!Number(key, out _)) continue;
                 var entry = folders.Section(key);
                 // Older clients stored the directory directly as the value of each numbered entry.
-                if (LocalDirectory(entry?.Text("path") ?? folders.Text(key)) is not { } directory) continue;
-                libraries[directory] = entry?.Section("apps") ?? libraries.GetValueOrDefault(directory);
+                if (LocalDirectory(entry?.Text("path") ?? folders.Text(key), mustExist: false) is not { } directory) continue;
+                if (Directory.Exists(directory)) libraries.Add(directory);
+                if (entry?.Section("apps") is not { } apps) continue;
+                // Keep Steam's assignment even while a drive is offline or its manifest is
+                // being replaced. A stale ACF in another library must not take ownership.
+                foreach (var app in apps.Keys)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!Number(app, out var id) || apps.Text(app) == null) continue;
+                    if (!claims.TryAdd(id, directory) && !string.Equals(claims[id], directory, StringComparison.OrdinalIgnoreCase))
+                        claims[id] = null;
+                }
             }
         }
 
-        var installed = new Dictionary<uint, (SteamGame Game, bool Indexed)>();
-        foreach (var (root, index) in libraries)
+        var installed = new Dictionary<uint, SteamGame>();
+        var unverified = new Dictionary<uint, SteamGame>();
+        var owners = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
+        var conflicts = new Dictionary<uint, SteamInstallIssue>();
+        foreach (var root in libraries)
         {
             token.ThrowIfCancellationRequested();
             var apps = Path.Combine(root, "steamapps");
@@ -43,10 +57,23 @@ internal static class SteamLibrary
                 {
                     token.ThrowIfCancellationRequested();
                     if (ReadGame(apps, manifest) is not { } game) continue;
-                    var indexed = index?.Text(game.AppId.ToString(CultureInfo.InvariantCulture)) != null;
-                    // After moving a title Steam can leave an old manifest in its previous library.
-                    if (!installed.TryGetValue(game.AppId, out var previous) || (!previous.Indexed && indexed))
-                        installed[game.AppId] = (game, indexed);
+                    if (claims.TryGetValue(game.AppId, out var expected) &&
+                        !string.Equals(expected, root, StringComparison.OrdinalIgnoreCase))
+                    {
+                        unverified.TryAdd(game.AppId, game with
+                        {
+                            InstallIssue = expected == null ? SteamInstallIssue.Duplicate : SteamInstallIssue.IndexedCopyUnavailable
+                        });
+                        continue;
+                    }
+                    if (!installed.TryAdd(game.AppId, game)) conflicts.TryAdd(game.AppId, SteamInstallIssue.Duplicate);
+                    // The executable path is the only link between a window and an AppID.
+                    // Two different games sharing one folder cannot be told apart by path.
+                    if (!owners.TryAdd(game.InstallDirectory, game.AppId) && owners[game.InstallDirectory] != game.AppId)
+                    {
+                        conflicts[owners[game.InstallDirectory]] = SteamInstallIssue.SharedFolder;
+                        conflicts[game.AppId] = SteamInstallIssue.SharedFolder;
+                    }
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException)
@@ -55,7 +82,9 @@ internal static class SteamLibrary
             }
         }
         token.ThrowIfCancellationRequested();
-        return installed.Values.Select(item => item.Game)
+        foreach (var game in unverified.Values) installed.TryAdd(game.AppId, game);
+        foreach (var (id, issue) in conflicts) installed[id] = installed[id] with { InstallIssue = issue };
+        return installed.Values
             .OrderBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(game => game.AppId).ToArray();
     }
 
@@ -112,14 +141,14 @@ internal static class SteamLibrary
         }
     }
 
-    private static string? LocalDirectory(string? path)
+    private static string? LocalDirectory(string? path, bool mustExist = true)
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) ||
             !char.IsAsciiLetter(path[0]) || path[1] != ':') return null;
         try
         {
             var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-            return Directory.Exists(full) ? full : null;
+            return !mustExist || Directory.Exists(full) ? full : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException or ArgumentException or NotSupportedException)
         {

@@ -9,22 +9,43 @@ public sealed class BackgroundMessageTargetResolverTests
     [Fact]
     public void Resolve_FindsTargetChild_WhenAnotherTopLevelWindowCoversTheDesktopPoint()
     {
-        var parent = TestNative.CreateWindowEx(0, "STATIC", "resolver-parent", TestNative.WsPopup | TestNative.WsVisible,
-            120, 120, 240, 180, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-        Assert.NotEqual(IntPtr.Zero, parent);
-        var child = TestNative.CreateWindowEx(0, "BUTTON", "target", TestNative.WsChild | TestNative.WsVisible,
-            20, 24, 100, 42, parent, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-        Assert.NotEqual(IntPtr.Zero, child);
-        var cover = TestNative.CreateWindowEx(TestNative.WsExTopmost, "BUTTON", "resolver-cover", TestNative.WsPopup | TestNative.WsVisible,
-            120, 120, 240, 180, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-        Assert.NotEqual(IntPtr.Zero, cover);
-        Assert.True(NativeMethods.SetWindowPos(cover, new IntPtr(-1), 0, 0, 0, 0,
-            NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate));
-
+        var parent = IntPtr.Zero;
+        var child = IntPtr.Zero;
+        var cover = IntPtr.Zero;
+        // WS_VISIBLE on a top-level window can activate it during creation, before a
+        // later SWP_NOACTIVATE takes effect. Show the cover first and only at the back.
+        const uint passive = (uint)(NativeMethods.WsExNoActivate | NativeMethods.WsExToolWindow);
+        const uint show = NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate | 0x0040;
         try
         {
+            parent = TestNative.CreateWindowEx(passive, "STATIC", "resolver-parent", TestNative.WsPopup,
+                120, 120, 144, 84, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            Assert.NotEqual(IntPtr.Zero, parent);
+            child = TestNative.CreateWindowEx(0, "BUTTON", "target", TestNative.WsChild | TestNative.WsVisible,
+                20, 24, 100, 42, parent, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            Assert.NotEqual(IntPtr.Zero, child);
+            cover = TestNative.CreateWindowEx(passive, "STATIC", "resolver-cover", TestNative.WsPopup,
+                120, 120, 144, 84, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            Assert.NotEqual(IntPtr.Zero, cover);
+            Assert.True(NativeMethods.SetWindowPos(cover, new IntPtr(1), 0, 0, 0, 0, show)); // HWND_BOTTOM
+            Assert.True(NativeMethods.SetWindowPos(parent, cover, 0, 0, 0, 0, show));
+            Assert.True(NativeMethods.IsWindowVisible(cover));
+            Assert.True(NativeMethods.IsWindowVisible(child));
+            // Other windows can appear anywhere in the stack during a test run.
+            // Check relative order of the two fixtures, not immediate adjacency.
+            var owned = new List<IntPtr>(2);
+            NativeMethods.EnumWindows((current, _) =>
+            {
+                if (current == cover || current == parent) owned.Add(current);
+                return owned.Count < 2;
+            }, IntPtr.Zero);
+            Assert.Equal([cover, parent], owned);
+            var active = NativeMethods.GetForegroundWindow();
+            Assert.NotEqual(cover, active);
+            Assert.NotEqual(parent, active);
             var desktopWindow = NativeMethods.WindowFromPoint(new POINT(150, 154));
             Assert.NotEqual(child, desktopWindow);
+            Assert.NotEqual(parent, desktopWindow);
 
             var resolved = BackgroundMessageTargetResolver.Resolve(parent, 30, 34);
 
@@ -34,8 +55,9 @@ public sealed class BackgroundMessageTargetResolverTests
         }
         finally
         {
-            TestNative.DestroyWindow(cover);
-            TestNative.DestroyWindow(parent);
+            if (child != IntPtr.Zero) TestNative.DestroyWindow(child);
+            if (parent != IntPtr.Zero) TestNative.DestroyWindow(parent);
+            if (cover != IntPtr.Zero) TestNative.DestroyWindow(cover);
         }
     }
 
@@ -44,7 +66,6 @@ public sealed class BackgroundMessageTargetResolverTests
         public const uint WsPopup = 0x80000000;
         public const uint WsChild = 0x40000000;
         public const uint WsVisible = 0x10000000;
-        public const uint WsExTopmost = 0x00000008;
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         public static extern IntPtr CreateWindowEx(uint extendedStyle, string className, string windowName, uint style,

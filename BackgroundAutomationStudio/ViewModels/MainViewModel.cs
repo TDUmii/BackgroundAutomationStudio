@@ -40,6 +40,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _syncingScript;
     private bool _suspendWorkflowHistory;
     private string? _projectPath;
+    private string? _projectRevision;
+    private string? _previewSource;
     private RecordChoice _recordChoice;
     private AutomationAction? _actionClipboard;
     private bool _isFunctionPanelOpen;
@@ -296,7 +298,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         StatusText = LocalizationService.Get("Ready");
     }
 
-    private void LoadEditor(AutomationProject project, string? path)
+    private void LoadEditor(AutomationProject project, string? path, string? revision = null)
     {
         EndPractice();
         _practiceMode = PlaybackModes.GameBackground;
@@ -308,7 +310,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         DetachCollection(Actions);
         Project = project;
         AttachCollection(Actions);
-        _projectPath = path;
+        _previewSource = IsPreview ? path : null;
+        _projectPath = IsPreview ? null : path;
+        _projectRevision = IsPreview ? null : revision;
         SelectedAction = null;
         _currentRow = null;
         _steamConnected = false;
@@ -335,10 +339,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RaiseCommandStates();
         try
         {
-            var loaded = await _projectService.LoadAsync(path);
+            path = Path.GetFullPath(path);
+            var (loaded, revision) = await _projectService.LoadTrackedAsync(path);
             if (!IsPreview && loaded.Target is { IsSteam: false }) _windowManager.Resolve(loaded.Target);
             // Preview edits are made on a copy. The first save always asks for a destination.
-            LoadEditor(loaded, IsPreview ? null : path);
+            LoadEditor(loaded, path, revision);
             StatusText = L("Opened ", "Đã mở ") + Path.GetFileName(path);
         }
         catch (Exception ex) { _dialogs.Error(L("Could not open project", "Không mở được dự án"), ex.Message); }
@@ -357,10 +362,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RaiseCommandStates();
         try
         {
+            path = Path.GetFullPath(path);
+            if (_previewSource != null && string.Equals(_previewSource, path, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(L("Choose another file to keep the preview source unchanged.",
+                    "Hãy chọn tệp khác để giữ nguyên bản gốc đang xem trước."));
             document.Name = Path.GetFileNameWithoutExtension(path);
-            await _projectService.SaveAsync(document, path);
+            var written = await _projectService.SaveTrackedAsync(document, path, saveAs ? null : _projectRevision);
             if (document != Project) return false;
             _projectPath = path;
+            _projectRevision = written;
             IsModified = _editRevision != revision;
             OnPropertyChanged(nameof(ProjectTitle));
             StatusText = IsModified

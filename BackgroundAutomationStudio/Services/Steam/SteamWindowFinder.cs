@@ -136,7 +136,7 @@ internal sealed class SteamWindowFinder(IWindowManager windows)
 
     internal static bool IsGameExecutable(SteamGame game, string? path, bool allowLauncher = false)
     {
-        if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path) ||
+        if (game.InstallationConflict || string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path) ||
             !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return false;
         try
         {
