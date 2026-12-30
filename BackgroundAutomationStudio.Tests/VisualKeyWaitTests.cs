@@ -338,6 +338,47 @@ public sealed class VisualKeyWaitTests
             Assert.Throws<InvalidOperationException>(() => BackgroundAutomationRunner.VerifyVisualTarget(original, changed, false, false));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task InterruptionInsideLastRecipientOrFocusCheckCannotCountAsSuccess(bool stop, bool duringVerify)
+    {
+        using var game = new Game();
+        var released = false;
+        game.Scan = (i, _) => i == 1 ? Absent : Seen;
+        game.Up = _ => released = true;
+        void Interrupt()
+        {
+            if (!released) return;
+            if (stop) game.Stop.Cancel();
+            else { game.Pause.Pause(); game.Pause.Resume(); }
+        }
+        if (duringVerify) game.Verify = Interrupt;
+        else game.Ready = () => { Interrupt(); return true; };
+        if (stop) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => game.Run());
+        else Assert.True((await Assert.ThrowsAsync<GameInputInterruptedException>(() => game.Run())).ManualPause);
+        Assert.Equal(["scan1", "+LSHIFT", "+W", "scan2", "-W", "-LSHIFT"], game.Log.ToArray());
+    }
+
+    [Fact]
+    public async Task DeadlineDuringLastFocusCheckCannotCountAsSuccess()
+    {
+        using var game = new Game();
+        var released = false;
+        game.Scan = (i, _) => i == 1 ? Absent : Seen;
+        game.Up = _ => released = true;
+        game.Ready = () =>
+        {
+            if (released) Thread.Sleep(620);
+            return true;
+        };
+        await Assert.ThrowsAsync<TimeoutException>(() => game.Run(timeout: 500));
+        Assert.True(released);
+        Assert.Equal(["scan1", "+LSHIFT", "+W", "scan2", "-W", "-LSHIFT"], game.Log.ToArray());
+    }
+
     private sealed class Game : IDisposable
     {
         internal readonly InputPause Pause = new();

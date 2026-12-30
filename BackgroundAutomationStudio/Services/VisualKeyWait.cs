@@ -224,12 +224,20 @@ internal static class VisualKeyWait
                 else worker?.Dispose();
             }
         }
-        // Do not report success when Pause/Stop arrived inside the final key-up callback.
-        token.ThrowIfCancellationRequested();
-        if (inputToken.IsCancellationRequested) throw Timeout();
-        if (held.Paused) throw new GameInputInterruptedException(true);
+        // Releasing a key and querying the recipient or foreground window can all run
+        // callbacks. Do not credit a visual gate interrupted during any of these calls.
+        void ConfirmCompletion()
+        {
+            token.ThrowIfCancellationRequested();
+            if (inputToken.IsCancellationRequested || Remaining() <= TimeSpan.Zero) throw Timeout();
+            if (held.Paused) throw new GameInputInterruptedException(true);
+        }
+        ConfirmCompletion();
         delivery.Verify();
-        if (!ready()) throw new GameInputInterruptedException(held.Paused);
+        ConfirmCompletion();
+        var available = ready();
+        ConfirmCompletion();
+        if (!available) throw new GameInputInterruptedException(false);
     }
 
     private static async Task CancelAndObserveAsync(CancellationTokenSource stop, Task pending)

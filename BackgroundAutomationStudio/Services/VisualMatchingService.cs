@@ -434,7 +434,24 @@ public sealed class VisualMatchingService : IVisualMatchingService
             // Normalized correlation considers any two uniform brightnesses a perfect match.
             // Absolute RGB distance also handles black pixels and fully transparent margins.
             if (mask.Empty()) Cv2.MatchTemplate(search, needle, result, TemplateMatchModes.SqDiff);
-            else Cv2.MatchTemplate(search, needle, result, TemplateMatchModes.SqDiff, mask);
+            // The unmasked OpenCV path uses larger native scratch buffers. Keep very
+            // large search regions on the masked path to bound the additional footprint.
+            else if (search.Total() > 2_500_000) Cv2.MatchTemplate(search, needle, result, TemplateMatchModes.SqDiff, mask);
+            else
+            {
+                var box = Cv2.BoundingRect(mask);
+                if (box.Width * box.Height == samples / 3)
+                {
+                    // A rectangular alpha mask is transparent padding. Trim the same
+                    // margins on both sides to preserve the full template's valid origins.
+                    var extent = new Rect(box.X, box.Y, search.Width - needle.Width + box.Width,
+                        search.Height - needle.Height + box.Height);
+                    using var content = new Mat(needle, box);
+                    using var area = new Mat(search, extent);
+                    Cv2.MatchTemplate(area, content, result, TemplateMatchModes.SqDiff);
+                }
+                else Cv2.MatchTemplate(search, needle, result, TemplateMatchModes.SqDiff, mask);
+            }
         }
         else
         {
