@@ -40,7 +40,7 @@ internal static class Program
                 settings.Current.PlaybackMode = PlaybackModes.GameForeground;
                 var windows = new WindowManager();
                 foreach (var (state, width, height) in new[]
-                    { ("empty", 1280, 820), ("loaded", 1280, 820), ("compact", 940, 600),
+                    { ("empty", 1280, 820), ("loaded", 1280, 820), ("compact", 940, 600), ("find", 940, 600),
                       ("example", 1280, 820), ("example-compact", 940, 600), ("practice", 1240, 808),
                       ("script", 1060, 700), ("history", 1120, 720), ("functions", 1120, 720), ("invalid", 1120, 720) })
                 {
@@ -102,6 +102,12 @@ internal static class Program
                     if (state == "invalid") { vm.RepeatMode = RepeatModes.UntilTime; vm.ScheduleValue = "26:33"; }
                     if (state == "script") vm.ScriptText += "\nHOLD W+ 120";
                     var shell = new MainWindow(vm, settings);
+                    if (state == "find")
+                    {
+                        shell.FindButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        if (shell.FindBar.Visibility != Visibility.Visible)
+                            throw new InvalidOperationException("Find bar did not open.");
+                    }
                     if (state == "script") shell.ScriptTab.IsSelected = true;
                     if (state == "history") shell.LogTab.IsSelected = true;
                     Render(shell, root, $"{language}-{state}", width, height, log);

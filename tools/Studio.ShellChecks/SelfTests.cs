@@ -30,7 +30,11 @@ internal static class SelfTests
         Require(Options.Parse([]) == null && Options.Parse(["--headless"]) == null && Options.Parse(["--self-test"]) == null,
             "default mode stays offline");
         var live = Options.Parse(["--live", "--exe", exe, "--sha256", hash])!;
-        Require(!live.InspectOnly && !live.Curve && live.Hash == hash.ToUpperInvariant() && live.Languages.SequenceEqual(["en", "vi"]), "live contract");
+        Require(!live.InspectOnly && !live.Curve && !live.Find && live.Hash == hash.ToUpperInvariant() && live.Languages.SequenceEqual(["en", "vi"]), "live contract");
+        Require(Options.Parse(["--live", "--find", "--exe", exe, "--sha256", hash]) is { Find: true, Curve: false } &&
+            Options.Parse(["--live", "--curve", "--exe", exe, "--sha256", hash, "--find"]) is { Find: true, Curve: true } &&
+            Options.Parse(["--live", "--find", "--curve", "--exe", exe, "--sha256", hash]) is { Find: true, Curve: true },
+            "find is opt-in and independent of the curve editor");
         Require(Options.Parse(["--live", "--curve", "--exe", exe, "--sha256", hash])!.Curve &&
             Options.Parse(["--live", "--sha256", hash, "--language", "vi", "--exe", exe, "--curve"])!.Curve,
             "the modal editor requires a separate opt-in");
@@ -47,6 +51,9 @@ internal static class SelfTests
             ["--live", "--exe", exe, "--sha256", hash, "--curve", "--curve"],
             ["--inspect", "--exe", exe, "--sha256", hash, "--curve"],
             ["--live", "--exe", exe, "--sha256", hash, "--curve", "--language"],
+            ["--find", "--exe", exe, "--sha256", hash], ["--headless", "--find"], ["--live", "--find"],
+            ["--inspect", "--exe", exe, "--sha256", hash, "--find"],
+            ["--live", "--find", "--exe", exe, "--sha256", hash, "--find"],
             ["--headless", "--live"], ["--self-test", "--exe", exe], ["--live", "--exe", @"D:\game.exe", "--sha256", hash]
         }) Reject<ArgumentException>(() => Options.Parse(args), "invalid or ambiguous launch arguments");
 
@@ -95,6 +102,27 @@ internal static class SelfTests
             "close only before editing");
         Require(Scope.Allows(Operation.Edit, "ScriptBox", false) && !Scope.Allows(Operation.Invoke, "ScriptBox", false),
             "control and operation must both match");
+        foreach (var id in new[] { "FindButton", "FindBox", "FindNextButton", "FindPreviousButton", "CloseFindButton" })
+        {
+            var expected = id == "FindBox" ? Operation.Edit : Operation.Invoke;
+            foreach (var op in Enum.GetValues<Operation>())
+                Require(Scope.Allows(op, id, false, find: true) == (op == expected) &&
+                    !Scope.Allows(op, id, false, curve: true) && !Scope.Allows(op, id, true, true, true) &&
+                    !Scope.AllowsEditor(op, id, false, true), "restricted Find control " + id);
+        }
+        foreach (var id in new[] { "FindStatusText", "SaveButton", "RunButton", "RecordButton", "SteamButton",
+                     "SelectWindowButton", "EditStepButton", "WorkflowList", "CloseButton", "Other" })
+            Require(!Enum.GetValues<Operation>().Any(op => Scope.Allows(op, id, false, find: true)), "Find cannot use " + id);
+        Require(FindFixture.Marked("SC-test") == "WAIT 137\nWAIT 444\n# NOTE Đích cuối SC-test\nCLICK 799 449" &&
+            FindFixture.Marked("SC-test").Replace("# NOTE Đích cuối SC-test\n", "", StringComparison.Ordinal) == Fixture.FixedPoint,
+            "only a synthetic note changed before restoring the curve input");
+        Require(FindFixture.MatchesHit("1/2  ·  #1", 1, 2, 1) && !FindFixture.MatchesHit("1/2 · #10", 1, 2, 1) &&
+            !FindFixture.MatchesHit("2/2 · #1", 1, 2, 1) && !FindFixture.MatchesHit(null, 1, 2, 1), "exact Find status");
+        Require(FindFixture.SelectedExactly([false, true, false], 3, 2) &&
+            !FindFixture.SelectedExactly([true, true, false], 3, 2) &&
+            !FindFixture.SelectedExactly([false, true], 3, 2) &&
+            !FindFixture.SelectedExactly([false, false], 2, 1) &&
+            !FindFixture.SelectedExactly([false, true], 2, 0), "single matching one-based selection");
 
         Require(Scope.OwnsEditor(71, 100, 200, 100, 71, 71, 200, "ActionEditorDialog", true),
             "directly owned modal in the retained process");

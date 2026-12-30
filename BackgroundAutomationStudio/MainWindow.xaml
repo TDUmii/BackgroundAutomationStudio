@@ -286,8 +286,57 @@
                             <TextBlock Text="{DynamicResource StepCounter}" Margin="0,4,0,0" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </DockPanel>
-                <TabControl x:Name="EditorTabs" Grid.Row="1" Margin="12,0,12,12"><TabItem x:Name="VisualTab" Header="{DynamicResource VisualEditor}"><Grid Margin="8"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <StackPanel Margin="0,0,0,10"><WrapPanel><Button x:Name="BlocksButton" Content="{DynamicResource ShowActionBlocks}" Click="ActionBlocksButton_Click" ToolTip="{DynamicResource ShowActionBlocksHelp}" Margin="0,0,10,6"/><Button Content="{DynamicResource FunctionsTitle}" Command="{Binding ManageFunctionsCommand}" Margin="0,0,10,6"/><CheckBox IsEnabled="{Binding CanConnect}" Content="{DynamicResource ScreenOverlay}" IsChecked="{Binding ShowCoordinateMap}" VerticalAlignment="Center" Margin="0,0,14,6"/><CheckBox Content="{DynamicResource ShowGrid}" IsChecked="{Binding ShowCoordinateGrid}" VerticalAlignment="Center" Margin="0,0,14,6" Visibility="{Binding ShowCoordinateMap, Converter={StaticResource BoolToVisibility}}"/><ComboBox SelectedValue="{Binding MarkerColor}" SelectedValuePath="Tag" MinWidth="92" Margin="0,0,8,6" ToolTip="{DynamicResource MarkerColor}" Visibility="{Binding ShowCoordinateMap, Converter={StaticResource BoolToVisibility}}"><ComboBoxItem Tag="#74A7FF" Content="{DynamicResource MarkerBlue}"/><ComboBoxItem Tag="#FF727E" Content="{DynamicResource MarkerRed}"/><ComboBoxItem Tag="#55D6A0" Content="{DynamicResource MarkerGreen}"/><ComboBoxItem Tag="#F4B860" Content="{DynamicResource MarkerAmber}"/><ComboBoxItem Tag="#B69CFF" Content="{DynamicResource MarkerPurple}"/></ComboBox><ComboBox SelectedValue="{Binding MarkerShape}" SelectedValuePath="Tag" MinWidth="104" Margin="0,0,0,6" ToolTip="{DynamicResource MarkerShape}" Visibility="{Binding ShowCoordinateMap, Converter={StaticResource BoolToVisibility}}"><ComboBoxItem Tag="Pin" Content="{DynamicResource MarkerPin}"/><ComboBoxItem Tag="Diamond" Content="{DynamicResource MarkerDiamond}"/><ComboBoxItem Tag="Crosshair" Content="{DynamicResource MarkerCrosshair}"/></ComboBox></WrapPanel><TextBlock Text="{DynamicResource ScreenOverlayHelp}" Foreground="{StaticResource TextSecondary}" FontSize="11" Margin="0,2,0,0" Visibility="{Binding ShowCoordinateMap, Converter={StaticResource BoolToVisibility}}"/></StackPanel>
+                <TabControl x:Name="EditorTabs" SelectionChanged="EditorTabs_SelectionChanged" Grid.Row="1" Margin="12,0,12,12"><TabItem x:Name="VisualTab" Header="{DynamicResource VisualEditor}"><Grid Margin="8"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <StackPanel Margin="0,0,0,10"><WrapPanel><Button x:Name="BlocksButton" Content="{DynamicResource ShowActionBlocks}" Click="ActionBlocksButton_Click" ToolTip="{DynamicResource ShowActionBlocksHelp}" Margin="0,0,10,6"/><Button Content="{DynamicResource FunctionsTitle}" Command="{Binding ManageFunctionsCommand}" Margin="0,0,10,6"/>
+                        <Button x:Name="FindButton" Click="FindButton_Click" Padding="10,5" Margin="0,0,14,6"
+                            IsEnabled="{Binding IsIdle}" AutomationProperties.Name="{DynamicResource FindWorkflow}"
+                            ToolTip="{DynamicResource FindWorkflowTip}" AutomationProperties.AcceleratorKey="Ctrl+F">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Style="{StaticResource ToolGlyph}" Margin="0,0,6,0" Width="14" Height="14"
+                                      Data="M15 8 A7 7 0 1 1 1 8 A7 7 0 1 1 15 8 M13 13 L19 19"/>
+                                <TextBlock Text="{DynamicResource FindWorkflow}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <CheckBox IsEnabled="{Binding CanConnect}" Content="{DynamicResource ScreenOverlay}" IsChecked="{Binding ShowCoordinateMap}" VerticalAlignment="Center" Margin="0,0,14,6"/><CheckBox Content="{DynamicResource ShowGrid}" IsChecked="{Binding ShowCoordinateGrid}" VerticalAlignment="Center" Margin="0,0,14,6" Visibility="{Binding ShowCoordinateMap, Converter={StaticResource BoolToVisibility}}"/><ComboBox SelectedValue="{Binding MarkerColor}" SelectedValuePath="Tag" MinWidth="92" Margin="0,0,8,6" ToolTip="{DynamicResource MarkerColor}" Visibility="{Binding ShowCoordinateMap, Converter={StaticResource BoolToVisibility}}"><ComboBoxItem Tag="#74A7FF" Content="{DynamicResource MarkerBlue}"/><ComboBoxItem Tag="#FF727E" Content="{DynamicResource MarkerRed}"/><ComboBoxItem Tag="#55D6A0" Content="{DynamicResource MarkerGreen}"/><ComboBoxItem Tag="#F4B860" Content="{DynamicResource MarkerAmber}"/><ComboBoxItem Tag="#B69CFF" Content="{DynamicResource MarkerPurple}"/></ComboBox><ComboBox SelectedValue="{Binding MarkerShape}" SelectedValuePath="Tag" MinWidth="104" Margin="0,0,0,6" ToolTip="{DynamicResource MarkerShape}" Visibility="{Binding ShowCoordinateMap, Converter={StaticResource BoolToVisibility}}"><ComboBoxItem Tag="Pin" Content="{DynamicResource MarkerPin}"/><ComboBoxItem Tag="Diamond" Content="{DynamicResource MarkerDiamond}"/><ComboBoxItem Tag="Crosshair" Content="{DynamicResource MarkerCrosshair}"/></ComboBox></WrapPanel><TextBlock Text="{DynamicResource ScreenOverlayHelp}" Foreground="{StaticResource TextSecondary}" FontSize="11" Margin="0,2,0,0" Visibility="{Binding ShowCoordinateMap, Converter={StaticResource BoolToVisibility}}"/>
+                        <Grid x:Name="FindBar" Visibility="Collapsed" Margin="0,3,0,2" KeyboardNavigation.TabNavigation="Continue">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid>
+                                <TextBox x:Name="FindBox" IsUndoEnabled="False" MaxLength="512" MinHeight="34" Padding="10,5"
+                                    AutomationProperties.Name="{DynamicResource FindWorkflow}" ToolTip="{DynamicResource FindHelp}"
+                                    IsEnabled="{Binding IsIdle}" Text="{Binding FindText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                <TextBlock Margin="12,0,8,0" Text="{DynamicResource FindPlaceholder}" VerticalAlignment="Center"
+                                    Foreground="{StaticResource TextSecondary}" IsHitTestVisible="False" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Style><Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=FindBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger></Style.Triggers>
+                                    </Style></TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                            <TextBlock x:Name="FindStatusText" Grid.Column="1" Text="{Binding FindStatus}" MaxWidth="164" TextTrimming="CharacterEllipsis"
+                                ToolTip="{Binding FindStatus}" Margin="10,0,6,0" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"
+                                AutomationProperties.LiveSetting="Polite"/>
+                            <Button x:Name="FindPreviousButton" Grid.Column="2" Command="{Binding FindPreviousCommand}"
+                                AutomationProperties.Name="{DynamicResource FindPrevious}" ToolTip="{DynamicResource FindPrevious}"
+                                Width="34" Padding="0" Margin="4,0,0,0">
+                                <Path Style="{StaticResource ToolGlyph}" Margin="0" Width="13" Data="M1 9 L8 2 L15 9"/>
+                            </Button>
+                            <Button x:Name="FindNextButton" Grid.Column="3" Command="{Binding FindNextCommand}"
+                                AutomationProperties.Name="{DynamicResource FindNext}" ToolTip="{DynamicResource FindNext}"
+                                Width="34" Padding="0" Margin="4,0,0,0">
+                                <Path Style="{StaticResource ToolGlyph}" Margin="0" Width="13" Data="M1 2 L8 9 L15 2"/>
+                            </Button>
+                            <Button x:Name="CloseFindButton" Grid.Column="4" Click="CloseFindButton_Click"
+                                AutomationProperties.Name="{DynamicResource CloseFind}" ToolTip="{DynamicResource CloseFind}"
+                                Width="34" Padding="0" Margin="8,0,0,0">
+                                <Path Style="{StaticResource ToolGlyph}" Margin="0" Width="12" Height="12" Data="M2 2 L14 14 M14 2 L2 14"/>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
                     <ListBox Grid.Row="1" x:Name="WorkflowList" ItemsSource="{Binding Actions}" SelectedItem="{Binding SelectedAction}" Background="Transparent" BorderThickness="0" AllowDrop="True" AlternationCount="250000" VirtualizingPanel.VirtualizationMode="Recycling" PreviewMouseRightButtonDown="WorkflowList_PreviewMouseRightButtonDown" PreviewMouseLeftButtonDown="WorkflowList_PreviewMouseLeftButtonDown" MouseMove="WorkflowList_MouseMove" Drop="WorkflowList_Drop" MouseDoubleClick="WorkflowList_MouseDoubleClick">
                         <ListBox.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}"/></ListBox.Resources>
                         <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,0,0,7"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
@@ -425,6 +474,7 @@
                         <Setter Property="Background" Value="#182A43"/>
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding LastRunFailed}" Value="True"><Setter Property="Background" Value="#40252E"/></DataTrigger>
+                            <DataTrigger Binding="{Binding IsSelected, ElementName=LogTab}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                             <DataTrigger Binding="{Binding RunSummary}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                         </Style.Triggers>
                     </Style></Border.Style>

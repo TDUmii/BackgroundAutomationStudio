@@ -17,6 +17,8 @@ No arguments, `--headless` and `--self-test` all run the same checks. They cover
 
 Offline assertions also cover the curve editor's opt-in flag, owner and provider identity, modal command restrictions, X/Y readout and expected script. These tests do not instantiate WPF controls. A live pass is required to exercise WPF binding and UI Automation providers.
 
+The offline Find checks validate flag combinations, command permissions, one-based selection, exact result counts and the temporary Vietnamese note used in the live pass.
+
 ## Inspect a release without starting it
 
 Copy the 64-digit SHA-256 **of the extracted executable** from a trusted build record. A ZIP digest covers a different file. Use an absolute path on a fixed local drive without directory links.
@@ -51,6 +53,22 @@ The first process loads a new two-step Steam project, checks that it is clean an
 | Validation | A zero repeat count blocks Check. Restoring a valid count re-enables it. Invalid script text blocks editing commands. Restoring the last valid script preserves all three steps. |
 | Client bounds | Check rejects x=800 and accepts x=799 on an 800 × 450 reference client. A successful Check must explicitly report unchecked live coordinates and no input sent. |
 | Document integrity | The edited copy shows the dirty marker. The original fixture remains byte-for-byte unchanged after each process exits. |
+
+## Optional workflow Find check
+
+Use `--find` on a preview build that includes the Find bar. The flag can be combined with `--curve`. Both flags require `--live`.
+
+```powershell
+& $checks --live --find --exe $studio --sha256 $trustedExeHash --language both
+if ($LASTEXITCODE -ne 0) { throw 'Studio Find checks failed' }
+```
+
+The checker opens the bar through `FindButton` and edits `FindBox` through ValuePattern. It invokes only the Find navigation and close buttons for this interaction. It reads the selected workflow item independently of `FindStatusText` so a matching count on the wrong row fails the check.
+
+1. On the clean document, go to `#2`. Search for `cho`, wrap forward and backward across two wait steps, then verify that a miss retains the original selection. Close and reopen the bar. The query must be empty, the script unchanged, the document clean and both history commands disabled.
+2. On the unsaved copy, add a synthetic note to step three and find `Đích cuối` with `dich cuoi`. Check the note on the selected row. Reject `#0` without moving the selection. Confirm one Undo removes only the note, Redo restores it and another Undo returns to the fixture used by the curve check.
+
+The final Find marker is `PASS <language> find preserved selection, script, undo history, unsaved state and preview interlocks`. The opt-in pass adds 100 seconds to the editor timeout. It exercises UI Automation interactions and cannot establish that keyboard shortcuts or focus restoration work. It never calls a focus API or sends keyboard or mouse events.
 
 ## Optional drag curve editor check
 

@@ -39,6 +39,12 @@ public partial class MainWindow : Window
             ShowActivated = false;
             AutomationProperties.SetAutomationId(this, "StudioPreview");
         }
+        viewModel.FindResultSelected += ViewModel_FindResultSelected;
+        Closed += (_, _) =>
+        {
+            viewModel.FindResultSelected -= ViewModel_FindResultSelected;
+            viewModel.ClearFind();
+        };
         FunctionPanel.IsVisibleChanged += FunctionPanel_IsVisibleChanged;
         AddColorActionsToMenu(viewModel);
         BuildBlockPalette(viewModel);
@@ -406,6 +412,47 @@ public partial class MainWindow : Window
         if (DataContext is MainViewModel vm && vm.EditCommand.CanExecute(null)) vm.EditCommand.Execute(null);
     }
 
+    private void FindButton_Click(object sender, RoutedEventArgs e) => ShowFind();
+
+    private void ShowFind()
+    {
+        if (DataContext is not MainViewModel { IsIdle: true, IsFunctionPanelOpen: false }) return;
+        VisualTab.IsSelected = true;
+        FindBar.Visibility = Visibility.Visible;
+        // Focusing an inactive preview would steal focus from the user's application.
+        if (!IsActive) return;
+        FindBox.Focus();
+        FindBox.SelectAll();
+    }
+
+    private void ViewModel_FindResultSelected(object? sender, AutomationAction action)
+    {
+        if (FindBar.Visibility == Visibility.Visible && VisualTab.IsSelected)
+            WorkflowList.ScrollIntoView(action);
+    }
+
+    private void CloseFindButton_Click(object sender, RoutedEventArgs e) => HideFind(true);
+
+    private void EditorTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, EditorTabs) && e.RemovedItems.Contains(VisualTab)) HideFind(false);
+    }
+
+    private void HideFind(bool returnFocus)
+    {
+        if (FindBar == null || FindBar.Visibility != Visibility.Visible) return;
+        if (DataContext is MainViewModel vm) vm.ClearFind();
+        FindBar.Visibility = Visibility.Collapsed;
+        if (!returnFocus || !IsActive || !VisualTab.IsSelected) return;
+        if (WorkflowList.SelectedItem is { } selected)
+        {
+            WorkflowList.ScrollIntoView(selected);
+            WorkflowList.UpdateLayout();
+            if (WorkflowList.ItemContainerGenerator.ContainerFromItem(selected) is ListBoxItem row && row.Focus()) return;
+        }
+        FindButton.Focus();
+    }
+
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (DataContext is not MainViewModel vm) return;
@@ -416,8 +463,34 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        if (!WorkflowList.IsKeyboardFocusWithin) return;
+        if (vm.IsFunctionPanelOpen) return;
         var modifiers = Keyboard.Modifiers;
+        if (e.Key == Key.F && modifiers == ModifierKeys.Control && vm.IsIdle && VisualTab.IsSelected)
+        {
+            ShowFind();
+            e.Handled = true;
+            return;
+        }
+        if (FindBar.Visibility == Visibility.Visible && e.Key == Key.Escape && modifiers == ModifierKeys.None)
+        {
+            HideFind(true);
+            e.Handled = true;
+            return;
+        }
+        if (FindBox.IsKeyboardFocusWithin)
+        {
+            if (e.Key == Key.Enter && modifiers is ModifierKeys.None or ModifierKeys.Shift)
+            {
+                var find = modifiers == ModifierKeys.Shift ? vm.FindPreviousCommand : vm.FindNextCommand;
+                if (find.CanExecute(null)) find.Execute(null);
+                e.Handled = true;
+            }
+            else if (modifiers is ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift) &&
+                e.Key is Key.Z or Key.Y)
+                e.Handled = true; // Do not undo workflow changes while editing a search.
+            return;
+        }
+        if (!WorkflowList.IsKeyboardFocusWithin) return;
         ICommand? command = e.Key switch
         {
             Key.C when modifiers == ModifierKeys.Control => vm.CopyCommand,

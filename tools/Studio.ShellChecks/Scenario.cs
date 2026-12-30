@@ -45,9 +45,9 @@ internal sealed partial class Scenario(Process child, string project, string lan
     private string L(string en, string vi) => language == "vi" ? vi : en;
     private void Pass(string message) => Console.WriteLine($"PASS {language} {message}");
 
-    internal void Run(bool cleanOnly, bool curve)
+    internal void Run(bool cleanOnly, bool curve, bool find)
     {
-        var ui = new PreviewUi(child, project, cleanOnly, token, curve);
+        var ui = new PreviewUi(child, project, cleanOnly, token, curve, find);
         ui.ExpectName("HotkeyButton", L("Preview only", "Đang xem trước"));
         ui.ExpectName("ProjectTitleText", project);
         ui.ExpectName("TargetNameText", Fixture.Title);
@@ -93,6 +93,7 @@ internal sealed partial class Scenario(Process child, string project, string lan
         ui.Select("VisualTab");
         ui.ExpectName("ProjectTitleText", project);
         Pass("palette, Check, log and visual tabs preserved clean state");
+        if (find) CheckCleanFind(ui);
 
         ui.ExpectValue("ScheduleField", "3");
         ui.Edit("ScheduleField", "0");
@@ -137,6 +138,13 @@ internal sealed partial class Scenario(Process child, string project, string lan
         ui.ExpectValue("ScheduleField", "4");
         VerifyIdle();
         Pass("invalid edge rejected, final edge accepted, three rows and original Steam target retained");
+        if (find)
+        {
+            CheckEditedFind(ui);
+            VerifyIdle();
+            CheckValid(3);
+            Pass("find preserved selection, script, undo history, unsaved state and preview interlocks");
+        }
         if (curve)
         {
             CheckCurve(ui);
