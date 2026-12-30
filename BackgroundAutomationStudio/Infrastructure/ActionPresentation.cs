@@ -38,6 +38,11 @@ public sealed class ActionPresentation : IMultiValueConverter
             CallFunctionAction { FunctionName.Length: 0 } => L("Choose a function", "Chọn hàm"),
             _ => action.Summary
         };
+        if (action is DragAction { Waypoints.Count: > 0 } path)
+        {
+            var count = path.Waypoints.Count;
+            body += "   ·   " + L($"{count} intermediate {(count == 1 ? "point" : "points")}", $"{count} điểm giữa");
+        }
         if (action is GamePointerAction { HasKeyGesture: true } pointer)
         {
             var keys = pointer.HeldKeys ?? "";

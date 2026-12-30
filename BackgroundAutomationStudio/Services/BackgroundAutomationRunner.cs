@@ -160,7 +160,7 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
                         }
                         await ensureReady(token);
                         GamePointer.ValidateAction(hwnd, action);
-                        if ((gameForeground || gameBackground) && action is (KeyHoldAction or GamePointerAction { HasKeyGesture: true }) &&
+                        if ((gameForeground || gameBackground) && action is (KeyHoldAction or GamePointerAction { HasGameGesture: true }) &&
                             GameHoldSequence.Read(enabled, step, token) is { } segments)
                         {
                             if (gameForeground)
@@ -874,7 +874,8 @@ public sealed class BackgroundAutomationRunner : IAutomationRunner, IDisposable
             held.RequireReady();
             Post(recipient, NativeMethods.WmMouseWheel, Flags(unchecked((uint)(ushort)(short)delta << 16)), PackPoint(screen.X, screen.Y));
         }
-        return new GamePointerGesture(action, Move, Verify, Down, Up, Wheel, pressDuration, (int)NativeMethods.GetDoubleClickTime());
+        return new GamePointerGesture(action, Move, Verify, Down, Up, Wheel, pressDuration, (int)NativeMethods.GetDoubleClickTime(),
+            CheckDragWindow: Check);
     }
 
     private Task PostChordAsync(PlaybackWindow window, string name, int duration, bool resume,

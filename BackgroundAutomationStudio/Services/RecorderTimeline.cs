@@ -14,7 +14,8 @@ internal sealed class RecorderTimeline
     private readonly List<AutomationAction> _steps = [];
     private readonly RecorderPointerKeys _duringPress = new();
     private readonly int _maxActions;
-    private int _keyChangeCost;
+    private int _gestureCost;
+    private RecorderDragPath? _dragPath;
     private long _excluded;
     private long _blurredAt;
     private long _lastEnd;
@@ -28,12 +29,17 @@ internal sealed class RecorderTimeline
     internal bool Focused { get; private set; }
     internal bool IncludeMoves { get; }
     internal bool TrackingDrag => _press != null;
+    internal bool RecordDragPath { get; }
+    internal bool TrackingPath => _dragPath != null;
+    internal string? PathNotice { get; private set; }
+    internal string? LimitReason { get; private set; }
     internal bool Full { get; private set; }
 
     internal RecorderTimeline(string mode, bool includeMoves, WindowTarget? reference, AppSettings settings,
         RecorderMetrics metrics, Action<AutomationAction>? onRecorded = null, int maxActions = ProjectIntegrity.MaximumActions)
     {
         _game = PlaybackModes.IsGame(mode);
+        RecordDragPath = _game && settings.RecordDragPath;
         IncludeMoves = mode == PlaybackModes.GameForeground && includeMoves;
         _metrics = metrics;
         _onRecorded = onRecorded;
@@ -51,7 +57,7 @@ internal sealed class RecorderTimeline
         _keyboard = new RecorderKeyboard(_game, settings, (action, start, end) =>
         {
             if (_press == null) Commit(action, start, end);
-            else if (_duringPress.Count < _maxActions - _steps.Count - _keyChangeCost) _duringPress.Buffer(action, start, end);
+            else if (_duringPress.Count < _maxActions - _steps.Count - _gestureCost) _duringPress.Buffer(action, start, end);
             else Full = true;
         });
     }
@@ -97,6 +103,13 @@ internal sealed class RecorderTimeline
     public void Mouse(int message, POINT? client, int width, int height, int wheelDelta, long elapsed)
     {
         if (_finished || Full || !Focused) return;
+        if (_dragPath != null && _press is { } origin &&
+            (width != origin.Width || height != origin.Height || client is not { } active || !Inside(active, width, height)))
+        {
+            StopPath("The target resized or the pointer left its client area. Recording stopped and the incomplete drag was discarded.",
+                "Cửa sổ đổi kích thước hoặc con trỏ ra ngoài vùng đích. Đã dừng ghi và bỏ lần kéo chưa hoàn tất.");
+            return;
+        }
         if (message == NativeMethods.WmLButtonDown) _ignoreDragUntilRelease = false;
         if (_ignoreDragUntilRelease && message == NativeMethods.WmMouseMove) return;
         if (message == NativeMethods.WmLButtonUp) _ignoreDragUntilRelease = false;
@@ -114,6 +127,12 @@ internal sealed class RecorderTimeline
         var sample = new PointerSample(mapped, point, width, height, now, now);
         if (_press != null && message is NativeMethods.WmRButtonDown or NativeMethods.WmMouseWheel or NativeMethods.WmLButtonDown)
         {
+            if (_dragPath != null)
+            {
+                StopPath("The drag was interrupted by another mouse button or the wheel. Recording stopped and the incomplete drag was discarded.",
+                    "Có nút chuột khác hoặc thao tác cuộn khi đang kéo. Đã dừng ghi và bỏ lần kéo chưa hoàn tất.");
+                return;
+            }
             // The DSL has only one pointer button per gesture. Never replay an incomplete
             // left drag after a different button or a wheel event.
             CancelPress();
@@ -122,6 +141,12 @@ internal sealed class RecorderTimeline
         switch (message)
         {
             case NativeMethods.WmMouseMove:
+                if (_dragPath != null && _press is { } anchor)
+                {
+                    if (!_dragPath.Sample(now - anchor.At, mapped, anchor.MovedBeyond(sample, _metrics.DragX, _metrics.DragY)))
+                        StopPathAtLimit();
+                    break;
+                }
                 if (!IncludeMoves || _press != null ||
                     !RecorderService.ShouldCapturePointerMove(_lastMoveAt, _lastMove, now, mapped)) return;
                 if (_click is { } click && now - click.At <= _metrics.DoubleClickTime &&
@@ -144,22 +169,44 @@ internal sealed class RecorderTimeline
                     !first.MovedBeyond(sample, _metrics.DoubleClickX, _metrics.DoubleClickY);
                 if (!second) FlushClick();
                 sample = sample.With(_keyboard.BeforePointer(now, second));
-                if (_game) _press = sample;
+                if (_game)
+                {
+                    _press = sample;
+                    if (RecordDragPath) _dragPath = new RecorderDragPath(mapped);
+                }
                 else CompleteClick(sample);
                 break;
             case NativeMethods.WmLButtonUp when _game && _press is { } start:
+                IReadOnlyList<DragWaypoint>? path = null;
+                var crossed = _dragPath?.BeyondClick == true;
+                if (_dragPath != null && !_dragPath.Finish(now - start.At, mapped, out path))
+                {
+                    StopPathAtLimit();
+                    return;
+                }
+                var mergedTimes = _dragPath?.MergedTimes == true;
+                if (crossed && mergedTimes && path == null && !start.MovedBeyond(sample, _metrics.DragX, _metrics.DragY))
+                {
+                    StopPath("The full loop fit inside one timer tick. Recording stopped without substituting a click.",
+                        "Đường kéo khép kín diễn ra quá nhanh để ghi được. Đã dừng ghi và bỏ thao tác này.");
+                    return;
+                }
+                _dragPath = null;
                 // Include the final keyboard interval while we are still buffering.
                 _keyboard.BeforePointer(now);
                 _press = null;
                 var (initial, changes) = _duringPress.Consume(start.Keys, start.At, now);
                 start = start with { Keys = initial, Continue = start.Continue && initial != null };
-                if (start.MovedBeyond(sample, _metrics.DragX, _metrics.DragY) || changes is { Count: > 0 })
+                if (crossed || start.MovedBeyond(sample, _metrics.DragX, _metrics.DragY) || changes is { Count: > 0 })
                 {
-                    FlushClick();
+                    if (mergedTimes) PathNotice ??= LocalizationService.Language == "vi"
+                        ? "Đường kéo có nhiều vị trí trong cùng một mili giây. Đã giữ vị trí cuối của mỗi mốc."
+                        : "Several positions shared a millisecond. The drag retained the last position at each time.";
+                    FlushClick(start);
                     var drag = new DragAction
                     {
                         StartX = start.Mapped.X, StartY = start.Mapped.Y, EndX = mapped.X, EndY = mapped.Y,
-                        Milliseconds = (int)Math.Clamp(now - start.At, 1, int.MaxValue), KeyChanges = changes
+                        Milliseconds = (int)Math.Clamp(now - start.At, 1, int.MaxValue), KeyChanges = changes, Waypoints = path
                     };
                     Commit(start.Apply(drag), start.At, now);
                 }
@@ -180,21 +227,50 @@ internal sealed class RecorderTimeline
             Commit(previous.Apply(new DoubleClickAction { ClientX = sample.Mapped.X, ClientY = sample.Mapped.Y }), previous.At, sample.ReleasedAt);
             return;
         }
-        FlushClick();
+        FlushClick(sample);
         _click = sample;
     }
 
-    private void FlushClick()
+    private void FlushClick(PointerSample? following = null)
     {
         if (_click is not { } click) return;
         _click = null;
         Commit(click.Apply(new ClickAction { ClientX = click.Mapped.X, ClientY = click.Mapped.Y }), click.At, click.ReleasedAt);
+        // A possible second click deferred the keyboard interval between presses.
+        // Restore it if a drag, a key change or cancellation split the pair.
+        if ((following ?? _press) is { Continue: true } next && click.Keys != null &&
+            next.Keys == click.Keys && next.At > click.ReleasedAt)
+            Commit(new KeyHoldAction
+            {
+                KeyName = click.Keys, ContinueKeys = true,
+                Milliseconds = (int)Math.Min(next.At - click.ReleasedAt, int.MaxValue)
+            }, click.ReleasedAt, next.At);
     }
 
     private void CancelPress()
     {
+        if (_press != null) FlushClick();
+        if (_dragPath != null)
+            PathNotice = LocalizationService.Language == "vi"
+                ? "Đã bỏ đường kéo chưa hoàn tất khi dừng ghi hoặc chuyển cửa sổ."
+                : "An unfinished drag was discarded when recording stopped or the target lost focus.";
+        _dragPath = null;
         _press = null;
         _duringPress.Restore((action, start, end) => Commit(action, start, end));
+    }
+
+    private void StopPathAtLimit() => StopPath(
+        $"The drag exceeded {DragPath.MaximumWaypoints} points or its timing limit. The incomplete drag was discarded. Record shorter sections.",
+        $"Đường kéo vượt quá {DragPath.MaximumWaypoints} điểm hoặc giới hạn thời gian. Đã bỏ lần kéo dở. Hãy ghi thành các đoạn ngắn hơn.");
+
+    private void StopPath(string english, string vietnamese)
+    {
+        FlushClick();
+        Full = true;
+        LimitReason = PathNotice = LocalizationService.Language == "vi" ? vietnamese : english;
+        _dragPath = null;
+        _press = null;
+        _duringPress.Clear();
     }
 
     private void FinishPending(long now, bool lostFocus)
@@ -258,17 +334,21 @@ internal sealed class RecorderTimeline
         }
         // Match ProjectIntegrity's object/array budget so a dense drag cannot produce
         // an unsavable recording or leave only the WAIT prefix in the workflow.
-        var cost = action is DragAction { KeyChanges: { } changes } ? changes.Count + 1 : 0;
-        if (_steps.Count + _keyChangeCost > _maxActions - (emitWait ? 2 : 1) - cost)
+        var cost = ProjectIntegrity.EmbeddedStepCount(action);
+        if (_steps.Count + _gestureCost > _maxActions - (emitWait ? 2 : 1) - cost)
         {
             Full = true;
+            if (action is DragAction { HasWaypoints: true })
+                LimitReason = PathNotice = LocalizationService.Language == "vi"
+                    ? "Dự án không còn đủ chỗ cho đường kéo. Đã dừng ghi và chỉ giữ các bước trước đó."
+                    : "There was no room for the drag path. Recording stopped with the previous steps preserved.";
             return;
         }
         if (emitWait) Add(new WaitAction { Milliseconds = delay });
-        _keyChangeCost += cost;
+        _gestureCost += cost;
         Add(action);
         _lastEnd = Math.Max(_lastEnd, end);
-        Full = _steps.Count + _keyChangeCost >= _maxActions;
+        Full = _steps.Count + _gestureCost >= _maxActions;
     }
 
     private void Add(AutomationAction action)

@@ -199,9 +199,7 @@ public sealed partial class MainViewModel
         _recorder.CheckTarget();
         if (!_recorder.IsRecording)
         {
-            var reason = _recorder.StopReason;
             StopRecording();
-            if (reason != null) StatusText = reason;
             return;
         }
         RecordingTime = _recorder.Elapsed.ToString(@"hh\:mm\:ss");
@@ -237,8 +235,7 @@ public sealed partial class MainViewModel
         }
         try
         {
-            var remainingSteps = ProjectIntegrity.MaximumActions - Functions.Sum(f => f.Actions.Count)
-                - (_recordChoice == RecordChoice.Append ? Actions.Count : 0);
+            var remainingSteps = ProjectIntegrity.RemainingStepCapacity(Project, _recordChoice == RecordChoice.Append);
             if (_recordChoice == RecordChoice.Replace && Actions.Count == 0 && Functions.Count == 0)
             {
                 var live = _windowManager.GetTarget(hwnd);
@@ -255,9 +252,13 @@ public sealed partial class MainViewModel
             RecordingTime = "00:00:00";
             _recordTimer.Start();
             RecordTick();
-            if (IsRecording) StatusText = _recorder.WillRecordPointerPath
-                ? L("Recording pointer movement in the active target", "Đang ghi đường đi chuột trong cửa sổ đích")
-                : L("Recording only in the active target", "Chỉ ghi khi cửa sổ đích đang hoạt động");
+            if (IsRecording) StatusText = (_recorder.WillRecordPointerPath, _recorder.WillRecordDragPath) switch
+            {
+                (true, true) => L("Recording pointer motion and timed drags in the active target", "Đang ghi cả di chuyển và đường kéo chuột trong cửa sổ đích"),
+                (true, _) => L("Recording pointer movement in the active target", "Đang ghi đường đi chuột trong cửa sổ đích"),
+                (_, true) => L("Recording timed drags in the active target", "Đang ghi đường kéo theo thời gian trong cửa sổ đích"),
+                _ => L("Recording only in the active target", "Chỉ ghi khi cửa sổ đích đang hoạt động")
+            };
         }
         catch (Exception ex)
         {

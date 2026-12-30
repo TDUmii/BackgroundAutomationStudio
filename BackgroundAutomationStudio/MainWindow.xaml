@@ -325,7 +325,7 @@
                             </Style.Triggers></Style></WrapPanel.Style>
                             <Button Command="{Binding RunStepCommand}" Content="{DynamicResource RunOnce}" ToolTip="{DynamicResource RunStepHint}"
                                 Padding="10,6" Background="#213B64" BorderBrush="#426CA8" Margin="0,3,6,0"/>
-                            <Button Content="{DynamicResource Edit}" Command="{Binding EditCommand}" Margin="0,3,6,0" Padding="10,6"/>
+                            <Button AutomationProperties.AutomationId="EditStepButton" Content="{DynamicResource Edit}" Command="{Binding EditCommand}" Margin="0,3,6,0" Padding="10,6"/>
                             <Button Content="{DynamicResource Duplicate}" Command="{Binding DuplicateCommand}" Margin="0,3,6,0" Padding="10,6"/>
                             <Button Content="{DynamicResource Delete}" Command="{Binding DeleteCommand}" Margin="0,3,6,0" Padding="10,6"/>
                             <Button Command="{Binding MoveUpCommand}" AutomationProperties.Name="{DynamicResource MoveUp}" ToolTip="{DynamicResource MoveUp}" Margin="0,3,6,0" Padding="11,6">

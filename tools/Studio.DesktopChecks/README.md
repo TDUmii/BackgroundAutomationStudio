@@ -12,7 +12,7 @@ $checks = '.\artifacts\desktop-checks\bin\Studio.DesktopChecks\release\Studio.De
 & $checks --self-test
 ```
 
-No arguments, `--self-test` and `--headless` have the same effect. The verifier receives synthetic message samples, including intentionally wrong scan codes, missing releases, incorrect characters, swapped coordinates and input on the wrong window. This mode creates no windows, registers no hotkeys, sends no input and captures no screen pixels.
+No arguments, `--self-test` and `--headless` have the same effect. The verifier receives synthetic message samples, including intentionally wrong scan codes, missing releases, incorrect characters, swapped coordinates and input on the wrong window. Curve checks also reject a clipped corner, a missing button flag, a short dwell, a mistimed key transition and movement after button-up. This mode creates no windows, registers no hotkeys, sends no input and captures no screen pixels.
 
 An exit code of zero and the following marker confirm that the verifier passed.
 
@@ -44,6 +44,8 @@ The following groups are verified in live mode.
 | Schedules | Duration and clock deadlines interrupt a held key or paused wait without sending a later step. |
 | Bounds | An invalid click and drag endpoint in both modes produce no button event or cursor movement. |
 | Background input | The target receives keyboard, text and click messages while the cover retains focus and the physical pointer stays put. |
+| Modified background drag | Up surrounds one continuous drag, Right goes down and up inside it, and a separate Shift+Ctrl click carries both modifier bits through button-up. |
+| Timed background curve | The private receiver sees all three exact corners and their stationary intervals, with the two Right transitions during the first and second turns. Physical cursor, foreground and released state remain unchanged. |
 | Interrupted pointer gestures | Pausing a covered background click or drag sends exactly one button-down and one button-up. Immediate Resume cannot grab the mouse again or run the next step. The runner reports an interruption. |
 | Capture and matching | An unobstructed screen capture and a covered Windows Graphics Capture frame both contain the 520 × 300 target and its green patch. Color and image actions produce real button-down and button-up pairs at `(116, 150)` and `(330, 150)`. |
 | Negative paths | The cover's color cannot trigger a click in the target. A cancelled visual wait, cancelled capture, invalid handle and invalid crop cannot create a successful input event. |
@@ -53,18 +55,32 @@ Frames and image templates remain in memory. The harness writes diagnostic lines
 Check the final marker and exit code together. A fallback frame can pass the pixel check while leaving the required capture backend untested. In that case the final verdict reports the missing route and exits with an error.
 
 ```text
-DESKTOP_CHECKS_OK mode=live passed=19 elapsed_ms=...
+DESKTOP_CHECKS_OK mode=live passed=21 elapsed_ms=...
+```
+
+## Isolate covered capture startup
+
+Use a fresh process on the unlocked desktop to separate graphics initialization from the input and recorder checks.
+
+```powershell
+& $checks --live --covered-capture
+```
+
+This mode opens only the owned fixture pair and verifies two covered Windows Graphics Capture frames. It sends no input. The cold and warm attempts each report their elapsed time, backend, frame dimensions and known pixel. Production timeouts stay in effect. A fallback or a failure on either attempt fails the command, even if the other succeeds. Foreground or cursor changes stop both attempts.
+
+```text
+DESKTOP_CHECKS_OK mode=covered-capture passed=2 elapsed_ms=...
 ```
 
 ## Exercise the recorder hooks
 
-The recorder check is a separate, explicit live mode. Run it on an idle desktop. **This mode moves the physical mouse and performs one real drag.** It uses the same two temporary test windows, registers Shift+F17, Shift+F18 and Shift+F19 for the test and installs Studio's real recording hooks only during the test sessions. It uses an in-memory settings object without loading or changing your Studio profile.
+The recorder check is a separate, explicit live mode. Run it on an idle desktop. **This mode moves the physical mouse and performs three real drags.** It uses the same two temporary test windows, registers Shift+F17, Shift+F18 and Shift+F19 for the test and installs Studio's real recording hooks only during the test sessions. It uses an in-memory settings object without loading or changing your Studio profile.
 
 ```powershell
 & $checks --live --recorder
 ```
 
-The seven checks verify the following behaviors.
+The nine checks verify the following behaviors.
 
 1. Overlapping key transitions produce three timed holds in the order `W`, `W+D`, `W`. Their combined duration tracks the actual physical input interval.
 2. Three custom shortcuts reach the test hotkey receiver without adding modifiers or shortcut actions to the workflow. Changing settings mid-session leaves the active recording configuration unchanged.
@@ -72,12 +88,16 @@ The seven checks verify the following behaviors.
 4. Stopping while a key is held finalizes that hold. Starting a second session on the other fixture keeps the two recordings separate.
 5. The step limit, Cancel and Dispose all release the recorder's hook handles.
 6. One approach and one drag are recorded in reference coordinates at twice the live client size. The fixture is positioned under the original pointer so that restoration also stays inside its client. The return movement only runs when the fixture still owns focus and the pointer is still at the expected endpoint.
-7. Closing the selected fixture stops recording and preserves completed steps. No input is sent after this deliberate window closure.
+7. A second drag holds Up throughout and adds Right for only part of the drag. The recorder retains both key transitions.
+8. A third drag uses three exact turns with 540 ms stationary intervals. The production foreground runner draws inside the owned client. Studio's recorder uses its 250 ms WPF timer, doubles reference coordinates and preserves the key state across three rows. Only the verified drag is converted back to the live client and replayed through background messages. The receiver checks the original and replayed turns, key timing and releases. The pointer returns to the starting desktop location before the posted replay.
+9. Closing the selected fixture stops recording and preserves completed steps. No input is sent after this deliberate window closure.
+
+The timed fixture uses `(96,110) → (96,236) → (315,236) → (315,82) → (406,82)`. The receiver must observe each exact corner with the left button held. It reports arrival, dwell and key times relative to button-down. The 2,460 ms route allows 325 ms total timing variation and 230 ms at a corner. The original live stroke must dwell for at least 325 ms per turn. The sampled recording and posted replay must preserve at least 115 ms at each turn, accounting for the 250 ms recording timer. A timestamp alone cannot substitute for the expected coordinates or button state.
 
 The verifier also checks that recorded steps can be serialized, parsed and serialized again without changing the script. Escape, Ctrl+Shift+F7 and Ctrl+C are available during the run. Passing `--recorder` alone is rejected.
 
 ```text
-DESKTOP_CHECKS_OK mode=recorder passed=7 elapsed_ms=...
+DESKTOP_CHECKS_OK mode=recorder passed=9 elapsed_ms=...
 ```
 
 | Exit code | Meaning |

@@ -70,6 +70,7 @@ public partial class ActionEditorWindow : Window
             if (_gesture.SupportsChanges) DragChangesPanel.Visibility = Visibility.Visible;
         }
         DataContext = Action;
+        if (action is Models.DragAction drag) InitializeDragPreview(drag);
     }
 
     private void AddDragChange_Click(object sender, RoutedEventArgs e)
@@ -160,6 +161,7 @@ public partial class ActionEditorWindow : Window
             first.SelectAll();
             return ShowError($"{AutomationProperties.GetName(first)}. {first.ToolTip}");
         }
+        if (Action is Models.DragAction drag && !CommitDragPath(drag)) return false;
         CommitRgbChannels();
         foreach (var combo in FindVisualChildren<ComboBox>(EditorBody))
             combo.GetBindingExpression(ComboBox.TextProperty)?.UpdateSource();
@@ -239,7 +241,11 @@ public partial class ActionEditorWindow : Window
             {
                 if (mode == FramePickerMode.Region) RefreshEdits("RegionX", "RegionY", "RegionWidth", "RegionHeight");
                 if (mode == FramePickerMode.Point) RefreshEdits("ClientX", "ClientY");
-                if (mode == FramePickerMode.Drag) RefreshEdits("StartX", "StartY", "EndX", "EndY");
+                if (mode == FramePickerMode.Drag)
+                {
+                    RefreshEdits("StartX", "StartY", "EndX", "EndY");
+                    RefreshDragPreview();
+                }
                 if (mode == FramePickerMode.Color) RefreshEdits("ColorHex", "Red", "Green", "Blue");
             }
         }

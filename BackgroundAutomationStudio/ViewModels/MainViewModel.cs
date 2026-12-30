@@ -384,16 +384,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void StopRecording()
     {
         var recorded = _recorder.Stop();
+        var notice = _recorder.StopReason ?? _recorder.RecordingNotice;
         _recordTimer.Stop();
         IsRecording = false;
         if (recorded.Count == 0)
         {
-            StatusText = L("Nothing captured. The previous workflow is unchanged.", "Chưa ghi được thao tác nào. Đã giữ nguyên quy trình cũ.");
+            StatusText = notice ?? L("Nothing captured. The previous workflow is unchanged.", "Chưa ghi được thao tác nào. Đã giữ nguyên quy trình cũ.");
             return;
         }
         ReplaceActions(_recordChoice == RecordChoice.Replace ? recorded : Actions.Concat(recorded));
         MarkModified();
-        StatusText = L($"Recording stopped - {recorded.Count} actions captured", $"Đã dừng ghi - nhận {recorded.Count} thao tác");
+        var summary = L($"Recording stopped - {recorded.Count} actions captured", $"Đã dừng ghi - nhận {recorded.Count} thao tác");
+        StatusText = notice == null ? summary : $"{summary}. {notice}";
     }
 
     private void CancelRecording() { _recorder.Cancel(); _recordTimer.Stop(); IsRecording = false; RecordingTime = "00:00:00"; StatusText = LocalizationService.Language == "vi" ? "Đã hủy ghi - quy trình trước đó được giữ nguyên" : "Recording cancelled - previous workflow preserved"; }

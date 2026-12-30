@@ -4,13 +4,14 @@ using BackgroundAutomationStudio.Services;
 namespace Studio.DesktopChecks;
 
 /// <summary>Only messages received by our own two window procedures are observed.</summary>
-internal readonly record struct Receipt(bool Cover, int Message, int Code, long Flags)
+internal readonly record struct Receipt(bool Cover, int Message, int Code, long Flags, long At = 0)
 {
     public bool KeyDown => Message is NativeMethods.WmKeyDown or NativeMethods.WmSysKeyDown;
     public bool KeyUp => Message is NativeMethods.WmKeyUp or NativeMethods.WmSysKeyUp;
     public bool Arrow => (KeyDown || KeyUp) && Code is 0x26 or 0x27;
     public bool IsCharacter => Message == NativeMethods.WmChar;
     public bool Button => Message is NativeMethods.WmLButtonDown or NativeMethods.WmLButtonUp;
+    public bool DragMove => Message == NativeMethods.WmMouseMove;
     public int Scan => (int)((Flags >> 16) & 255);
     public bool Extended => (Flags & (1L << 24)) != 0;
     public bool Previous => (Flags & (1L << 30)) != 0;
@@ -113,6 +114,7 @@ internal static class Evidence
         VerifyClicks(clicks, (289, 112));
         Reject(() => VerifyClicks(clicks, (112, 289)));
         Reject(() => VerifyClicks([clicks[0] with { Cover = true }, clicks[1]], (289, 112)));
-        Console.WriteLine("PASS verifier   chord order, scan bits, Unicode, destination and click coordinates");
+        CurveEvidence.SelfTest(Reject);
+        Console.WriteLine("PASS verifier   chord order, scan bits, Unicode, destination, click coordinates and timed drag evidence");
     }
 }

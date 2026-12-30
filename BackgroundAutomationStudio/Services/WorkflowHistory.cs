@@ -190,6 +190,7 @@ public sealed class WorkflowHistory
             KeyPressAction key => 2L * key.KeyName.Length,
             KeyHoldAction hold => 2L * hold.KeyName.Length,
             GamePointerAction pointer => 2L * (pointer.HeldKeys?.Length ?? 0) +
+                (pointer is DragAction { Waypoints: { } points } ? 40L * points.Count : 0L) +
                 (pointer is DragAction { KeyChanges: { } changes } ? changes.Sum(c => 40L + 2L * (c.Keys?.Length ?? 0)) : 0L),
             ColorScanAction color => 2L * color.ColorHex.Length,
             _ => 0L
@@ -207,7 +208,8 @@ public sealed class WorkflowHistory
             (ScrollAction a, ScrollAction b) => a.ClientX == b.ClientX && a.ClientY == b.ClientY && a.Delta == b.Delta,
             (PointerAction a, PointerAction b) => a.ClientX == b.ClientX && a.ClientY == b.ClientY,
             (DragAction a, DragAction b) => a.StartX == b.StartX && a.StartY == b.StartY && a.EndX == b.EndX &&
-                a.EndY == b.EndY && a.Milliseconds == b.Milliseconds && (a.KeyChanges ?? []).SequenceEqual(b.KeyChanges ?? []),
+                a.EndY == b.EndY && a.Milliseconds == b.Milliseconds && (a.KeyChanges ?? []).SequenceEqual(b.KeyChanges ?? []) &&
+                (a.Waypoints ?? []).SequenceEqual(b.Waypoints ?? []),
             (WaitAction a, WaitAction b) => a.Milliseconds == b.Milliseconds,
             (KeyPressAction a, KeyPressAction b) => a.KeyName == b.KeyName,
             (KeyHoldAction a, KeyHoldAction b) => a.KeyName == b.KeyName && a.Milliseconds == b.Milliseconds && a.ContinueKeys == b.ContinueKeys,

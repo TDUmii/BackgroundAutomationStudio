@@ -36,7 +36,7 @@ public static class GameInputDispatcher
         var sequence = new InputSequence(isReady, waitUntilReady, pause);
         var pressDuration = NormalizePressDuration(pressDurationMilliseconds);
         token.ThrowIfCancellationRequested();
-        if (action is GamePointerAction pointer && (pointer.HasKeyGesture || pointer.ContinueKeys))
+        if (action is GamePointerAction pointer && (pointer.HasGameGesture || pointer.ContinueKeys))
         {
             PointerKeyRules.Validate(pointer, token);
             var parts = GameHoldSequence.Read([pointer], 0, token)!;
@@ -76,7 +76,7 @@ public static class GameInputDispatcher
                 // For a double-click the first half already positioned the pointer. Never
                 // drag it back over the game or wait for a new foreground after that click.
                 if (sequence.Started) return;
-                MoveToClientPoint(target, x, y, isReady, cancellation);
+                MoveToClientPoint(target, x, y, () => RequireReady(isReady, cancellation));
                 await Task.Delay(GetPointerSettleDuration(duration), cancellation);
                 cancellation.ThrowIfCancellationRequested();
                 // Recheck the visual match after settling, including size and pause epoch.
@@ -156,10 +156,14 @@ public static class GameInputDispatcher
             case DragAction drag:
                 var x = drag.StartX;
                 var y = drag.StartY;
+                var client = default(ForegroundClient);
+                Action? requireDragReady = null;
                 await HeldGameInput.PlayAsync(drag.Milliseconds, false, isReady,
                     ct => PreparePointerAsync(x, y, pressDuration, ct),
                     held =>
                     {
+                        client = ForegroundClient.Read(target);
+                        requireDragReady = held.RequireReady;
                         GamePointer.VerifyCursor(target, x, y);
                         if (!isReady()) return false;
                         held.Press(() => SendMouseFlags(NativeMethods.MouseeventfLeftdown),
@@ -169,7 +173,7 @@ public static class GameInputDispatcher
                     {
                         x = (int)Math.Round(drag.StartX + (drag.EndX - drag.StartX) * progress);
                         y = (int)Math.Round(drag.StartY + (drag.EndY - drag.StartY) * progress);
-                        MoveToClientPoint(target, x, y, isReady, token);
+                        MoveToClientPoint(target, x, y, requireDragReady!, client);
                     }, pause);
                 break;
             case ScrollAction scroll:
@@ -180,7 +184,7 @@ public static class GameInputDispatcher
                 break;
             case MovePointerAction move:
                 await WaitForFreeInputAsync(MouseButtons, token);
-                MoveToClientPoint(target, move.ClientX, move.ClientY, isReady, token);
+                MoveToClientPoint(target, move.ClientX, move.ClientY, () => RequireReady(isReady, token));
                 break;
             default:
                 throw new InvalidOperationException($"Unsupported foreground action: {action.ActionType}.");
@@ -204,27 +208,53 @@ public static class GameInputDispatcher
         }
         GamePointerGesture BindPointer(GamePointerAction row, HeldGameInput held)
         {
-            var size = ClientGeometry.ReadSize(target);
-            var action = reference == null ? row : (GamePointerAction)ClientGeometry.Adapt(row, reference, size.Width, size.Height);
+            var client = ForegroundClient.Read(target);
+            var action = reference == null ? row : (GamePointerAction)ClientGeometry.Adapt(row, reference, client.Width, client.Height);
             var (x, y) = GamePointerGesture.Start(action);
-            void Check(bool dragging)
+            void CheckButtons(bool dragging)
             {
-                if (size != ClientGeometry.ReadSize(target))
-                    throw new InvalidOperationException(L("The game resized during the gesture.", "Game đã đổi kích thước giữa thao tác."));
                 if (MouseButtons.Any(button => (!dragging || button != 1) && IsDown(button)) || GameHoldSequence.Busy([], held, IsDown))
                     throw new InvalidOperationException(L("Release physical mouse buttons and modifiers first.", "Hãy nhả nút chuột và phím bổ trợ đang giữ."));
             }
-            Check(false);
+            CheckButtons(false);
             GamePointer.ResolveVisiblePoint(target, x, y);
-            if (action is DragAction drag) GamePointer.ResolveVisiblePoint(target, drag.EndX, drag.EndY);
-            return new GamePointerGesture(action,
-                (px, py, dragging) => { Check(dragging); MoveToClientPoint(target, px, py, ready, token); },
-                (px, py) => { Check(false); GamePointer.VerifyCursor(target, px, py); },
+            if (action is DragAction drag)
+            {
+                GamePointer.ResolveVisiblePoint(target, drag.EndX, drag.EndY);
+                if (drag.Waypoints != null)
+                    foreach (var point in drag.Waypoints)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        held.RequireReady();
+                        GamePointer.ResolveVisiblePoint(target, point.ClientX, point.ClientY);
+                    }
+            }
+            void Move(int px, int py, bool dragging)
+            {
+                CheckButtons(dragging);
+                MoveToClientPoint(target, px, py, held.RequireReady, client);
+                (x, y) = (px, py);
+            }
+            void CheckDragWindow()
+            {
+                CheckButtons(true);
+                client.EnsureSame(ForegroundClient.Read(target));
+                // Focus can stay with the game when a non-activating window covers
+                // the current point, including during a stationary part of a drag.
+                GamePointer.ResolveVisiblePoint(target, x, y);
+            }
+            return new GamePointerGesture(action, Move,
+                (px, py) =>
+                {
+                    CheckButtons(false);
+                    client.EnsureSame(ForegroundClient.Read(target));
+                    GamePointer.VerifyCursor(target, px, py);
+                },
                 (right, _) => SendMouseFlags(right ? NativeMethods.MouseeventfRightdown : NativeMethods.MouseeventfLeftdown),
                 right => SendMouseFlags(right ? NativeMethods.MouseeventfRightup : NativeMethods.MouseeventfLeftup),
                 delta => SendChecked(new INPUT { Type = NativeMethods.InputMouse, Data = new INPUTUNION
                     { Mouse = new MOUSEINPUT { MouseData = unchecked((uint)delta), Flags = NativeMethods.MouseeventfWheel } } }),
-                pressDuration, (int)NativeMethods.GetDoubleClickTime(), GetPointerSettleDuration(pressDuration));
+                pressDuration, (int)NativeMethods.GetDoubleClickTime(), GetPointerSettleDuration(pressDuration), CheckDragWindow);
         }
         return GameHoldSequence.PlayAsync(segments, pause, ready, waitUntilReady, reportNext, Bind, token, IsDown,
             bindPointer: BindPointer);
@@ -316,14 +346,38 @@ public static class GameInputDispatcher
         throw error;
     }
 
-    private static void RequireReady(Func<bool> isReady, CancellationToken token)
+    internal static void RequireReady(Func<bool> isReady, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!isReady())
+        var ready = isReady();
+        token.ThrowIfCancellationRequested();
+        if (!ready)
             throw new InvalidOperationException(L("The target changed before input could be sent.", "Cửa sổ đích đã thay đổi trước khi gửi thao tác."));
     }
 
-    private static void MoveToClientPoint(IntPtr target, int clientX, int clientY, Func<bool> isReady, CancellationToken token)
+    // Do not follow a foreground window to a new position with the physical button down.
+    // Background messages use client-relative coordinates and do not move the real cursor.
+    internal readonly record struct ForegroundClient(int Left, int Top, int Width, int Height)
+    {
+        internal static ForegroundClient Read(IntPtr target)
+        {
+            var (width, height) = ClientGeometry.ReadSize(target);
+            var origin = new POINT(0, 0);
+            if (!NativeMethods.ClientToScreen(target, ref origin))
+                throw new InvalidOperationException(L("Cannot locate the game window.", "Không xác định được vị trí cửa sổ game."));
+            return new ForegroundClient(origin.X, origin.Y, width, height);
+        }
+
+        internal void EnsureSame(ForegroundClient current)
+        {
+            if (this != current)
+                throw new InvalidOperationException(L("The game moved or resized during the gesture.",
+                    "Cửa sổ game đã di chuyển hoặc đổi kích thước giữa thao tác."));
+        }
+    }
+
+    private static void MoveToClientPoint(IntPtr target, int clientX, int clientY, Action requireReady,
+        ForegroundClient? expected = null)
     {
         var point = GamePointer.ResolveVisiblePoint(target, clientX, clientY);
         var left = NativeMethods.GetSystemMetrics(NativeMethods.SmXVirtualScreen);
@@ -332,7 +386,8 @@ public static class GameInputDispatcher
         var height = NativeMethods.GetSystemMetrics(NativeMethods.SmCyVirtualScreen);
         var absoluteX = GamePointer.AbsoluteCoordinate(point.X, left, width);
         var absoluteY = GamePointer.AbsoluteCoordinate(point.Y, top, height);
-        RequireReady(isReady, token);
+        if (expected is { } client) client.EnsureSame(ForegroundClient.Read(target));
+        requireReady();
         SendChecked(new INPUT
         {
             Type = NativeMethods.InputMouse,

@@ -99,6 +99,8 @@ internal static class Program
                 {
                     StartX = 84, StartY = 120, EndX = 620, EndY = 380, Milliseconds = 850,
                     HeldKeys = "W", ContinueKeys = true, KeyChanges = [new(240, "W+D"), new(610, "W")],
+                    Waypoints = [new(80, 135, 156), new(172, 179, 264), new(240, 250, 298),
+                        new(380, 321, 194), new(520, 398, 138), new(610, 460, 164), new(750, 558, 335)],
                     Note = language == "vi" ? "Đổi hướng trong lúc kéo" : "Change direction while dragging"
                 };
                 Render(new ActionEditorWindow(drag, null, actionPicker, windows), root, $"{language}-drag", 570, 850, log);

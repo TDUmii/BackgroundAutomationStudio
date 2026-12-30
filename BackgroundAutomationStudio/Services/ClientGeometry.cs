@@ -61,6 +61,9 @@ public static class ClientGeometry
                 drag.StartY = ScalePixel(drag.StartY, fromHeight, height);
                 drag.EndX = ScalePixel(drag.EndX, fromWidth, width);
                 drag.EndY = ScalePixel(drag.EndY, fromHeight, height);
+                if (drag.Waypoints is { } points)
+                    drag.Waypoints = points.Select(point => new DragWaypoint(point.AtMilliseconds,
+                        ScalePixel(point.ClientX, fromWidth, width), ScalePixel(point.ClientY, fromHeight, height))).ToArray();
                 break;
             case ImageScanAction image:
                 image.TemplateScaleX = width / (double)fromWidth;

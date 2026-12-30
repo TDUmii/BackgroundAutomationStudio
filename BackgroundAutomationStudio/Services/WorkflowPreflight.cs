@@ -39,6 +39,12 @@ internal static class WorkflowPreflight
                 {
                     CheckPoint(drag.StartX, drag.StartY);
                     CheckPoint(drag.EndX, drag.EndY);
+                    if (drag.Waypoints != null)
+                        foreach (var point in drag.Waypoints)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            CheckPoint(point.ClientX, point.ClientY);
+                        }
                 }
                 CheckFeasibility(source, Bounds());
                 if (target?.ScaleToClient == true && liveSize.HasValue)

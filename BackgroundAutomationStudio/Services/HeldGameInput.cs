@@ -129,10 +129,20 @@ internal sealed class HeldGameInput : IDisposable
     internal bool Started { get; private set; }
     internal bool Paused => _pause != null && (!_pause.IsSet || _pause.Epoch != PauseEpoch);
 
-    internal void RequireReady()
+    private bool IsReady()
     {
         _token.ThrowIfCancellationRequested();
-        if (Paused || _ready?.Invoke() == false) throw new GameInputInterruptedException(Paused);
+        if (Paused) return false;
+        // Resolving the current window may run callbacks. A stop or pause can
+        // unwind the chord here, even when the target itself remains ready.
+        var ready = _ready?.Invoke() != false;
+        _token.ThrowIfCancellationRequested();
+        return ready && !Paused;
+    }
+
+    internal void RequireReady()
+    {
+        if (!IsReady()) throw new GameInputInterruptedException(Paused);
     }
 
     internal void Send(Action send)
@@ -174,8 +184,7 @@ internal sealed class HeldGameInput : IDisposable
     {
         lock (_releases)
         {
-            _token.ThrowIfCancellationRequested();
-            if (Paused || _ready?.Invoke() == false) throw new GameInputInterruptedException(Paused);
+            RequireReady();
             _dispatching = true;
             try
             {
@@ -199,7 +208,7 @@ internal sealed class HeldGameInput : IDisposable
         lock (_releases)
         {
             _token.ThrowIfCancellationRequested();
-            if (_releases.Count == 0 || Paused || _ready?.Invoke() == false) return false;
+            if (_releases.Count == 0 || !IsReady()) return false;
             _dispatching = true;
             try { move(progress); }
             finally
@@ -207,8 +216,7 @@ internal sealed class HeldGameInput : IDisposable
                 _dispatching = false;
                 if (_token.IsCancellationRequested || Paused) Release();
             }
-            _token.ThrowIfCancellationRequested();
-            return !Paused && _ready?.Invoke() != false;
+            return IsReady();
         }
     }
 
@@ -229,8 +237,7 @@ internal sealed class HeldGameInput : IDisposable
             for (var i = _releases.Count - 1; i >= 0; i--)
             {
                 if (_releases[i].Key == PointerButton || next.AsSpan().Contains(_releases[i].Key)) continue;
-                _token.ThrowIfCancellationRequested();
-                if (Paused || _ready?.Invoke() == false) throw new GameInputInterruptedException(Paused);
+                RequireReady();
                 _dispatching = true;
                 try { ReleaseAt(i); }
                 finally
@@ -270,11 +277,16 @@ internal sealed class HeldGameInput : IDisposable
         {
             if (_dispatching || _releases.Count == 0) return;
             _releasedAt = Stopwatch.GetTimestamp();
-            // During a drag the user may add another modifier after pressing the button.
-            // Finish the drag with its current modifiers before releasing any of the keys.
-            var button = _releases.FindLastIndex(entry => entry.Key == PointerButton);
-            if (button >= 0) ReleaseAt(button);
-            while (_releases.Count > 0) ReleaseAt(_releases.Count - 1);
+            // A synchronous Stop inside the first mouse-up must not release the
+            // modifiers before a rejected mouse-up has been retried.
+            _dispatching = true;
+            try
+            {
+                var button = _releases.FindLastIndex(entry => entry.Key == PointerButton);
+                if (button >= 0) ReleaseAt(button);
+                while (_releases.Count > 0) ReleaseAt(_releases.Count - 1);
+            }
+            finally { _dispatching = false; }
         }
     }
 

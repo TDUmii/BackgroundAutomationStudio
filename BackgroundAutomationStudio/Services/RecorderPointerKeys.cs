@@ -10,6 +10,7 @@ internal sealed class RecorderPointerKeys
 {
     private readonly List<(AutomationAction Row, long Start, long End)> _intervals = [];
     internal int Count => _intervals.Count;
+    internal void Clear() => _intervals.Clear();
 
     internal void Buffer(AutomationAction row, long start, long end) => _intervals.Add((row, start, end));
 

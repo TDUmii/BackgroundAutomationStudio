@@ -22,6 +22,7 @@ internal sealed partial class LiveChecks
         await CheckAsync("record-limit-cancel", RecordLimitAsync);
         await CheckAsync("record-drag", () => RecordDragAsync(false));
         await CheckAsync("record-modified-drag", () => RecordDragAsync(true));
+        await CheckAsync("record-curved-drag", RecordCurveAsync);
 
         // The final assertion deliberately closes one of the two fixtures. Disarm the
         // two-window watchdog only after all synthetic input is complete and released.
@@ -90,7 +91,7 @@ internal sealed partial class LiveChecks
     {
         var steps = recorder.Stop();
         Require(!recorder.IsRecording && !recorder.IsTargetFocused && recorder.Elapsed == TimeSpan.Zero, "Recorder did not return to idle.");
-        Require((recorder.StopReason != null) == interrupted, "Unexpected recording termination reason.");
+        Require((recorder.StopReason != null) == interrupted, $"Unexpected recording termination reason. {recorder.StopReason}");
         VerifyHookState(recorder, installed: false);
         Require(recorder.Stop().Count == 0, "A recording was returned more than once.");
         var parser = new ScriptParser();

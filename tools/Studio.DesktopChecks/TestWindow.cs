@@ -26,6 +26,9 @@ internal sealed class TestWindow : IDisposable
 
     public IntPtr Handle { get; }
     public int Activations { get; private set; }
+    // Enabled only around a fixed curve. No tracking of ordinary cursor movement,
+    // return-to-origin samples or anything outside these owned window procedures.
+    public bool TraceDragMoves { get; set; }
     public bool Foreground => NativeMethods.GetForegroundWindow() == Handle;
     public bool Owned => Handle != IntPtr.Zero && NativeMethods.GetWindowThreadProcessId(Handle, out var pid) == _thread &&
         pid == Environment.ProcessId && GetProp(Handle, _class) == new IntPtr(1);
@@ -105,11 +108,12 @@ internal sealed class TestWindow : IDisposable
                 case NativeMethods.WmSysKeyDown:
                 case NativeMethods.WmSysKeyUp:
                 case NativeMethods.WmChar:
+                case NativeMethods.WmMouseMove when TraceDragMoves && (wParam.ToInt64() & NativeMethods.MkLButton) != 0:
                 case NativeMethods.WmLButtonDown:
                 case NativeMethods.WmLButtonUp:
                     if (message == NativeMethods.WmKeyDown && wParam.ToInt32() == 0x1B) _stop.Cancel();
                     if (_events.Count > 256) _stop.Cancel();
-                    else _events.Add(new Receipt(_cover, message, wParam.ToInt32(), lParam.ToInt64()));
+                    else _events.Add(new Receipt(_cover, message, wParam.ToInt32(), lParam.ToInt64(), Environment.TickCount64));
                     return IntPtr.Zero;
             }
             return DefWindowProc(hwnd, message, wParam, lParam);

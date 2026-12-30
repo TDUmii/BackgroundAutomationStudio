@@ -23,6 +23,7 @@ public partial class SettingsWindow : Window
         PauseHotkeyBox.Text = settings.PauseHotkey;
         GamePressDurationBox.Text = AppSettings.NormalizeGamePressDuration(settings.GamePressDurationMilliseconds).ToString();
         RecordPointerPathBox.IsChecked = settings.RecordPointerPath;
+        RecordDragPathBox.IsChecked = settings.RecordDragPath;
         if (settings.Language == "vi") VietnameseRadio.IsChecked = true; else EnglishRadio.IsChecked = true;
         switch (PlaybackModes.Normalize(settings.PlaybackMode))
         {
@@ -122,6 +123,7 @@ public partial class SettingsWindow : Window
             PauseHotkey = PauseHotkeyBox.Text,
             AlwaysOnTop = _original.AlwaysOnTop,
             RecordPointerPath = RecordPointerPathBox.IsChecked == true,
+            RecordDragPath = RecordDragPathBox.IsChecked == true,
             GamePressDurationMilliseconds = gamePressDuration,
             PlaybackMode = UiAutomationRadio.IsChecked == true ? PlaybackModes.UiAutomation
                 : Win32Radio.IsChecked == true ? PlaybackModes.Win32Messages

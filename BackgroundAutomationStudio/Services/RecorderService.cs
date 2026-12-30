@@ -35,9 +35,12 @@ public sealed class RecorderService : IDisposable
     public bool IsRecording { get; private set; }
     public bool IsTargetFocused => IsRecording && _timeline?.Focused == true;
     public string? StopReason { get; private set; }
+    public string? RecordingNotice { get; private set; }
     public bool WillRecordPointerPath => _timeline?.IncludeMoves ??
         (PlaybackModes.Normalize(_playbackModeProvider?.Invoke() ?? _settingsProvider().PlaybackMode) == PlaybackModes.GameForeground &&
          (_recordPointerPathProvider?.Invoke() ?? _settingsProvider().RecordPointerPath));
+    public bool WillRecordDragPath => _timeline?.RecordDragPath ??
+        (PlaybackModes.IsGame(_playbackModeProvider?.Invoke() ?? _settingsProvider().PlaybackMode) && _settingsProvider().RecordDragPath);
     public TimeSpan Elapsed => IsRecording && _timeline is { } timeline
         ? TimeSpan.FromMilliseconds(timeline.ActiveTime(_clock.ElapsedMilliseconds)) : TimeSpan.Zero;
     public event EventHandler<AutomationAction>? ActionRecorded;
@@ -62,7 +65,7 @@ public sealed class RecorderService : IDisposable
         if (maximumSteps <= 0) throw new InvalidOperationException(L(
             "The project has no space for more steps. Remove steps or record in a new project.",
             "Dự án đã đầy. Hãy bớt bước hoặc ghi trong dự án mới."));
-        StopReason = null;
+        StopReason = RecordingNotice = null;
         _targetHwnd = NativeMethods.GetAncestor(targetHwnd, NativeMethods.GaRoot);
         _targetThread = NativeMethods.GetWindowThreadProcessId(_targetHwnd, out _targetPid);
         if (_targetHwnd == IntPtr.Zero || _targetThread == 0 || _targetPid == 0 || !NativeMethods.IsWindowVisible(_targetHwnd))
@@ -103,7 +106,14 @@ public sealed class RecorderService : IDisposable
     {
         try
         {
-            if (UpdateFocus()) _timeline!.Tick(_clock.ElapsedMilliseconds);
+            if (UpdateFocus() && _timeline is { } timeline)
+            {
+                // Windows sends no movement messages while stationary. Sample only the
+                // selected client, on the existing recording timer, during an opted-in drag.
+                if (timeline.TrackingPath && NativeMethods.GetCursorPos(out var cursor))
+                    RecordMouse(timeline, NativeMethods.WmMouseMove, cursor, 0);
+                timeline.Tick(_clock.ElapsedMilliseconds);
+            }
             CheckCapacity();
         }
         catch (Exception) { StopOnError(); }
@@ -161,18 +171,23 @@ public sealed class RecorderService : IDisposable
                 if (interested && UpdateFocus())
                 {
                     var data = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-                    var client = data.Point;
-                    var valid = _windowManager.IsPointInsideTarget(_targetHwnd, data.Point)
-                        && NativeMethods.ScreenToClient(_targetHwnd, ref client);
-                    if (!NativeMethods.GetClientRect(_targetHwnd, out var rect)) valid = false;
                     var delta = unchecked((short)(data.MouseData >> 16));
-                    timeline.Mouse(message, valid ? client : null, rect.Width, rect.Height, delta, _clock.ElapsedMilliseconds);
+                    RecordMouse(timeline, message, data.Point, delta);
                     CheckCapacity();
                 }
             }
             catch (Exception) { StopOnError(); }
         }
         return NativeMethods.CallNextHookEx(_mouseHook, code, wParam, lParam);
+    }
+
+    private void RecordMouse(RecorderTimeline timeline, int message, POINT screen, int delta)
+    {
+        var client = screen;
+        var valid = _windowManager.IsPointInsideTarget(_targetHwnd, screen)
+            && NativeMethods.ScreenToClient(_targetHwnd, ref client);
+        if (!NativeMethods.GetClientRect(_targetHwnd, out var rect)) valid = false;
+        timeline.Mouse(message, valid ? client : null, rect.Width, rect.Height, delta, _clock.ElapsedMilliseconds);
     }
 
     private IntPtr KeyboardCallback(int code, IntPtr wParam, IntPtr lParam)
@@ -235,7 +250,7 @@ public sealed class RecorderService : IDisposable
 
     private void CheckCapacity()
     {
-        if (IsRecording && _timeline?.Full == true) EndRecording(LimitMessage(), false);
+        if (IsRecording && _timeline?.Full == true) EndRecording(_timeline.LimitReason ?? LimitMessage(), false);
     }
 
     private static string LimitMessage() => L("The recording reached the project step limit. Save it before recording more.",
@@ -261,7 +276,10 @@ public sealed class RecorderService : IDisposable
         RemoveHooks();
         if (lostTarget) _timeline?.Focus(false, _clock.ElapsedMilliseconds);
         _timeline?.Finish(_clock.ElapsedMilliseconds);
-        if (_timeline?.Full == true) StopReason ??= LimitMessage();
+        if (_timeline?.Full == true) StopReason ??= _timeline.LimitReason ?? LimitMessage();
+        // Coalesced samples and a discarded, unfinished stroke are informational. A
+        // complete recording remains usable and must not be reported as interrupted.
+        RecordingNotice = StopReason == null ? _timeline?.PathNotice : null;
     }
 
     public void Cancel()
@@ -270,7 +288,7 @@ public sealed class RecorderService : IDisposable
         _clock.Reset();
         RemoveHooks();
         _timeline = null;
-        StopReason = null;
+        StopReason = RecordingNotice = null;
     }
 
     private void StopOnError()

@@ -18,7 +18,7 @@ internal sealed partial class LiveChecks(CancellationTokenSource stop)
     private int _targetActivations;
     public int Passed { get; private set; }
 
-    public async Task RunAsync(IntPtr? recorderSink = null)
+    public async Task RunAsync(IntPtr? recorderSink = null, bool captureOnly = false)
     {
         using var target = _target = new TestWindow(false, _events, stop);
         using var cover = _cover = new TestWindow(true, _events, stop);
@@ -30,6 +30,12 @@ internal sealed partial class LiveChecks(CancellationTokenSource stop)
         try
         {
             await Task.Delay(250, Token);
+            if (captureOnly)
+            {
+                _windows.RequireStableCover();
+                await CoveredCapturePairAsync();
+                return;
+            }
             Require(Released && !new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C, 0x01, 0x02 }.Any(Down),
                 "Release arrow and modifier keys and mouse buttons before starting.");
             if (recorderSink is { } sink)
@@ -56,6 +62,7 @@ internal sealed partial class LiveChecks(CancellationTokenSource stop)
             await CheckAsync("background-input", BackgroundAsync);
             await CheckAsync("background-continuity", () => LinkedHoldsAsync(PlaybackModes.GameBackground));
             await CheckAsync("background-modified-drag", BackgroundGestureAsync);
+            await CheckAsync("background-curved-drag", BackgroundCurveAsync);
             await CheckAsync("pause-background-click", () => PausePointerAsync(drag: false));
             await CheckAsync("pause-background-drag", () => PausePointerAsync(drag: true));
             await CheckAsync("background-bounds", () => BoundsAsync(PlaybackModes.GameBackground));

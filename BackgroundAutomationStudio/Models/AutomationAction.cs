@@ -60,6 +60,7 @@ public abstract class GamePointerAction : AutomationAction
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ContinueKeys { get => _continueKeys; set => SetProperty(ref _continueKeys, value); }
     [JsonIgnore] public bool HasKeyGesture => HeldKeys != null || this is DragAction { KeyChanges.Count: > 0 };
+    internal bool HasGameGesture => HasKeyGesture || this is DragAction { HasWaypoints: true };
     protected override void CopyCommonTo(AutomationAction target)
     {
         base.CopyCommonTo(target);
@@ -132,6 +133,9 @@ public sealed class KeyHoldAction : AutomationAction
 /// <summary>Complete key set at an offset from left-button down. Null releases all held keys.</summary>
 public sealed record DragKeyChange(int AtMilliseconds, string? Keys);
 
+/// <summary>One interior client-pixel sample. Its time is measured from left-button down.</summary>
+public sealed record DragWaypoint(int AtMilliseconds, int ClientX, int ClientY);
+
 public sealed class DragAction : GamePointerAction
 {
     private int _startX;
@@ -140,6 +144,19 @@ public sealed class DragAction : GamePointerAction
     private int _endY = 100;
     private int _milliseconds = 500;
     private IReadOnlyList<DragKeyChange>? _keyChanges;
+    private IReadOnlyList<DragWaypoint>? _waypoints;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DragWaypoint>? Waypoints
+    {
+        get => _waypoints;
+        set
+        {
+            if (!SetProperty(ref _waypoints, value is { Count: > 0 } ? Array.AsReadOnly(value.ToArray()) : null)) return;
+            OnPropertyChanged(nameof(HasWaypoints));
+            OnPropertyChanged(nameof(Summary));
+        }
+    }
+    [JsonIgnore] public bool HasWaypoints => Waypoints is { Count: > 0 };
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<DragKeyChange>? KeyChanges
     {
@@ -157,7 +174,7 @@ public sealed class DragAction : GamePointerAction
     public int Milliseconds { get => _milliseconds; set { if (SetProperty(ref _milliseconds, Math.Max(1, value))) OnPropertyChanged(nameof(Summary)); } }
     public override string ActionType => "Drag";
     public override string Summary => $"{StartX},{StartY} → {EndX},{EndY}  {Milliseconds:N0} ms";
-    public override AutomationAction Clone() { var a = new DragAction { StartX = StartX, StartY = StartY, EndX = EndX, EndY = EndY, Milliseconds = Milliseconds, KeyChanges = KeyChanges }; CopyCommonTo(a); return a; }
+    public override AutomationAction Clone() { var a = new DragAction { StartX = StartX, StartY = StartY, EndX = EndX, EndY = EndY, Milliseconds = Milliseconds, KeyChanges = KeyChanges, Waypoints = Waypoints }; CopyCommonTo(a); return a; }
 }
 
 public sealed class ScrollAction : PointerAction

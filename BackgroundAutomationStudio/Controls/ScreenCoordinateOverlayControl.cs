@@ -104,7 +104,17 @@ public sealed class ScreenCoordinateOverlayControl : FrameworkElement
                     break;
                 case WorkflowDragAction drag:
                     var start = Map(bounds, drag.StartX, drag.StartY); var end = Map(bounds, drag.EndX, drag.EndY);
-                    drawing.DrawLine(new Pen(fill, 2.5), start, end);
+                    var route = new StreamGeometry();
+                    using (var context = route.Open())
+                    {
+                        context.BeginFigure(start, isFilled: false, isClosed: false);
+                        if (drag.Waypoints is { } points)
+                            foreach (var point in points)
+                                context.LineTo(Map(bounds, point.ClientX, point.ClientY), true, true);
+                        context.LineTo(end, true, true);
+                    }
+                    route.Freeze();
+                    drawing.DrawGeometry(null, new Pen(fill, 2.5) { LineJoin = PenLineJoin.Round }, route);
                     DrawMarker(drawing, start, index, fill, outline); DrawMarker(drawing, end, index++, fill, outline);
                     break;
             }

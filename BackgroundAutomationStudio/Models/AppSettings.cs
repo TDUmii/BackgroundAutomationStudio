@@ -13,6 +13,8 @@ public sealed class AppSettings
     public string PlaybackMode { get; set; } = PlaybackModes.Automatic;
     public int GamePressDurationMilliseconds { get; set; } = DefaultGamePressDurationMilliseconds;
     public bool RecordPointerPath { get; set; }
+    /// <summary>Opt in to timed drag paths in either game mode, independently of hover recording.</summary>
+    public bool RecordDragPath { get; set; }
     public bool AlwaysOnTop { get; set; }
 
     public static int NormalizeGamePressDuration(int value) =>

@@ -11,6 +11,24 @@ internal static class ProjectIntegrity
     internal const int MaximumActions = 200_000;
     private const int MaximumFunctions = 10_000;
 
+    // Include nested JSON arrays and their objects in the same budget as the reader.
+    internal static int EmbeddedStepCount(AutomationAction step) => step is not DragAction drag ? 0 :
+        (drag.KeyChanges is { } keys ? keys.Count + 1 : 0) +
+        (drag.Waypoints is { } points ? points.Count + 1 : 0);
+
+    internal static int RemainingStepCapacity(AutomationProject project, bool append = true)
+    {
+        var remaining = MaximumActions;
+        var retained = project.Functions.SelectMany(function => function.Actions);
+        if (append) retained = retained.Concat(project.Actions);
+        foreach (var step in retained)
+        {
+            remaining -= 1 + EmbeddedStepCount(step);
+            if (remaining <= 0) return 0;
+        }
+        return remaining;
+    }
+
     public static AutomationProject Read(byte[] bytes, CancellationToken token)
     {
         ReadOnlySpan<byte> json = bytes;
@@ -130,12 +148,11 @@ internal static class ProjectIntegrity
                     try { PointerKeyRules.Validate(pointer, token); }
                     catch (InvalidOperationException error) { throw new InvalidDataException(error.Message, error); }
                     payload += pointer.HeldKeys?.Length ?? 0;
+                    var nested = EmbeddedStepCount(pointer);
+                    if (nested > MaximumActions - total) throw TooManySteps();
+                    total += nested;
                     if (pointer is DragAction { KeyChanges: { } changes })
-                    {
-                        if (changes.Count >= MaximumActions - total) throw TooManySteps();
-                        total += changes.Count + 1; // Also account for the containing JSON array.
                         foreach (var change in changes) payload += change.Keys?.Length ?? 0;
-                    }
                 }
                 payload += action switch
                 {

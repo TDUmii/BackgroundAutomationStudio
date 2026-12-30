@@ -379,6 +379,7 @@ public sealed class GameRecorderTests
         Assert.False(recorder.IsRecording);
         Assert.False(recorder.IsTargetFocused);
         Assert.Null(recorder.StopReason);
+        Assert.Null(recorder.RecordingNotice);
         Assert.Empty(recorder.Stop());
         Assert.Throws<InvalidOperationException>(() => recorder.Start(IntPtr.Zero, null, 0));
     }

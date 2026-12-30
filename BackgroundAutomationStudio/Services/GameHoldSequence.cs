@@ -63,7 +63,7 @@ internal static class GameHoldSequence
         }
 
         var first = steps[start];
-        if (!first.Enabled || first is not (KeyHoldAction or GamePointerAction { HasKeyGesture: true })) return null;
+        if (!first.Enabled || first is not (KeyHoldAction or GamePointerAction { HasGameGesture: true })) return null;
         // A standalone modified click/drag still needs one shared input owner, even if
         // there are no keyboard-only rows on either side.
         List<Segment>? segments = first is GamePointerAction ? new List<Segment> { Resolve(first, token) } : null;

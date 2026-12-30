@@ -6,7 +6,7 @@ namespace BackgroundAutomationStudio.Services;
 /// <summary>Bound to one checked client and one mouse recipient. All callbacks are synchronous.</summary>
 internal sealed record GamePointerGesture(GamePointerAction Action,
     Action<int, int, bool> Move, Action<int, int> Verify, Action<bool, bool> Down, Action<bool> Up, Action<int> Wheel,
-    int PressMilliseconds, int DoubleClickMilliseconds, int SettleMilliseconds = 0)
+    int PressMilliseconds, int DoubleClickMilliseconds, int SettleMilliseconds = 0, Action? CheckDragWindow = null)
 {
     internal delegate GamePointerGesture Bind(GamePointerAction row, HeldGameInput held);
 
@@ -64,36 +64,28 @@ internal sealed record GamePointerGesture(GamePointerAction Action,
     private async Task DragAsync(DragAction drag, HeldGameInput held, Action<ushort[]> updateKeys, CancellationToken token)
     {
         var started = Stopwatch.GetTimestamp();
-        var changes = drag.KeyChanges;
-        var index = 0;
-        var last = 0;
-        while (true)
+        var playback = new DragPlayback(drag);
+        void DragTo(int x, int y) => held.Send(() => Move(x, y, true));
+        void ChangeKeys(ushort[] keys)
+        {
+            // A single delayed tick can cross both a corner and a key change.
+            // The target may have moved or resized in response to the corner.
+            CheckDragWindow?.Invoke();
+            held.RequireReady();
+            updateKeys(keys);
+        }
+        while (!playback.Complete)
         {
             held.RequireReady();
+            // A stationary part of a stroke emits no movement, but it may outlast
+            // a resize. Keep validating the bound client throughout the dwell.
+            CheckDragWindow?.Invoke();
             var elapsed = (int)Math.Min(drag.Milliseconds, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-            // Apply every crossed edge in order even when Windows coalesces timer ticks.
-            while (changes != null && index < changes.Count && changes[index].AtMilliseconds <= elapsed)
-            {
-                var change = changes[index++];
-                MoveAt(change.AtMilliseconds);
-                held.RequireReady();
-                updateKeys(PointerKeyRules.Resolve(change.Keys));
-            }
-            MoveAt(elapsed);
-            if (elapsed == drag.Milliseconds) return;
-            var due = changes != null && index < changes.Count ? changes[index].AtMilliseconds : drag.Milliseconds;
-            await Task.Delay(Math.Clamp(due - elapsed, 1, 10), token).ConfigureAwait(false);
+            playback.Advance(elapsed, DragTo, ChangeKeys, held.RequireReady);
+            if (!playback.Complete)
+                await Task.Delay(Math.Clamp(playback.Due - elapsed, 1, 10), token).ConfigureAwait(false);
         }
-
-        void MoveAt(int at)
-        {
-            if (at <= last) return;
-            last = at;
-            var progress = (double)at / drag.Milliseconds;
-            var x = (int)Math.Round(drag.StartX + ((double)drag.EndX - drag.StartX) * progress);
-            var y = (int)Math.Round(drag.StartY + ((double)drag.EndY - drag.StartY) * progress);
-            held.Send(() => Move(x, y, true));
-        }
+        CheckDragWindow?.Invoke();
     }
 
     private static async Task DelayAsync(int milliseconds, HeldGameInput held, CancellationToken token)

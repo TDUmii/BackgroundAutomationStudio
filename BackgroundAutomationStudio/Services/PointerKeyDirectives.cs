@@ -8,15 +8,22 @@ internal sealed class PointerKeyDirectives(ScriptParseResult result, bool vi)
 {
     private const string WithKeys = "# WITH_KEYS";
     private const string DragKeys = "# DRAG_KEYS";
+    private const string DragPoint = "# DRAG_POINT";
     private string? _initial;
     private (int Line, int Column) _withAt;
     private readonly List<(DragKeyChange Change, int Line, int Column)> _changes = [];
+    private readonly List<(DragWaypoint Point, int Line, int Column)> _points = [];
 
     public bool Read(ReadOnlySpan<char> raw, int line, int indent)
     {
         static bool Matches(ReadOnlySpan<char> text, string marker) =>
             text.StartsWith(marker, StringComparison.OrdinalIgnoreCase) &&
             (text.Length == marker.Length || char.IsWhiteSpace(text[marker.Length]));
+        if (Matches(raw, DragPoint))
+        {
+            ReadWaypoint(raw, line, indent);
+            return true;
+        }
         var initial = Matches(raw, WithKeys);
         if (!initial && !Matches(raw, DragKeys)) return false;
         var column = indent + 1;
@@ -47,6 +54,41 @@ internal sealed class PointerKeyDirectives(ScriptParseResult result, bool vi)
         return true;
     }
 
+    private void ReadWaypoint(ReadOnlySpan<char> raw, int line, int indent)
+    {
+        if (_points.Count >= DragPath.MaximumWaypoints)
+        {
+            Error(line, indent + 1, ScriptIssue.DragPointLimit);
+            return;
+        }
+        var fields = raw[DragPoint.Length..];
+        Span<int> values = stackalloc int[3];
+        for (var i = 0; i < values.Length; i++)
+        {
+            fields = fields.TrimStart();
+            var column = indent + raw.Length - fields.Length + 1;
+            var end = fields.IndexOfAny(' ', '\t');
+            if (end < 0) end = fields.Length;
+            if (!int.TryParse(fields[..end], NumberStyles.None, CultureInfo.InvariantCulture, out values[i]))
+            {
+                Error(line, column, ScriptIssue.DragPointArguments);
+                return;
+            }
+            if (i == 0 && (values[0] <= 0 || _points.Count > 0 && values[0] <= _points[^1].Point.AtMilliseconds))
+            {
+                Error(line, column, ScriptIssue.DragPointTime);
+                return;
+            }
+            fields = fields[end..];
+        }
+        if (!fields.TrimStart().IsEmpty)
+        {
+            Error(line, indent + raw.Length - fields.TrimStart().Length + 1, ScriptIssue.DragPointArguments);
+            return;
+        }
+        _points.Add((new DragWaypoint(values[0], values[1], values[2]), line, indent + 1));
+    }
+
     public void Apply(AutomationAction? action, bool invalidStatement = false)
     {
         if (!invalidStatement)
@@ -55,6 +97,17 @@ internal sealed class PointerKeyDirectives(ScriptParseResult result, bool vi)
             {
                 if (action is GamePointerAction pointer) pointer.HeldKeys = _initial;
                 else Error(_withAt.Line, _withAt.Column, ScriptIssue.PointerStepRequired);
+            }
+            if (_points.Count != 0)
+            {
+                if (action is not DragAction path)
+                    Error(_points[0].Line, _points[0].Column, ScriptIssue.DragPointRequired);
+                else
+                {
+                    foreach (var (point, line, column) in _points)
+                        if (point.AtMilliseconds >= path.Milliseconds) Error(line, column, ScriptIssue.DragPointTime);
+                    path.Waypoints = _points.Select(item => item.Point).ToArray();
+                }
             }
             if (_changes.Count > 0)
             {
@@ -76,12 +129,16 @@ internal sealed class PointerKeyDirectives(ScriptParseResult result, bool vi)
         }
         _initial = null;
         _changes.Clear();
+        _points.Clear();
     }
 
     public static void Write(GamePointerAction pointer, List<string> lines)
     {
         if (pointer.HeldKeys != null) lines.Add($"{WithKeys} {KeyNames.NormalizeChord(pointer.HeldKeys)}");
         if (pointer.ContinueKeys) lines.Add("# CONTINUE_KEYS");
+        if (pointer is DragAction { Waypoints: { } points })
+            foreach (var point in points)
+                lines.Add(FormattableString.Invariant($"{DragPoint} {point.AtMilliseconds} {point.ClientX} {point.ClientY}"));
         if (pointer is not DragAction { KeyChanges: { } changes }) return;
         foreach (var change in changes)
             lines.Add($"{DragKeys} {change.AtMilliseconds} {(change.Keys == null ? "NONE" : KeyNames.NormalizeChord(change.Keys))}");

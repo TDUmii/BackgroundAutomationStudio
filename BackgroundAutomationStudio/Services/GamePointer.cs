@@ -15,6 +15,11 @@ internal static class GamePointer
             case DragAction drag:
                 ValidateClientPoint(target, drag.StartX, drag.StartY);
                 ValidateClientPoint(target, drag.EndX, drag.EndY);
+                if (drag.Waypoints is { } points)
+                {
+                    var size = ClientGeometry.ReadSize(target);
+                    foreach (var point in points) ValidateBounds(point.ClientX, point.ClientY, size.Width, size.Height);
+                }
                 break;
         }
     }

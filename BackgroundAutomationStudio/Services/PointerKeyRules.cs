@@ -20,6 +20,13 @@ internal static class PointerKeyRules
     {
         if (action.ContinueKeys && action.HeldKeys == null)
             throw Invalid("A continued pointer step needs initial keys.", "Bước chuột nối tiếp cần có phím giữ ban đầu.");
+        if (!action.HasGameGesture) return;
+        if (action is DragAction { HasWaypoints: true } path)
+        {
+            if (playbackMode != null && !PlaybackModes.IsGame(playbackMode))
+                throw Invalid("Timed drag paths require a game engine.", "Hãy chọn chế độ game để phát đường kéo theo thời gian.");
+            DragPath.Validate(path, token);
+        }
         if (!action.HasKeyGesture) return;
         if (playbackMode != null && !PlaybackModes.IsGame(playbackMode))
             throw Invalid("Combined keys and pointer actions require a game engine.", "Hãy chọn chế độ game để kết hợp phím với chuột.");

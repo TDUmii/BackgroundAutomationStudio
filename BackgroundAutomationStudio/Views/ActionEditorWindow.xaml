@@ -4,12 +4,56 @@
         xmlns:models="clr-namespace:BackgroundAutomationStudio.Models"
         xmlns:infra="clr-namespace:BackgroundAutomationStudio.Infrastructure"
         xmlns:views="clr-namespace:BackgroundAutomationStudio.Views"
+        xmlns:controls="clr-namespace:BackgroundAutomationStudio.Controls"
         Icon="/BackgroundAutomationStudio;component/Assets/app-icon.ico"
+        AutomationProperties.AutomationId="ActionEditorDialog"
         Width="540" Height="766" MinWidth="470" MinHeight="420" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{StaticResource AppBackground}" Foreground="{StaticResource TextPrimary}" Closed="Window_Closed">
     <Window.Resources>
         <infra:ActionTypeLocalizationConverter x:Key="ActionTypeLocalization"/>
         <views:FrameTemplatePreviewConverter x:Key="PngBytesToImage"/>
+        <Style x:Key="PathRail" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value><ControlTemplate TargetType="RepeatButton">
+                    <Grid Background="Transparent">
+                        <Border Height="4" CornerRadius="2" VerticalAlignment="Center" Background="{TemplateBinding Background}"/>
+                    </Grid>
+                </ControlTemplate></Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PathSlider" TargetType="Slider">
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Template">
+                <Setter.Value><ControlTemplate TargetType="Slider">
+                    <Border x:Name="RailFocus" CornerRadius="4" BorderThickness="1" BorderBrush="Transparent" Padding="4,0">
+                        <Track x:Name="PART_Track">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="Slider.DecreaseLarge" Background="#70D7BB" Style="{StaticResource PathRail}"/>
+                            </Track.DecreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Width="15" Cursor="Hand" Focusable="False">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Grid Background="Transparent">
+                                                <Ellipse Width="14" Height="14" Fill="#FFDB89" Stroke="#181E27" StrokeThickness="2"/>
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="Slider.IncreaseLarge" Background="#405269" Style="{StaticResource PathRail}"/>
+                            </Track.IncreaseRepeatButton>
+                        </Track>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="RailFocus" Property="BorderBrush" Value="#75AEFF"/></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="RailFocus" Property="Opacity" Value="0.4"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate></Setter.Value>
+            </Setter>
+        </Style>
         <infra:ColorHexToBrushConverter x:Key="ColorHexToBrush"/>
         <Style x:Key="FieldLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
             <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
@@ -214,35 +258,34 @@
             <TextBlock Text="{DynamicResource ScrollHelp}" Style="{StaticResource HelpText}"/>
         </StackPanel></DataTemplate>
         <DataTemplate DataType="{x:Type models:DragAction}"><StackPanel>
-            <TextBlock Text="{DynamicResource FrameDragPath}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
-            <Button Content="{DynamicResource FramePickDrag}" Tag="Drag" Click="OpenFrame_Click" Margin="0,8,0,0"/>
-            <Grid Margin="0,12,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <StackPanel>
+            <DockPanel>
+                <Button Content="{DynamicResource FramePickDrag}" Tag="Drag" Click="OpenFrame_Click" DockPanel.Dock="Right" Padding="10,6"/>
+                <TextBlock Text="{DynamicResource FrameDragPath}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </DockPanel>
+            <Grid Margin="0,10,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,4,0">
                     <TextBlock Text="{DynamicResource StartX}" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Text="{Binding StartX, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource StartX}"/>
+                    <TextBox Text="{Binding StartX, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource StartX}" AutomationProperties.AutomationId="DragStartX" TextChanged="DragField_Changed"/>
                 </StackPanel>
-                <StackPanel Grid.Column="2">
+                <StackPanel Grid.Column="1" Margin="4,0,4,0">
                     <TextBlock Text="{DynamicResource StartY}" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Text="{Binding StartY, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource StartY}"/>
+                    <TextBox Text="{Binding StartY, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource StartY}" AutomationProperties.AutomationId="DragStartY" TextChanged="DragField_Changed"/>
                 </StackPanel>
-            </Grid>
-            <Grid Margin="0,12,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <StackPanel>
+                <StackPanel Grid.Column="2" Margin="4,0,4,0">
                     <TextBlock Text="{DynamicResource EndX}" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Text="{Binding EndX, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource EndX}"/>
+                    <TextBox Text="{Binding EndX, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource EndX}" AutomationProperties.AutomationId="DragEndX" TextChanged="DragField_Changed"/>
                 </StackPanel>
-                <StackPanel Grid.Column="2">
+                <StackPanel Grid.Column="3" Margin="4,0,0,0">
                     <TextBlock Text="{DynamicResource EndY}" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Text="{Binding EndY, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource EndY}"/>
+                    <TextBox Text="{Binding EndY, UpdateSourceTrigger=Explicit}" Tag="NonNegativeInteger" AutomationProperties.Name="{DynamicResource EndY}" AutomationProperties.AutomationId="DragEndY" TextChanged="DragField_Changed"/>
                 </StackPanel>
             </Grid>
-            <StackPanel Margin="0,12,0,0">
-                <TextBlock Text="{DynamicResource HoldDuration}" Style="{StaticResource FieldLabel}"/>
-                <TextBox Text="{Binding Milliseconds, UpdateSourceTrigger=Explicit}" Tag="PositiveInteger" AutomationProperties.Name="{DynamicResource HoldDuration}"/>
-            </StackPanel>
-            <TextBlock Text="{DynamicResource DragHelp}" Style="{StaticResource HelpText}"/>
+            <DockPanel Margin="0,10,0,0">
+                <TextBox Text="{Binding Milliseconds, UpdateSourceTrigger=Explicit}" Tag="PositiveInteger" Width="124" DockPanel.Dock="Right"
+                         AutomationProperties.Name="{DynamicResource HoldDuration}" AutomationProperties.AutomationId="DragDuration" TextChanged="DragField_Changed"/>
+                <TextBlock Text="{DynamicResource HoldDuration}" VerticalAlignment="Center"/>
+            </DockPanel>
         </StackPanel></DataTemplate>
         <DataTemplate DataType="{x:Type models:TypeTextAction}"><StackPanel>
             <TextBlock Text="{DynamicResource TextToType}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -374,6 +417,54 @@
                     <Border Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
                         <ContentControl Content="{Binding}" HorizontalContentAlignment="Stretch"/>
                     </Border>
+                    <StackPanel x:Name="DragPreviewPanel" Margin="2,14,2,0" Visibility="Collapsed">
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock x:Name="DragPreviewReadout" DockPanel.Dock="Right" VerticalAlignment="Center"
+                                       FontFamily="Consolas" Foreground="#FFDB89" FontSize="13"/>
+                            <TextBlock x:Name="DragPreviewCaption" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                        <controls:DragPathPreview x:Name="DragChart" Height="112" ClipToBounds="True"/>
+                        <DockPanel Margin="0,5,0,6">
+                            <Button DockPanel.Dock="Left" Content="&#xE76B;" FontFamily="Segoe MDL2 Assets" Padding="8,6" Tag="Prev"
+                                    AutomationProperties.Name="{DynamicResource DragEarlier}" ToolTip="{DynamicResource DragEarlier}" Click="DragNeighbor_Click"/>
+                            <Button DockPanel.Dock="Right" Content="&#xE76C;" FontFamily="Segoe MDL2 Assets" Padding="8,6" Tag="Next"
+                                    AutomationProperties.Name="{DynamicResource DragLater}" ToolTip="{DynamicResource DragLater}" Click="DragNeighbor_Click"/>
+                            <Slider x:Name="DragScrub" Style="{StaticResource PathSlider}" Minimum="0" Maximum="1" VerticalAlignment="Center" TickFrequency="1"
+                                    IsMoveToPointEnabled="True" SmallChange="1" IsSnapToTickEnabled="True" Margin="10,0"
+                                    AutomationProperties.Name="{DynamicResource DragScrub}" ValueChanged="DragScrub_Changed"/>
+                        </DockPanel>
+                        <TextBlock x:Name="DragPreviewIssue" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,0,0,6" Foreground="#FFB8BE"/>
+                        <Expander x:Name="PointEditor" Foreground="{StaticResource TextPrimary}" Header="{DynamicResource DragPointEditor}">
+                            <StackPanel Margin="2,3,2,4">
+                                <TextBlock Text="{DynamicResource DragPointHelp}" Style="{StaticResource HelpText}" Margin="0,0,0,5"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.2*"/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,5,0">
+                                        <TextBlock Text="{DynamicResource DragPointTime}" Style="{StaticResource FieldLabel}"/>
+                                        <TextBox x:Name="PointTime" AutomationProperties.Name="{DynamicResource DragPointTime}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,5,0">
+                                        <TextBlock Text="X" Style="{StaticResource FieldLabel}"/>
+                                        <TextBox x:Name="PointX" AutomationProperties.Name="X"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="0,0,7,0">
+                                        <TextBlock Text="Y" Style="{StaticResource FieldLabel}"/>
+                                        <TextBox x:Name="PointY" AutomationProperties.Name="Y"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="3" VerticalAlignment="Bottom" Style="{StaticResource PrimaryButton}"
+                                            Content="{DynamicResource DragPointSet}" AutomationProperties.AutomationId="SetPointButton" Click="SetDragPoint_Click" Padding="10,9"/>
+                                </Grid>
+                                <WrapPanel Margin="0,7,0,0">
+                                    <Button x:Name="RemovePoint" Content="{DynamicResource DragPointRemove}" Tag="Remove" Click="EditDragPoints_Click" Padding="9,5"/>
+                                    <Button x:Name="ClearPoints" Margin="6,0,0,0" Tag="Clear" Click="EditDragPoints_Click" Padding="9,5"/>
+                                    <Button x:Name="RestorePoints" Margin="6,0,0,0" Tag="Restore" Click="EditDragPoints_Click" Padding="9,5"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Expander>
+                        <TextBlock Text="{DynamicResource DragHelp}" Style="{StaticResource HelpText}" Margin="0,6,0,0"/>
+                    </StackPanel>
                     <StackPanel x:Name="PointerOptions" Margin="2,18,2,0" Visibility="Collapsed" DataContext="{x:Null}">
                         <DockPanel>
                             <TextBlock Text="{DynamicResource PointerKeys}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
@@ -446,7 +537,7 @@
             <Grid Grid.Row="3" Margin="0,16,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock x:Name="Processing" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" AutomationProperties.LiveSetting="Polite"/>
-                <Button Grid.Column="1" Content="{DynamicResource Cancel}" IsCancel="True" MinWidth="90" Margin="0,0,10,0"/>
+                <Button Grid.Column="1" Content="{DynamicResource Cancel}" AutomationProperties.AutomationId="CancelButton" IsCancel="True" MinWidth="90" Margin="0,0,10,0"/>
                 <Button Grid.Column="2" x:Name="SaveButton" Content="{DynamicResource SaveAction}" IsDefault="True" Style="{StaticResource PrimaryButton}" MinWidth="110" Click="Save_Click"/>
             </Grid>
         </Grid>

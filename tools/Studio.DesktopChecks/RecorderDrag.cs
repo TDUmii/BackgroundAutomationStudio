@@ -8,7 +8,7 @@ namespace Studio.DesktopChecks;
 
 internal sealed partial class LiveChecks
 {
-    private async Task RecordDragAsync(bool withKeys)
+    private async Task<(POINT Original, POINT Restore)> PositionForDragAsync()
     {
         _windows.Check();
         Require(_target.Foreground && !Down(1) && !Down(2) && !Down(4), "Release the mouse before the drag check.");
@@ -29,7 +29,24 @@ internal sealed partial class LiveChecks
             NativeMethods.ScreenToClient(_target.Handle, ref restore) && NativeMethods.WindowFromPoint(original) == _target.Handle &&
             NativeMethods.GetClientRect(_target.Handle, out var rect) && rect.Width == Width && rect.Height == Height,
             "Pointer or fixture changed before the drag. No drag sent.");
+        return (original, restore);
+    }
 
+    private async Task RestoreAfterDragAsync(POINT original, POINT restore, POINT end)
+    {
+        // Never counteract a user takeover. The return movement is allowed only when
+        // both the endpoint and saved point still belong to the same owned client.
+        var liveOrigin = restore;
+        if (!Token.IsCancellationRequested && _target.Ready && _target.Foreground && !Down(1) &&
+            NativeMethods.GetCursorPos(out var at) && SamePoint(at, end) &&
+            NativeMethods.ClientToScreen(_target.Handle, ref liveOrigin) && SamePoint(liveOrigin, original) &&
+            NativeMethods.WindowFromPoint(end) == _target.Handle && NativeMethods.WindowFromPoint(original) == _target.Handle)
+            await SendOwnedAsync(_target, new MovePointerAction { ClientX = restore.X, ClientY = restore.Y });
+    }
+
+    private async Task RecordDragAsync(bool withKeys)
+    {
+        var (original, restore) = await PositionForDragAsync();
         const int startX = 96, startY = 110, endX = 406, endY = 208;
         var end = new POINT(endX, endY);
         Require(NativeMethods.ClientToScreen(_target.Handle, ref end), "Unable to verify the drag endpoint.");
@@ -55,11 +72,9 @@ internal sealed partial class LiveChecks
         finally
         {
             recorder.Cancel();
-            if (!Token.IsCancellationRequested && _target.Ready && _target.Foreground && !Down(1) &&
-                NativeMethods.GetCursorPos(out var at) && SamePoint(at, end) && NativeMethods.WindowFromPoint(original) == _target.Handle)
-                await SendOwnedAsync(_target, new MovePointerAction { ClientX = restore.X, ClientY = restore.Y });
+            await RestoreAfterDragAsync(original, restore, end);
         }
-        Require(NativeMethods.GetCursorPos(out current) && SamePoint(current, original) && !Down(1),
+        Require(NativeMethods.GetCursorPos(out var current) && SamePoint(current, original) && !Down(1),
             "The physical cursor or mouse button did not return to its original state.");
         var buttons = _events.Where(e => e.Button).ToArray();
         Require(buttons is
